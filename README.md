@@ -6,18 +6,22 @@ The Ultimate "Meta-Orchestrator" for the Model Context Protocol (MCP). It acts a
 
 *   **Universal Hub:** Aggregates tools from local MCP servers, remote MetaMCP instances, and internal capabilities.
 *   **Progressive Disclosure:** Solves context window limits by hiding tools until they are searched for and loaded.
+*   **Web Dashboard:** Manage everything via a unified web interface (`http://localhost:3000`).
 *   **Active Intelligence:**
     *   **Agent Executor:** Run autonomous ReAct agents defined in `agents/`.
     *   **Code Mode:** Secure sandboxed execution (TS/Python) for complex workflows.
     *   **Scheduler:** Run tools and agents on a Cron schedule.
+    *   **Prompt Improver:** Optimize prompts using the configured LLM.
 *   **Ecosystem Integration:**
     *   **MetaMCP:** Connects to the powerful Docker-based MetaMCP backend.
     *   **Mcpenetes:** Auto-installs configuration to Claude Desktop and VSCode.
 *   **Memory & Context:**
     *   **Native Memory:** `remember` and `recall` tools backed by local persistence.
+    *   **Document Ingestion:** Auto-ingest PDFs and text from `documents/` into memory.
     *   **Context Injection:** Automatically exposes `skills/` and `prompts/` to the LLM.
+*   **Profiles:** Switch between different server configurations (e.g., "Coding", "Writing").
 *   **Observability:**
-    *   **Mcpshark:** Live traffic inspection of all JSON-RPC messages.
+    *   **Mcpshark:** Live traffic inspection of all JSON-RPC messages with Replay capability.
     *   **Dashboard:** Real-time UI for managing the entire stack.
 
 ## 🚀 Getting Started
@@ -53,7 +57,7 @@ The Ultimate "Meta-Orchestrator" for the Model Context Protocol (MCP). It acts a
 
 To automatically configure Claude Desktop to use this Hub:
 
-1.  Go to the Dashboard.
+1.  Go to the Dashboard (`http://localhost:5173`).
 2.  Click **"Install to Clients"**.
 3.  Restart Claude Desktop.
 
@@ -64,6 +68,7 @@ To automatically configure Claude Desktop to use this Hub:
 *   `packages/mcpenetes`: Go-based configuration injector.
 *   `agents/`: JSON definitions for autonomous agents.
 *   `skills/`: Markdown files defining AI skills.
+*   `documents/`: PDFs and text files for ingestion.
 *   `commands/`: Slash command definitions.
 *   `mcp-servers/`: Directory for managed local MCP servers.
 
