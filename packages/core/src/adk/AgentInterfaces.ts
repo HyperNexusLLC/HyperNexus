@@ -28,3 +28,21 @@ export interface Result {
     output: any;
     artifacts: string[];
 }
+
+// Internal Interfaces for Breaking Cycles
+export interface IModelSelector {
+    selectModel(constraints: any): Promise<any>;
+}
+
+export interface IPermissionManager {
+    checkPermission(tool: string, args: any): string;
+    getAutonomyLevel(): string;
+    setAutonomyLevel(level: string): void;
+}
+
+export interface IMCPServer {
+    modelSelector: IModelSelector;
+    permissionManager: IPermissionManager;
+    executeTool(name: string, args: any): Promise<any>;
+}
+
