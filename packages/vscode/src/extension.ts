@@ -10,8 +10,8 @@ let debounceTimer: NodeJS.Timeout | null = null;
 let ignoreNextActivity = false; // Flag to prevent self-lockout
 
 export function activate(context: vscode.ExtensionContext) {
-    console.log('Borg Plugin is now active!');
-    outputChannel = vscode.window.createOutputChannel('Borg Hub');
+    console.log('Borg VSCode Bridge is now active!');
+    outputChannel = vscode.window.createOutputChannel('Borg Bridge');
 
     // Status Bar
     statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
@@ -21,27 +21,25 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(statusBarItem);
 
     // Commands
-    context.subscriptions.push(vscode.commands.registerCommand('borg.connect', connectToHub));
-    context.subscriptions.push(vscode.commands.registerCommand('borg.disconnect', disconnectFromHub));
+    context.subscriptions.push(vscode.commands.registerCommand('borg.connect', connectToCore));
+    context.subscriptions.push(vscode.commands.registerCommand('borg.disconnect', disconnectFromCore));
 
     // Auto Connect
-    connectToHub();
+    const config = vscode.workspace.getConfiguration('borg');
+    if (config.get('autoConnect', true)) {
+        connectToCore();
+    }
 
     // Track User Activity - Crucial for Anti-Hijack
     context.subscriptions.push(vscode.window.onDidChangeTextEditorSelection(() => {
-        if (ignoreNextActivity) {
-            // This is a programmatic change (paste), ignore it for activity tracking
-            return;
-        }
+        if (ignoreNextActivity) return;
         lastActivityTime = Date.now();
         if (debounceTimer) clearTimeout(debounceTimer);
         debounceTimer = setTimeout(sendActivity, 1000);
     }));
 
     context.subscriptions.push(vscode.workspace.onDidChangeTextDocument(() => {
-        if (ignoreNextActivity) {
-            return;
-        }
+        if (ignoreNextActivity) return;
         lastActivityTime = Date.now();
         if (debounceTimer) clearTimeout(debounceTimer);
         debounceTimer = setTimeout(sendActivity, 1000);
@@ -49,7 +47,7 @@ export function activate(context: vscode.ExtensionContext) {
 }
 
 export function deactivate() {
-    disconnectFromHub();
+    disconnectFromCore();
 }
 
 function sendActivity() {
@@ -78,11 +76,11 @@ function log(message: string) {
     outputChannel.appendLine(`[${timestamp}] ${message}`);
 }
 
-function connectToHub() {
+function connectToCore() {
     if (socket) return;
 
-    // Standard Borg Core WebSocket Port
-    const url = 'ws://localhost:3001';
+    const config = vscode.workspace.getConfiguration('borg');
+    const url = config.get('coreUrl', 'ws://localhost:3001');
 
     log(`Connecting to ${url}...`);
 
@@ -90,7 +88,7 @@ function connectToHub() {
         socket = new WebSocket(url);
 
         socket.on('open', () => {
-            log('Connected to Borg Hub');
+            log('Connected to Borg Core');
             updateStatusBar(true);
             if (reconnectTimer) {
                 clearTimeout(reconnectTimer);
@@ -109,15 +107,15 @@ function connectToHub() {
         });
 
         socket.on('close', () => {
-            log('Disconnected');
+            log('Disconnected from Borg Core');
             updateStatusBar(false);
             socket = null;
             // Auto reconnect
-            reconnectTimer = setTimeout(connectToHub, 5000);
+            reconnectTimer = setTimeout(connectToCore, 5000);
         });
 
         socket.on('error', (err) => {
-            log(`Error: ${err.message}`);
+            log(`Socket Error: ${err.message}`);
             socket?.close();
         });
 
@@ -126,7 +124,7 @@ function connectToHub() {
     }
 }
 
-function disconnectFromHub() {
+function disconnectFromCore() {
     if (reconnectTimer) clearTimeout(reconnectTimer);
     if (socket) {
         socket.close();
@@ -136,15 +134,13 @@ function disconnectFromHub() {
 }
 
 async function handleMessage(msg: any) {
-    // log(`Received: ${JSON.stringify(msg)}`);
-
     if (msg.type === 'GET_USER_ACTIVITY') {
         if (socket) {
             socket.send(JSON.stringify({
                 type: 'USER_ACTIVITY',
                 requestId: msg.requestId,
                 lastActivityTime,
-                isIdle: (Date.now() - lastActivityTime) > 5000 // 5s idle threshold
+                isIdle: (Date.now() - lastActivityTime) > 5000
             }));
         }
     }
@@ -152,60 +148,52 @@ async function handleMessage(msg: any) {
     if (msg.type === 'VSCODE_COMMAND') {
         const { command, args } = msg;
         try {
-            await vscode.commands.executeCommand(command, ...(args || []));
+            const result = await vscode.commands.executeCommand(command, ...(args || []));
             log(`Executed: ${command}`);
+            sendResponse(msg.requestId, { success: true, result });
         } catch (e: any) {
             log(`Failed to execute ${command}: ${e.message}`);
+            sendResponse(msg.requestId, { success: false, error: e.message });
         }
     }
 
-    if (msg.type === 'PASTE_INTO_CHAT') {
-        log(`[PASTE_INTO_CHAT] Received. text=${msg.text?.substring(0, 30)}...`);
+    if (msg.type === 'PASTE_INTO_CHAT' || msg.type === 'SUBMIT_CHAT') {
+        log(`[CHAT_ACTION] Received. type=${msg.type}`);
         try {
-            // Intelligent Interjection Check
+            // Anti-hijack: don't paste if user is typing
             if ((Date.now() - lastActivityTime) < 2000 && !ignoreNextActivity) {
-                log(`[PASTE_ABORT] User active within 2s, aborting paste to prevent hijack.`);
-                return; // Abort
+                log(`[ABORT] User active within 2s, aborting auto-paste.`);
+                return;
             }
 
-            // SET FLAG TO IGNORE SUBSEQUENT ACTIVITY (THE PASTE ITSELF)
             ignoreNextActivity = true;
-            // Reset flag after 1.5s (enough time for paste + events to fire)
             setTimeout(() => { ignoreNextActivity = false; }, 1500);
 
-            // 1. Write to Clipboard
-            await vscode.env.clipboard.writeText(msg.text);
+            if (msg.text) {
+                await vscode.env.clipboard.writeText(msg.text);
+                await vscode.commands.executeCommand('workbench.action.chat.open');
+                await new Promise(r => setTimeout(r, 300));
+                await vscode.commands.executeCommand('workbench.action.chat.focusInput');
+                await new Promise(r => setTimeout(r, 200));
+                await vscode.commands.executeCommand('editor.action.clipboardPasteAction');
+            }
 
-            // 2. Open & Focus Chat
-            await vscode.commands.executeCommand('workbench.action.chat.open');
-            await new Promise(r => setTimeout(r, 300));
-
-            // 3. Force Focus Input (Crucial)
-            await vscode.commands.executeCommand('workbench.action.chat.focusInput');
-            await new Promise(r => setTimeout(r, 200));
-
-            // 4. Paste
-            await vscode.commands.executeCommand('editor.action.clipboardPasteAction');
-            log(`[DEBUG] Pasted to chat successfully`);
-
-            if (msg.submit) {
-                await new Promise(r => setTimeout(r, 800)); // Delay for clipboard paste to complete
-                log(`[SUBMIT] Attempting extension-side submit...`);
-                // Try multiple submit commands
+            if (msg.submit || msg.type === 'SUBMIT_CHAT') {
+                await new Promise(r => setTimeout(r, 800));
                 const commands = [
                     'workbench.action.chat.submit',
                     'workbench.action.chat.send',
-                    'interactive.acceptChanges'
+                    'interactive.acceptChanges',
+                    'workbench.action.terminal.chat.accept',
+                    'inlineChat.accept'
                 ];
                 for (const cmd of commands) {
-                    try {
-                        await vscode.commands.executeCommand(cmd);
-                    } catch (e) { }
+                    try { await vscode.commands.executeCommand(cmd); } catch (e) { }
                 }
             }
 
         } catch (e: any) {
-            log(`Failed to paste into chat: ${e.message}`);
+            log(`Failed chat action: ${e.message}`);
             ignoreNextActivity = false;
         }
     }
@@ -215,15 +203,42 @@ async function handleMessage(msg: any) {
         const status = {
             activeEditor: vscode.window.activeTextEditor?.document.fileName || null,
             activeTerminal: activeTerminal ? activeTerminal.name : null,
-            workspace: vscode.workspace.workspaceFolders?.map(f => f.uri.fsPath) || []
+            workspace: vscode.workspace.workspaceFolders?.map((f: vscode.WorkspaceFolder) => f.uri.fsPath) || []
         };
 
-        if (socket) {
-            socket.send(JSON.stringify({
-                type: 'STATUS_UPDATE',
-                requestId: msg.requestId,
-                status
-            }));
+        sendResponse(msg.requestId, { status });
+    }
+
+    if (msg.type === 'GET_SELECTION') {
+        const editor = vscode.window.activeTextEditor;
+        const text = editor?.document.getText(editor.selection) || "";
+        sendResponse(msg.requestId, { content: text });
+    }
+
+    if (msg.type === 'GET_CHAT_HISTORY') {
+        // [HEURISTIC] Since VSCode doesn't expose Chat API yet, we return a notice.
+        // The Director will use this as a heartbeat.
+        sendResponse(msg.requestId, { history: ["[System]: VS Code Extension Bridge Active. Monitoring session..."] });
+    }
+
+    if (msg.type === 'GET_TERMINAL') {
+        const terminal = vscode.window.activeTerminal;
+        if (terminal) {
+            // No easy way to read terminal content directly from Extension API without creating a output file
+            // But we can report the terminal name at least.
+            sendResponse(msg.requestId, { content: `Terminal: ${terminal.name} (Active)` });
+        } else {
+            sendResponse(msg.requestId, { content: "No active terminal." });
         }
+    }
+}
+
+function sendResponse(requestId: string, payload: any) {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({
+            type: 'RESPONSE',
+            requestId,
+            ...payload
+        }));
     }
 }
