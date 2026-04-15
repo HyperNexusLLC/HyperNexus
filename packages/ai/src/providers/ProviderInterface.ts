@@ -1,4 +1,4 @@
-import { ModelCapability } from '../LLMService';
+import { ModelCapability } from '../LLMService.js';
 
 export interface AIProviderConfig {
     apiKey: string;
