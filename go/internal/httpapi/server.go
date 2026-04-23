@@ -18,6 +18,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"github.com/hypercodehq/hypercode-go/internal/memorystore"
+	"github.com/hypercodehq/hypercode-go/internal/codeexec"
 	"regexp"
 	"runtime"
 	"slices"
@@ -32,7 +34,6 @@ import (
 	"github.com/hypercodehq/hypercode-go/internal/controlplane"
 	"github.com/hypercodehq/hypercode-go/internal/harnesses"
 	"github.com/hypercodehq/hypercode-go/internal/interop"
-	"github.com/hypercodehq/hypercode-go/internal/memorystore"
 	"github.com/hypercodehq/hypercode-go/internal/mesh"
 	"github.com/hypercodehq/hypercode-go/internal/providers"
 	"github.com/hypercodehq/hypercode-go/internal/sessionimport"
@@ -69,6 +70,8 @@ var sessionExportKnownFormats = []map[string]any{
 }
 
 type Server struct {
+	memoryManager     *memorystore.Manager
+	codeExecutor      *codeexec.Sandbox
 	cfg            config.Config
 	detector       controlplane.ToolProvider
 	mesh           *mesh.Service
@@ -402,8 +405,12 @@ type SummaryBucket struct {
 }
 
 func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
+	memoryManager := memorystore.NewManager(filepath.Join(cfg.ConfigDir, "memory.json"))
+	codeExecutor := codeexec.NewSandbox(filepath.Join(cfg.WorkspaceRoot, ".hypercode", "sandbox"))
 	server := &Server{
 		cfg:       cfg,
+		memoryManager: memoryManager,
+		codeExecutor: codeExecutor,
 		detector:  detector,
 		mesh:      mesh.New(cfg),
 		startedAt: time.Now().UTC(),
@@ -505,6 +512,10 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 }
 
 func (s *Server) registerRoutes() {
+	s.mux.HandleFunc("/api/memory/list", s.handleMemoryList)
+	s.mux.HandleFunc("/api/memory/add", s.handleMemoryAdd)
+	s.mux.HandleFunc("/api/code/exec", s.handleCodeExec)
+
 	s.mux.HandleFunc("/health", s.handleHealth)
 	s.mux.HandleFunc("/version", s.handleVersion)
 	s.mux.HandleFunc("/api/index", s.handleAPIIndex)
@@ -635,6 +646,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/native/process/spawn", s.handleProcessSpawn)
 	s.mux.HandleFunc("/api/native/process/list", s.handleProcessList)
 	s.mux.HandleFunc("/api/native/process/kill", s.handleProcessKill)
+	s.mux.HandleFunc("/api/native/memory/get", s.handleGetMemory)
+	s.mux.HandleFunc("/api/native/codeexec/execute", s.handleExecuteCode)
 	s.mux.HandleFunc("/api/mcp/tools/schema", s.handleMCPToolSchema)
 	s.mux.HandleFunc("/api/mcp/preferences", s.handleMCPToolPreferences)
 	s.mux.HandleFunc("/api/mcp/traffic", s.handleMCPTraffic)
