@@ -1,12 +1,13 @@
 "use client";
 
 import React, { useEffect, useState } from 'react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../ui/card';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
-import { Badge } from '../ui/badge';
-import { Button } from '../ui/button';
-import { UserRole } from '@/types/enterprise'; // Assuming types shared
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@tormentnexus/ui';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@tormentnexus/ui';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@tormentnexus/ui';
+import { Badge } from '@tormentnexus/ui';
+import { Button } from '@tormentnexus/ui';
+
+export type UserRole = 'admin' | 'developer' | 'operator' | 'viewer';
 
 export function RbacManager() {
   const [roles, setRoles] = useState<any[]>([]);

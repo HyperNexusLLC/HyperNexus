@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from 'react';
-import { ScrollArea } from '../ui/scroll-area';
-import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
-import { Badge } from '../ui/badge';
+import { ScrollArea } from '@tormentnexus/ui';
+import { Card, CardContent, CardHeader, CardTitle } from '@tormentnexus/ui';
+import { Badge } from '@tormentnexus/ui';
 
 interface AuditLog {
   timestamp: number;
