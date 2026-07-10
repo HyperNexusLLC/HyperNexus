@@ -20,6 +20,12 @@ import sqlite3
 import subprocess
 import sys
 import textwrap
+
+# Configure streams to use UTF-8 under Windows to prevent charmap codec crashes
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8")
 import threading
 import time
 import traceback
