@@ -14,7 +14,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/orchestration"
+	"gitlab.com/hypernexus/HyperNexus/internal/orchestration"
 )
 
 // TestSkillHandlerList verifies GET /api/skills/list returns registered skills.

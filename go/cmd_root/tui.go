@@ -3,7 +3,7 @@ package cmd
 import (
 	"log"
 
-	"gitlab.com/robertpelloni/HyperNexus/tui"
+	"gitlab.com/hypernexus/HyperNexus/tui"
 	"github.com/spf13/cobra"
 )
 

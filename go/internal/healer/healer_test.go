@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/controlplane"
+	"gitlab.com/hypernexus/HyperNexus/internal/controlplane"
 )
 
 type mockVault struct {

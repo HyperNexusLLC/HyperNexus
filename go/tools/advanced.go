@@ -2,7 +2,7 @@ package tools
 
 import (
 	"fmt"
-	"gitlab.com/robertpelloni/HyperNexus/mcp"
+	"gitlab.com/hypernexus/HyperNexus/mcp"
 )
 
 func (r *Registry) registerAdvancedTools() {

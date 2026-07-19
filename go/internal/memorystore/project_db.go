@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/controlplane"
+	"gitlab.com/hypernexus/HyperNexus/internal/controlplane"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/database")
+	"gitlab.com/hypernexus/HyperNexus/internal/database")
 
 // ─── Project .memdb Schema ────────────────────────────────────────────
 

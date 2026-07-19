@@ -75,7 +75,7 @@ Each user gets an isolated Docker container:
 1. Clone the repository:
 
    ```bash
-   git clone https://gitlab.com/robertpelloni/HyperNexus.git
+   git clone https://gitlab.com/hypernexus/HyperNexus.git
    cd HyperNexus
    ```
 

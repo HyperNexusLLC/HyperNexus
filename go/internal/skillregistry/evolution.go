@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/ai"
+	"gitlab.com/hypernexus/HyperNexus/internal/ai"
 )
 
 // SkillEvolutionRecord tracks the performance of a specific skill version

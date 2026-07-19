@@ -30,7 +30,7 @@ fi
 # 2. Build TN Kernel
 if [ "$SKIP_GO" = false ] && command -v go &>/dev/null; then
 	echo "[2/4] Building TN Kernel..."
-	(cd go && go build -ldflags "-X gitlab.com/robertpelloni/HyperNexus/internal/buildinfo.Version=${VER}" -buildvcs=false -o ../bin/hypernexus ./cmd/hypernexus)
+	(cd go && go build -ldflags "-X gitlab.com/hypernexus/HyperNexus/internal/buildinfo.Version=${VER}" -buildvcs=false -o ../bin/hypernexus ./cmd/hypernexus)
 	echo "      ✓ bin/hypernexus built"
 else
 	echo "[2/4] Skipping Go build"

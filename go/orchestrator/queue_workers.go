@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/agents"
+	"gitlab.com/hypernexus/HyperNexus/agents"
 )
 
 // HandleIndexCodebase explicitly proxies out the TS handler triggering our new Vector Store recursively.

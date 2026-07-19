@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/ai"
-	"gitlab.com/robertpelloni/HyperNexus/internal/orchestration"
+	"gitlab.com/hypernexus/HyperNexus/internal/ai"
+	"gitlab.com/hypernexus/HyperNexus/internal/orchestration"
 )
 
 func (s *Server) handleAgentChat(w http.ResponseWriter, r *http.Request) {

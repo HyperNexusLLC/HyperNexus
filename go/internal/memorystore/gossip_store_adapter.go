@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/controlplane"
-	"gitlab.com/robertpelloni/HyperNexus/internal/gossip"
+	"gitlab.com/hypernexus/HyperNexus/internal/controlplane"
+	"gitlab.com/hypernexus/HyperNexus/internal/gossip"
 )
 
 // InitGossipStore initializes the schemas required for gossip metadata tracking.

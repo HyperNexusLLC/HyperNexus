@@ -4,7 +4,7 @@ package systray
 
 import (
 	"os"
-	"gitlab.com/robertpelloni/HyperNexus/internal/eventbus"
+	"gitlab.com/hypernexus/HyperNexus/internal/eventbus"
 )
 
 // Start is a no-op on non-Windows platforms

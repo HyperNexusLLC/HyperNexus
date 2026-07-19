@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	foundationorchestration "gitlab.com/robertpelloni/HyperNexus/foundation/orchestration"
+	foundationorchestration "gitlab.com/hypernexus/HyperNexus/foundation/orchestration"
 )
 
 var daemonRunning bool

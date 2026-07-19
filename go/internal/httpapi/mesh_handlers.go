@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/mesh"
+	"gitlab.com/hypernexus/HyperNexus/internal/mesh"
 )
 
 func (s *Server) handleMeshStatus(w http.ResponseWriter, r *http.Request) {

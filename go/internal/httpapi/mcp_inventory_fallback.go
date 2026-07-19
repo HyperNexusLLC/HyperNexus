@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/harnesses"
-	"gitlab.com/robertpelloni/HyperNexus/internal/mcp"
+	"gitlab.com/hypernexus/HyperNexus/internal/harnesses"
+	"gitlab.com/hypernexus/HyperNexus/internal/mcp"
 )
 
 type localMCPInventoryView struct {

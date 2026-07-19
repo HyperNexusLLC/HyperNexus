@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/buildinfo"
+	"gitlab.com/hypernexus/HyperNexus/internal/buildinfo"
 )
 
 // handleSystemOverview returns a unified snapshot using Go-native data

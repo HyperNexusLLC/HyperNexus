@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/eventbus"
-	"gitlab.com/robertpelloni/HyperNexus/internal/protocol"
-	"gitlab.com/robertpelloni/HyperNexus/internal/supervisor"
+	"gitlab.com/hypernexus/HyperNexus/internal/eventbus"
+	"gitlab.com/hypernexus/HyperNexus/internal/protocol"
+	"gitlab.com/hypernexus/HyperNexus/internal/supervisor"
 )
 
 // handleHyperNexusProtocol handles inbound hypernexus:// deep links passed from the OS

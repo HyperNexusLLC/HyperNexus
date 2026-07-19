@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"gitlab.com/robertpelloni/HyperNexus/agents"
-	"gitlab.com/robertpelloni/HyperNexus/foundation/adapters"
-	foundationorchestration "gitlab.com/robertpelloni/HyperNexus/foundation/orchestration"
+	"gitlab.com/hypernexus/HyperNexus/agents"
+	"gitlab.com/hypernexus/HyperNexus/foundation/adapters"
+	foundationorchestration "gitlab.com/hypernexus/HyperNexus/foundation/orchestration"
 )
 
 type PromptDisplayMsg struct {

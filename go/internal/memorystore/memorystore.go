@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/controlplane"
+	"gitlab.com/hypernexus/HyperNexus/internal/controlplane"
 )
 
 type Manager struct {

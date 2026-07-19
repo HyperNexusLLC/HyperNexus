@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/workflow"
+	"gitlab.com/hypernexus/HyperNexus/internal/workflow"
 )
 
 func (s *Server) handleNativeWorkflowList(w http.ResponseWriter, r *http.Request) {

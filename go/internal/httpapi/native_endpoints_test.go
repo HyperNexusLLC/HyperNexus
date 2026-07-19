@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/config"
-	"gitlab.com/robertpelloni/HyperNexus/internal/workflow"
+	"gitlab.com/hypernexus/HyperNexus/internal/config"
+	"gitlab.com/hypernexus/HyperNexus/internal/workflow"
 )
 
 func newNativeTestServer(t *testing.T) (*Server, string) {

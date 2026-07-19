@@ -3,7 +3,7 @@ package orchestrator
 import (
 	"strings"
 
-	foundationorchestration "gitlab.com/robertpelloni/HyperNexus/foundation/orchestration"
+	foundationorchestration "gitlab.com/hypernexus/HyperNexus/foundation/orchestration"
 )
 
 func buildAutoDriveObjective(prompt, workingDir string) string {

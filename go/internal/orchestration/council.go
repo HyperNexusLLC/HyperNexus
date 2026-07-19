@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/ai"
+	"gitlab.com/hypernexus/HyperNexus/internal/ai"
 )
 
 var autoRoute = ai.AutoRoute

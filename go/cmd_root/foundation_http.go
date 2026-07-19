@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"os"
 
-	"gitlab.com/robertpelloni/HyperNexus/foundation/adapters"
-	"gitlab.com/robertpelloni/HyperNexus/foundation/compat"
-	foundationorchestration "gitlab.com/robertpelloni/HyperNexus/foundation/orchestration"
-	foundationpi "gitlab.com/robertpelloni/HyperNexus/foundation/pi"
-	foundationrepomap "gitlab.com/robertpelloni/HyperNexus/foundation/repomap"
+	"gitlab.com/hypernexus/HyperNexus/foundation/adapters"
+	"gitlab.com/hypernexus/HyperNexus/foundation/compat"
+	foundationorchestration "gitlab.com/hypernexus/HyperNexus/foundation/orchestration"
+	foundationpi "gitlab.com/hypernexus/HyperNexus/foundation/pi"
+	foundationrepomap "gitlab.com/hypernexus/HyperNexus/foundation/repomap"
 )
 
 type foundationExecRequest struct {

@@ -1,6 +1,6 @@
 package mcp
 
-import "gitlab.com/robertpelloni/HyperNexus/foundation/adapters"
+import "gitlab.com/hypernexus/HyperNexus/foundation/adapters"
 
 // Config binds the ~/.hypernexus/mcp.json native parsing.
 type Config struct {

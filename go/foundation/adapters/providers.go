@@ -5,8 +5,8 @@ import (
 	"os"
 	"strings"
 
-	"gitlab.com/robertpelloni/HyperNexus/config"
-	"gitlab.com/robertpelloni/HyperNexus/llm"
+	"gitlab.com/hypernexus/HyperNexus/config"
+	"gitlab.com/hypernexus/HyperNexus/llm"
 )
 
 type ProviderStatus struct {
