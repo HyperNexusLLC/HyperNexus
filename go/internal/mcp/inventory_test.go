@@ -7,7 +7,7 @@ import (
 
 	_ "github.com/glebarez/go-sqlite"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/database")
+	"gitlab.com/hypernexus-org/HyperNexus/internal/database")
 
 func TestLoadConfigServersFromJSONC(t *testing.T) {
 	configDir := t.TempDir()

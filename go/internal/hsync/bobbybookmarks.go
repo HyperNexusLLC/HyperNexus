@@ -17,7 +17,7 @@ import (
 	"github.com/google/uuid"
 	_ "github.com/glebarez/go-sqlite"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/database")
+	"gitlab.com/hypernexus-org/HyperNexus/internal/database")
 
 type Bookmark struct {
 	ID              int         `json:"id"`

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/orchestration"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/orchestration"
 )
 
 func (s *Server) handleCouncilHistoryStatus(w http.ResponseWriter, r *http.Request) {

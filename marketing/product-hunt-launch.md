@@ -17,7 +17,7 @@
 - **Tagline**: AI Control Plane with 26K+ Tools & Persistent Memory
 - **Category**: Developer Tools, Artificial Intelligence
 - **Website**: <https://hypernexus.site>
-- **GitHub**: <https://gitlab.com/hypernexus/HyperNexus>
+- **GitHub**: <https://gitlab.com/hypernexus-org/HyperNexus>
 
 ### Description (260 chars)
 

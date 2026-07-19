@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/ai"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/ai"
 )
 
 type PairRole string

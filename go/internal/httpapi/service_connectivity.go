@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/config"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/config"
 )
 
 // handleServiceConnectivity reports the health of connections between

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/mcp"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/mcp"
 )
 
 // handleNativeRouterSearch searches the Go-native MCP router (L1+L2).

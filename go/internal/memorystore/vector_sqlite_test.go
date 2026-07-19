@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/controlplane"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/controlplane"
 )
 
 func TestVectorStoreAdvancedFeatures(t *testing.T) {

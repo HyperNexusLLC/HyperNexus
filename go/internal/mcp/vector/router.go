@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/llm"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/llm"
 )
 
 type ToolRouter struct {

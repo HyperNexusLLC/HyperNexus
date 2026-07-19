@@ -19,16 +19,16 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/config"
-	"gitlab.com/hypernexus/HyperNexus/internal/controlplane"
-	"gitlab.com/hypernexus/HyperNexus/internal/interop"
-	"gitlab.com/hypernexus/HyperNexus/internal/lockfile"
-	"gitlab.com/hypernexus/HyperNexus/internal/memorystore"
-	"gitlab.com/hypernexus/HyperNexus/internal/providers"
-	"gitlab.com/hypernexus/HyperNexus/internal/sessionimport"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/config"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/controlplane"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/interop"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/lockfile"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/memorystore"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/providers"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/sessionimport"
 	_ "github.com/glebarez/go-sqlite"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/database")
+	"gitlab.com/hypernexus-org/HyperNexus/internal/database")
 
 type stubDetector struct {
 	tools []controlplane.Tool

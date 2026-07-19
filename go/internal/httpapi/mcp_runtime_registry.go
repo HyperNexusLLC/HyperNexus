@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/mcp"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/mcp"
 )
 
 type runtimeServerRecord struct {

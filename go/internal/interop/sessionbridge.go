@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/config"
-	"gitlab.com/hypernexus/HyperNexus/internal/lockfile"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/config"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/lockfile"
 )
 
 // sharedTRPCClient returns a singleton HTTP client with connection pooling

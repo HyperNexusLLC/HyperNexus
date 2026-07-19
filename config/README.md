@@ -69,5 +69,5 @@ Example:
 
 ```batch
 cd go
-go build -ldflags "-X gitlab.com/hypernexus/HyperNexus/internal/config.DefaultEdition=myedition" -o ..\bin\myapp.exe ./cmd/hypernexus
+go build -ldflags "-X gitlab.com/hypernexus-org/HyperNexus/internal/config.DefaultEdition=myedition" -o ..\bin\myapp.exe ./cmd/hypernexus
 ```

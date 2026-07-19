@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"gitlab.com/hypernexus/HyperNexus/foundation/adapters"
+	"gitlab.com/hypernexus-org/HyperNexus/foundation/adapters"
 )
 
 // Client represents a Model Context Protocol client.

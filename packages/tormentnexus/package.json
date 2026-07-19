@@ -26,11 +26,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://gitlab.com/hypernexus/HyperNexus.git"
+    "url": "https://gitlab.com/hypernexus-org/HyperNexus.git"
   },
   "homepage": "https://hypernexus.site",
   "bugs": {
-    "url": "https://gitlab.com/hypernexus/HyperNexus/issues"
+    "url": "https://gitlab.com/hypernexus-org/HyperNexus/issues"
   },
   "engines": {
     "node": ">=18.0.0"

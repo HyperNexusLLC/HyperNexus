@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"gitlab.com/hypernexus/HyperNexus/foundation/adapters"
+	"gitlab.com/hypernexus-org/HyperNexus/foundation/adapters"
 )
 
 // DefaultProvider simulates the LLM locally.

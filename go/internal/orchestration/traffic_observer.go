@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/ai"
-	"gitlab.com/hypernexus/HyperNexus/internal/controlplane"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/ai"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/controlplane"
 )
 
 type TrafficObserver struct {

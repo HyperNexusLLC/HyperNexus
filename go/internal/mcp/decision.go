@@ -41,7 +41,7 @@ import (
 	"sync"
 	"time"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/harnesses"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/harnesses"
 )
 
 // ---------- Configuration ----------

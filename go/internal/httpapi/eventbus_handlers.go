@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/eventbus"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/eventbus"
 )
 
 func (s *Server) handleEventBusPublish(w http.ResponseWriter, r *http.Request) {

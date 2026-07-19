@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/mcp"
-	"gitlab.com/hypernexus/HyperNexus/internal/orchestration"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/mcp"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/orchestration"
 )
 
 type ExpertManager struct {

@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	foundationpi "gitlab.com/hypernexus/HyperNexus/foundation/pi"
-	foundationrepomap "gitlab.com/hypernexus/HyperNexus/foundation/repomap"
+	foundationpi "gitlab.com/hypernexus-org/HyperNexus/foundation/pi"
+	foundationrepomap "gitlab.com/hypernexus-org/HyperNexus/foundation/repomap"
 )
 
 func TestExecuteFoundationToolAndSessions(t *testing.T) {

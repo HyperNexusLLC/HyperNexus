@@ -5,7 +5,7 @@ import (
 	"os"
 	"time"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/lockfile"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/lockfile"
 )
 
 type ControlPlaneStatus struct {

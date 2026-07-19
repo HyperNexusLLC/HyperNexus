@@ -43,7 +43,7 @@ func (rgs *RepoGraphService) resolveGoImport(importPath string) string {
 }
 
 // detectGoModule reads the go.mod file to determine the module path.
-// Falls back to "gitlab.com/hypernexus/HyperNexus" if go.mod is not found.
+// Falls back to "gitlab.com/hypernexus-org/HyperNexus" if go.mod is not found.
 func (rgs *RepoGraphService) detectGoModule() string {
 	rgs.goModuleMu.Do(func() {
 		candidates := []string{
@@ -64,7 +64,7 @@ func (rgs *RepoGraphService) detectGoModule() string {
 			}
 		}
 		// Fallback
-		rgs.goModule = "gitlab.com/hypernexus/HyperNexus"
+		rgs.goModule = "gitlab.com/hypernexus-org/HyperNexus"
 	})
 	return rgs.goModule
 }

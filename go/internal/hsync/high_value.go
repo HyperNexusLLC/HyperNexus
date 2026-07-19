@@ -14,11 +14,11 @@ import (
 	"fmt"
 	"strings"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/ai"
-	"gitlab.com/hypernexus/HyperNexus/internal/harnesses"
-	mcp_pkg "gitlab.com/hypernexus/HyperNexus/internal/mcp"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/ai"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/harnesses"
+	mcp_pkg "gitlab.com/hypernexus-org/HyperNexus/internal/mcp"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/database")
+	"gitlab.com/hypernexus-org/HyperNexus/internal/database")
 
 type HighValueIngestor struct {
 	dbPath     string

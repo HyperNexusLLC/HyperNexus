@@ -47,7 +47,7 @@ AI Control Plane with Persistent Memory & 26,000+ MCP Tools
 
 ## Links
 
-- [GitHub](https://gitlab.com/hypernexus/HyperNexus)
+- [GitHub](https://gitlab.com/hypernexus-org/HyperNexus)
 - [Website](https://hypernexus.site)
 - [Discord](https://discord.gg/Hj9P3GbVxR)
 

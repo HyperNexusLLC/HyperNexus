@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"gitlab.com/hypernexus/HyperNexus/tormentnexus"
+	"gitlab.com/hypernexus-org/HyperNexus/tormentnexus"
 )
 
 type HyperNexusStatus struct {

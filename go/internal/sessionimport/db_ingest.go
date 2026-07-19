@@ -11,7 +11,7 @@ import (
 
 	_ "github.com/glebarez/go-sqlite"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/database")
+	"gitlab.com/hypernexus-org/HyperNexus/internal/database")
 
 func buildImportedSessionRecordInputsFromDatabase(ctx context.Context, candidate Candidate) ([]ImportedSessionRecordInput, error) {
 	db, err := database.Open("sqlite", candidate.SourcePath)
