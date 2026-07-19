@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/providers"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/providers"
 )
 
 func (s *Server) handleBillingStatus(w http.ResponseWriter, r *http.Request) {

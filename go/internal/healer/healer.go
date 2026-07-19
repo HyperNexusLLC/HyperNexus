@@ -16,9 +16,9 @@ import (
 	"sync"
 	"time"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/ai"
-	"gitlab.com/hypernexus/HyperNexus/internal/codeexec"
-	"gitlab.com/hypernexus/HyperNexus/internal/controlplane"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/ai"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/codeexec"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/controlplane"
 )
 
 // Diagnosis represents an LLM-generated diagnosis of an error.

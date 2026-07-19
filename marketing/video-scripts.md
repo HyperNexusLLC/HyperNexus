@@ -273,7 +273,7 @@ The result? AI that actually understands your project, your patterns, and your p
 **[2:30-3:00] CTA**
 "Try it free at demo.hypernexus.site
 
-Open source: gitlab.com/hypernexus/HyperNexus
+Open source: gitlab.com/hypernexus-org/HyperNexus
 
 What would you build with AI that remembers everything?"
 

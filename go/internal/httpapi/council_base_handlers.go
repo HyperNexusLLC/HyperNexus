@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/orchestration"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/orchestration"
 )
 
 func (s *Server) handleCouncilBaseStatus(w http.ResponseWriter, r *http.Request) {

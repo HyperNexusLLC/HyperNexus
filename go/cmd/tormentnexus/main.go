@@ -14,14 +14,14 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/buildinfo"
-	"gitlab.com/hypernexus/HyperNexus/internal/config"
-	"gitlab.com/hypernexus/HyperNexus/internal/controlplane"
-	"gitlab.com/hypernexus/HyperNexus/internal/httpapi"
-	"gitlab.com/hypernexus/HyperNexus/internal/license"
-	"gitlab.com/hypernexus/HyperNexus/internal/lockfile"
-	"gitlab.com/hypernexus/HyperNexus/internal/protocol"
-	"gitlab.com/hypernexus/HyperNexus/internal/sessionimport"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/buildinfo"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/config"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/controlplane"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/httpapi"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/license"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/lockfile"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/protocol"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/sessionimport"
 	"path/filepath"
 )
 

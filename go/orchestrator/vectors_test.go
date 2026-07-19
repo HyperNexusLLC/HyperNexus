@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"gitlab.com/hypernexus/HyperNexus/agents"
+	"gitlab.com/hypernexus-org/HyperNexus/agents"
 )
 
 func TestVectorDatabaseSimilarityLoops(t *testing.T) {

@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/buildinfo"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/buildinfo"
 )
 
 type managedProcess struct {

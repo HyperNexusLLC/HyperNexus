@@ -8,9 +8,9 @@ import (
 	"strings"
 
 	"github.com/sashabaranov/go-openai"
-	"gitlab.com/hypernexus/HyperNexus/foundation/adapters"
-	"gitlab.com/hypernexus/HyperNexus/tools"
-	hypernexus "gitlab.com/hypernexus/HyperNexus/tormentnexus"
+	"gitlab.com/hypernexus-org/HyperNexus/foundation/adapters"
+	"gitlab.com/hypernexus-org/HyperNexus/tools"
+	hypernexus "gitlab.com/hypernexus-org/HyperNexus/tormentnexus"
 )
 
 type Agent struct {

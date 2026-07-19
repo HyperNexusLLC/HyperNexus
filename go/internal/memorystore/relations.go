@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/controlplane"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/controlplane"
 )
 
 // RelationStore implements GraphRAG semantic/structural edge persistence.

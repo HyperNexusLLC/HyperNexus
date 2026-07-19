@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"sync"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/memorystore"
-	"gitlab.com/hypernexus/HyperNexus/internal/repograph"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/memorystore"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/repograph"
 )
 
 var GlobalVectorStore *memorystore.VectorStore

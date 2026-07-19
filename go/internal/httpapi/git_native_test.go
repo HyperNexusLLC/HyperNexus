@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/config"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/config"
 )
 
 func TestSubmoduleUpdateAllFallsBackToNativeGitReport(t *testing.T) {

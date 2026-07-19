@@ -12,10 +12,10 @@ echo ""
 # Configuration
 OLD_NAME="tormentnexus"
 NEW_NAME="hypernexus"
-OLD_GIT_URL="https://gitlab.com/hypernexus/HyperNexus.git"
-NEW_GIT_URL="https://gitlab.com/hypernexus/HyperNexus.git"
-OLD_MODULE="gitlab.com/hypernexus/HyperNexus"
-NEW_MODULE="gitlab.com/hypernexus/HyperNexus"
+OLD_GIT_URL="https://gitlab.com/hypernexus-org/HyperNexus.git"
+NEW_GIT_URL="https://gitlab.com/hypernexus-org/HyperNexus.git"
+OLD_MODULE="gitlab.com/hypernexus-org/HyperNexus"
+NEW_MODULE="gitlab.com/hypernexus-org/HyperNexus"
 WORK_DIR="/opt/tormentnexus"
 
 # Safety check
@@ -51,7 +51,7 @@ echo "Step 3: Updating start.sh..."
 if [ -f start.sh ]; then
 	cp start.sh start.sh.backup
 	sed -i "s|TormentNexus TORMENTNEXUS|HyperNexus HYPERNEXUS|g" start.sh
-	sed -i "s|gitlab.com/hypernexus/HyperNexus|$NEW_MODULE|g" start.sh
+	sed -i "s|gitlab.com/hypernexus-org/HyperNexus|$NEW_MODULE|g" start.sh
 	sed -i "s|bin/tormentnexus|bin/hypernexus|g" start.sh
 	echo "  ✓ start.sh updated"
 else

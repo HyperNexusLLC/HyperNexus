@@ -134,7 +134,7 @@ Set realistic targets before launch to avoid anchoring on arbitrary numbers mid-
 
 ## References
 
-- [GitHub Traffic Insights](https://gitlab.com/hypernexus/HyperNexus/graphs/traffic)
-- [GitHub Issues](https://gitlab.com/hypernexus/HyperNexus/issues)
+- [GitHub Traffic Insights](https://gitlab.com/hypernexus-org/HyperNexus/graphs/traffic)
+- [GitHub Issues](https://gitlab.com/hypernexus-org/HyperNexus/issues)
 - [LAUNCH_POSTS.md](LAUNCH_POSTS.md)
 - [LAUNCH_SECURITY_FAQ.md](LAUNCH_SECURITY_FAQ.md)

@@ -5,7 +5,7 @@
 Show HN: HyperNexus – Open-source AI control plane with 26K+ MCP tools catalog
 
 ## URL
-<https://gitlab.com/hypernexus/HyperNexus>
+<https://gitlab.com/hypernexus-org/HyperNexus>
 
 ## Body (first comment)
 
@@ -38,7 +38,7 @@ HyperNexus provides:
 ### Try it
 
 ```bash
-git clone https://gitlab.com/hypernexus/HyperNexus.git
+git clone https://gitlab.com/hypernexus-org/HyperNexus.git
 cd HyperNexus
 go build -buildvcs=false -o hypernexus ./cmd/hypernexus
 ./hypernexus serve

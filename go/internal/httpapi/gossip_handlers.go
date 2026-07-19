@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/gossip"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/gossip"
 )
 
 func (s *Server) handleGossipMessage(w http.ResponseWriter, r *http.Request) {

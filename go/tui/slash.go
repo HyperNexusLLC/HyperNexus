@@ -6,10 +6,10 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"gitlab.com/hypernexus/HyperNexus/agents"
-	"gitlab.com/hypernexus/HyperNexus/foundation/adapters"
-	foundationorchestration "gitlab.com/hypernexus/HyperNexus/foundation/orchestration"
-	foundationrepomap "gitlab.com/hypernexus/HyperNexus/foundation/repomap"
+	"gitlab.com/hypernexus-org/HyperNexus/agents"
+	"gitlab.com/hypernexus-org/HyperNexus/foundation/adapters"
+	foundationorchestration "gitlab.com/hypernexus-org/HyperNexus/foundation/orchestration"
+	foundationrepomap "gitlab.com/hypernexus-org/HyperNexus/foundation/repomap"
 )
 
 // ProcessSlashCommand mimics Claude Code's native terminal interception primitives.

@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/gossip"
-	"gitlab.com/hypernexus/HyperNexus/internal/mesh"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/gossip"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/mesh"
 )
 
 type HTTPGossipTransport struct {

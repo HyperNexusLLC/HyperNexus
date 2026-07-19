@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/ai"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/ai"
 )
 
 type LowPerformingSkill struct {

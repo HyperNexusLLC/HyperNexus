@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/tools"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/tools"
 )
 
 // ShellStep creates a step that runs a shell command

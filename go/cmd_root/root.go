@@ -2,7 +2,7 @@ package cmd
 
 import (
 	"fmt"
-	"gitlab.com/hypernexus/HyperNexus/tui"
+	"gitlab.com/hypernexus-org/HyperNexus/tui"
 	"github.com/spf13/cobra"
 	"os"
 )

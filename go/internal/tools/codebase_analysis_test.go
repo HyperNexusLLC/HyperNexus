@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"gitlab.com/hypernexus/HyperNexus/internal/repograph"
+	"gitlab.com/hypernexus-org/HyperNexus/internal/repograph"
 )
 
 func TestCodebaseAnalysisTools(t *testing.T) {
