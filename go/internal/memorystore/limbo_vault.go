@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/controlplane"
+	"gitlab.com/hypernexus/HyperNexus/internal/controlplane"
 )
 
 // L4LimboVault stores lost, forgotten, or discarded memories.

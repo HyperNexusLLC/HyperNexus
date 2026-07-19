@@ -3,7 +3,7 @@ package pi
 import (
 	"encoding/json"
 
-	"gitlab.com/robertpelloni/HyperNexus/foundation/compat"
+	"gitlab.com/hypernexus/HyperNexus/foundation/compat"
 )
 
 type ThinkingLevel string

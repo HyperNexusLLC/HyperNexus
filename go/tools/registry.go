@@ -10,9 +10,9 @@ import (
 	"runtime"
 	"strings"
 
-	"gitlab.com/robertpelloni/HyperNexus/foundation/compat"
-	foundationpi "gitlab.com/robertpelloni/HyperNexus/foundation/pi"
-	foundationrepomap "gitlab.com/robertpelloni/HyperNexus/foundation/repomap"
+	"gitlab.com/hypernexus/HyperNexus/foundation/compat"
+	foundationpi "gitlab.com/hypernexus/HyperNexus/foundation/pi"
+	foundationrepomap "gitlab.com/hypernexus/HyperNexus/foundation/repomap"
 )
 
 // Registry holds all available tools for the agent.

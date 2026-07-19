@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"gitlab.com/robertpelloni/HyperNexus/agents"
+	"gitlab.com/hypernexus/HyperNexus/agents"
 )
 
 func TestProcessSlashCommandPlanAndRepomap(t *testing.T) {

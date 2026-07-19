@@ -195,7 +195,7 @@ Looking for feedback on:
 3. The pricing model ($50 lifetime + $5/month cloud)
 4. What use cases would be most valuable for your team?
 
-GitHub: https://gitlab.com/robertpelloni/HyperNexus
+GitHub: https://gitlab.com/hypernexus/HyperNexus
 ```
 
 ---
@@ -240,7 +240,7 @@ That's it. Detects your AI tools and configures everything automatically.
 
 Would love feedback from the community. What would you use persistent AI memory for?
 
-GitHub: https://gitlab.com/robertpelloni/HyperNexus
+GitHub: https://gitlab.com/hypernexus/HyperNexus
 ```
 
 ### r/MachineLearning
@@ -277,7 +277,7 @@ I've been working on a system to give AI coding agents persistent memory and aut
 - 75% reduction in debugging time
 
 **Links:**
-- GitHub: https://gitlab.com/robertpelloni/HyperNexus
+- GitHub: https://gitlab.com/hypernexus/HyperNexus
 - Whitepaper: https://hypernexus.site/hypernexus_whitepaper.html
 
 Looking for feedback on the architecture and any suggestions for improvement.

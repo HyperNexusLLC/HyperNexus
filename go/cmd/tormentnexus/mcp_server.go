@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/config"
-	"gitlab.com/robertpelloni/HyperNexus/internal/lockfile"
-	"gitlab.com/robertpelloni/HyperNexus/internal/mcpimpl"
-	roottools "gitlab.com/robertpelloni/HyperNexus/tools"
+	"gitlab.com/hypernexus/HyperNexus/internal/config"
+	"gitlab.com/hypernexus/HyperNexus/internal/lockfile"
+	"gitlab.com/hypernexus/HyperNexus/internal/mcpimpl"
+	roottools "gitlab.com/hypernexus/HyperNexus/tools"
 )
 
 // ─── Supervisor Settings and Profiles ───

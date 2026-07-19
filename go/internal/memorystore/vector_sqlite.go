@@ -13,11 +13,11 @@ import (
 	"sync"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/ai"
-	"gitlab.com/robertpelloni/HyperNexus/internal/controlplane"
+	"gitlab.com/hypernexus/HyperNexus/internal/ai"
+	"gitlab.com/hypernexus/HyperNexus/internal/controlplane"
 	_ "github.com/glebarez/go-sqlite"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/database")
+	"gitlab.com/hypernexus/HyperNexus/internal/database")
 
 type l1Entry struct {
 	value      controlplane.L2VaultRecord

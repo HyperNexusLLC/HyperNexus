@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/lockfile"
+	"gitlab.com/hypernexus/HyperNexus/internal/lockfile"
 )
 
 func TestResolveTRPCBasesUsesConfiguredExclusivelyWhenSet(t *testing.T) {

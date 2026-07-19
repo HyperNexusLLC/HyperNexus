@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"sort"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/controlplane"
+	"gitlab.com/hypernexus/HyperNexus/internal/controlplane"
 )
 
 type Definition struct {
@@ -64,7 +64,7 @@ func List(workspaceRoot string, tools []controlplane.Tool) []Definition {
 			Maturity:            "Experimental",
 			Primary:             true,
 			SubmodulePath:       "submodules/hypernexus",
-			Upstream:            "https://gitlab.com/robertpelloni/HyperNexus",
+			Upstream:            "https://gitlab.com/hypernexus/HyperNexus",
 			Runtime:             "Go / Cobra / TUI",
 			LaunchCommand:       "go run .",
 			Capabilities:        []string{"repl", "pipe", "hypernexus-adapter", "tool-registry"},

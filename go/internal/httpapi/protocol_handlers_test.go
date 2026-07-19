@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/eventbus"
-	"gitlab.com/robertpelloni/HyperNexus/internal/supervisor"
+	"gitlab.com/hypernexus/HyperNexus/internal/eventbus"
+	"gitlab.com/hypernexus/HyperNexus/internal/supervisor"
 )
 
 func TestHandleHyperNexusProtocol(t *testing.T) {

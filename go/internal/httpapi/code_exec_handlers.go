@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/codeexec"
-	"gitlab.com/robertpelloni/HyperNexus/internal/commercial"
+	"gitlab.com/hypernexus/HyperNexus/internal/codeexec"
+	"gitlab.com/hypernexus/HyperNexus/internal/commercial"
 )
 
 // handleCodeExec runs code in the process-based sandbox.

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/providers"
+	"gitlab.com/hypernexus/HyperNexus/internal/providers"
 )
 
 type WaterfallClient struct {

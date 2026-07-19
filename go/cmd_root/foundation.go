@@ -7,11 +7,11 @@ import (
 	"os"
 	"text/tabwriter"
 
-	"gitlab.com/robertpelloni/HyperNexus/foundation/adapters"
-	"gitlab.com/robertpelloni/HyperNexus/foundation/assimilation"
-	"gitlab.com/robertpelloni/HyperNexus/foundation/compat"
-	foundationpi "gitlab.com/robertpelloni/HyperNexus/foundation/pi"
-	"gitlab.com/robertpelloni/HyperNexus/foundation/repomap"
+	"gitlab.com/hypernexus/HyperNexus/foundation/adapters"
+	"gitlab.com/hypernexus/HyperNexus/foundation/assimilation"
+	"gitlab.com/hypernexus/HyperNexus/foundation/compat"
+	foundationpi "gitlab.com/hypernexus/HyperNexus/foundation/pi"
+	"gitlab.com/hypernexus/HyperNexus/foundation/repomap"
 	"github.com/spf13/cobra"
 )
 

@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/ai"
+	"gitlab.com/hypernexus/HyperNexus/internal/ai"
 )
 
 type SwarmRole string

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/controlplane"
+	"gitlab.com/hypernexus/HyperNexus/internal/controlplane"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/database")
+	"gitlab.com/hypernexus/HyperNexus/internal/database")
 
 // L3ColdArchive implements the L3 cold storage tier for long-term compressed
 // memory.  Memories that have decayed below a heat threshold are moved here

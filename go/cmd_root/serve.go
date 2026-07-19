@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"time"
 
-	foundationrepomap "gitlab.com/robertpelloni/HyperNexus/foundation/repomap"
-	"gitlab.com/robertpelloni/HyperNexus/mcp"
-	"gitlab.com/robertpelloni/HyperNexus/orchestrator"
+	foundationrepomap "gitlab.com/hypernexus/HyperNexus/foundation/repomap"
+	"gitlab.com/hypernexus/HyperNexus/mcp"
+	"gitlab.com/hypernexus/HyperNexus/orchestrator"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
 	"github.com/gofiber/websocket/v2"

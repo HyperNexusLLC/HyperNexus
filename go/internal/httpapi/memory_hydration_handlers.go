@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/memorystore"
+	"gitlab.com/hypernexus/HyperNexus/internal/memorystore"
 )
 
 // handleMemoryHydrate triggers the memory hydration engine to scan the

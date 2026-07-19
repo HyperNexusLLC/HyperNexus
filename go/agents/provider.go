@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"gitlab.com/robertpelloni/HyperNexus/foundation/adapters"
+	"gitlab.com/hypernexus/HyperNexus/foundation/adapters"
 	"github.com/sashabaranov/go-openai"
 )
 

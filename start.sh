@@ -15,7 +15,7 @@ echo ""
 # ── 1. Build Go Sidecar ──────────────────────────
 if command -v go &>/dev/null; then
 	echo "[1/5] Building Go sidecar..."
-	(cd go && go build -ldflags "-s -w -X gitlab.com/robertpelloni/HyperNexus/internal/buildinfo.Version=${VER}" -buildvcs=false -o ../bin/hypernexus ./cmd/hypernexus 2>/dev/null) && echo "      ✓ bin/hypernexus built" || echo "      [WARN] Go build failed"
+	(cd go && go build -ldflags "-s -w -X gitlab.com/hypernexus/HyperNexus/internal/buildinfo.Version=${VER}" -buildvcs=false -o ../bin/hypernexus ./cmd/hypernexus 2>/dev/null) && echo "      ✓ bin/hypernexus built" || echo "      [WARN] Go build failed"
 else
 	echo "[1/5] Go not found — skipping sidecar build."
 fi

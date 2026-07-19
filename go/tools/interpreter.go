@@ -1,7 +1,7 @@
 package tools
 
 import (
-	"gitlab.com/robertpelloni/HyperNexus/repl"
+	"gitlab.com/hypernexus/HyperNexus/repl"
 )
 
 var sessions = make(map[string]*repl.Session)

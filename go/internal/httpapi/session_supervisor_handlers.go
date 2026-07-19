@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/sessionimport"
-	"gitlab.com/robertpelloni/HyperNexus/internal/supervisor"
+	"gitlab.com/hypernexus/HyperNexus/internal/sessionimport"
+	"gitlab.com/hypernexus/HyperNexus/internal/supervisor"
 )
 
 func (s *Server) handleSupervisorSessionList(w http.ResponseWriter, r *http.Request) {

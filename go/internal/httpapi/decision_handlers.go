@@ -15,16 +15,16 @@ import (
 	"net/http"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/cache"
-	"gitlab.com/robertpelloni/HyperNexus/internal/ctxharvester"
-	"gitlab.com/robertpelloni/HyperNexus/internal/eventbus"
-	"gitlab.com/robertpelloni/HyperNexus/internal/healer"
-	"gitlab.com/robertpelloni/HyperNexus/internal/mcp"
-	"gitlab.com/robertpelloni/HyperNexus/internal/metrics"
-	processmanager "gitlab.com/robertpelloni/HyperNexus/internal/process"
-	"gitlab.com/robertpelloni/HyperNexus/internal/session"
-	"gitlab.com/robertpelloni/HyperNexus/internal/toolregistry"
-	"gitlab.com/robertpelloni/HyperNexus/internal/workspaces"
+	"gitlab.com/hypernexus/HyperNexus/internal/cache"
+	"gitlab.com/hypernexus/HyperNexus/internal/ctxharvester"
+	"gitlab.com/hypernexus/HyperNexus/internal/eventbus"
+	"gitlab.com/hypernexus/HyperNexus/internal/healer"
+	"gitlab.com/hypernexus/HyperNexus/internal/mcp"
+	"gitlab.com/hypernexus/HyperNexus/internal/metrics"
+	processmanager "gitlab.com/hypernexus/HyperNexus/internal/process"
+	"gitlab.com/hypernexus/HyperNexus/internal/session"
+	"gitlab.com/hypernexus/HyperNexus/internal/toolregistry"
+	"gitlab.com/hypernexus/HyperNexus/internal/workspaces"
 )
 
 // ==================== MCP Decision System ====================

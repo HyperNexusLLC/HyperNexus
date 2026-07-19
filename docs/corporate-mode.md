@@ -30,7 +30,7 @@ build-editions.bat
 
 ```batch
 cd go
-go build -ldflags "-X gitlab.com/robertpelloni/HyperNexus/internal/config.DefaultEdition=hypernexus" -o ..\bin\hypernexus.exe ./cmd/hypernexus
+go build -ldflags "-X gitlab.com/hypernexus/HyperNexus/internal/config.DefaultEdition=hypernexus" -o ..\bin\hypernexus.exe ./cmd/hypernexus
 
 cd ..\installer
 makensis /DHYPERNEXUS=1 hypernexus.nsi
@@ -40,7 +40,7 @@ makensis /DHYPERNEXUS=1 hypernexus.nsi
 
 ```batch
 cd go
-go build -ldflags "-X gitlab.com/robertpelloni/HyperNexus/internal/config.DefaultEdition=hypernexus" -o ..\bin\hypernexus.exe ./cmd/hypernexus
+go build -ldflags "-X gitlab.com/hypernexus/HyperNexus/internal/config.DefaultEdition=hypernexus" -o ..\bin\hypernexus.exe ./cmd/hypernexus
 
 cd ..\installer
 makensis /DCORPORATE=1 hypernexus.nsi

@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"gitlab.com/robertpelloni/HyperNexus/tormentnexus"
+	"gitlab.com/hypernexus/HyperNexus/tormentnexus"
 )
 
 type MCPStatus struct {

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/database")
+	"gitlab.com/hypernexus/HyperNexus/internal/database")
 
 // TaskQueue replaces Redis/BullMQ by natively acting on SQLite locally.
 // Implements the specific "Jules Autopilot" global rule:

@@ -12,8 +12,8 @@ import (
 	"time"
 	"unsafe"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/config"
-	"gitlab.com/robertpelloni/HyperNexus/internal/eventbus"
+	"gitlab.com/hypernexus/HyperNexus/internal/config"
+	"gitlab.com/hypernexus/HyperNexus/internal/eventbus"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )

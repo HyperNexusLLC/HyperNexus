@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"gitlab.com/robertpelloni/HyperNexus/internal/interop"
+	"gitlab.com/hypernexus/HyperNexus/internal/interop"
 )
 
 type SessionBootstrapPayload struct {

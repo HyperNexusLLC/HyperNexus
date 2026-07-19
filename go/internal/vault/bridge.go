@@ -3,7 +3,7 @@ package vault
 import (
 	"context"
 	"fmt"
-	"gitlab.com/robertpelloni/HyperNexus/internal/orchestration"
+	"gitlab.com/hypernexus/HyperNexus/internal/orchestration"
 )
 
 // RecordResolution saves a debate or consensus resolution to the L2 Vault.
