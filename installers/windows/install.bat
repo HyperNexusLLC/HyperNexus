@@ -55,9 +55,34 @@ echo        OK - %INSTALL_DIR%\%BINARY_NAME%
 echo.
 
 :: Create config directory
+set "CONFIG_DIR=%USERPROFILE%\.hypernexus"
 echo  [3/6] Creating configuration directory...
-if not exist "%INSTALL_DIR%\.hypernexus" mkdir "%INSTALL_DIR%\.hypernexus"
-echo        OK - %INSTALL_DIR%\.hypernexus
+if not exist "%CONFIG_DIR%" mkdir "%CONFIG_DIR%"
+echo        OK - %CONFIG_DIR%
+echo.
+
+:: Create corporate branding config
+echo  [4/6] Configuring corporate mode...
+(
+echo {
+echo   "edition": "hypernexus",
+echo   "product_name": "HyperNexus",
+echo   "company_name": "HyperNexus Corp",
+echo   "tray_tooltip": "HyperNexus (Running)",
+echo   "dashboard_title": "HyperNexus Dashboard",
+echo   "cloud_endpoint": "https://cloud.hypernexus.site",
+echo   "config_dir": ".hypernexus",
+echo   "registry_key": "HyperNexus"
+echo }
+) > "%CONFIG_DIR%\branding.json"
+
+:: Set environment variables for corporate mode
+setx HN_EDITION "corporate" >nul 2>&1
+setx HN_CLOUD_ENDPOINT "https://cloud.hypernexus.site" >nul 2>&1
+set HN_EDITION=corporate
+set HN_CLOUD_ENDPOINT=https://cloud.hypernexus.site
+echo        OK - Corporate mode enabled
+echo        OK - Cloud endpoint: cloud.hypernexus.site
 echo.
 
 :: Create default config

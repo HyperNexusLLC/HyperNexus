@@ -1,0 +1,87 @@
+# HyperNexus Windows Installer
+# Usage: irm https://hypernexus.site/install.ps1 | iex
+
+$ErrorActionPreference = "Stop"
+
+$Version = "1.0.0"
+$BaseUrl = "https://releases.hypernexus.site/$Version"
+$InstallDir = "$env:LOCALAPPDATA\HyperNexus"
+$ExeUrl = "$BaseUrl/hypernexus.exe"
+
+Write-Host ""
+Write-Host "╔══════════════════════════════════════════╗" -ForegroundColor Cyan
+Write-Host "║   HyperNexus Installer                  ║" -ForegroundColor Cyan
+Write-Host "║   Universal AI Control Plane             ║" -ForegroundColor Cyan
+Write-Host "╚══════════════════════════════════════════╝" -ForegroundColor Cyan
+Write-Host ""
+
+# Create install directory
+if (!(Test-Path $InstallDir)) {
+    New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+    Write-Host "✓ Created $InstallDir" -ForegroundColor Green
+}
+
+# Download binary
+Write-Host "Downloading HyperNexus..." -ForegroundColor Yellow
+$ExePath = "$InstallDir\hypernexus.exe"
+try {
+    Invoke-WebRequest -Uri $ExeUrl -OutFile $ExePath -UseBasicParsing
+    Write-Host "✓ Download complete" -ForegroundColor Green
+} catch {
+    Write-Host "✗ Download failed: $_" -ForegroundColor Red
+    Write-Host ""
+    Write-Host "Download manually from: $ExeUrl" -ForegroundColor Yellow
+    exit 1
+}
+
+# Add to PATH
+$CurrentPath = [Environment]::GetEnvironmentVariable("Path", "User")
+if ($CurrentPath -notlike "*$InstallDir*") {
+    [Environment]::SetEnvironmentVariable("Path", "$CurrentPath;$InstallDir", "User")
+    $env:Path = "$env:Path;$InstallDir"
+    Write-Host "✓ Added to PATH" -ForegroundColor Green
+}
+
+# Create config directory and branding
+$ConfigDir = "$env:USERPROFILE\.hypernexus"
+if (!(Test-Path $ConfigDir)) {
+    New-Item -ItemType Directory -Path $ConfigDir -Force | Out-Null
+    Write-Host "✓ Created $ConfigDir" -ForegroundColor Green
+}
+
+# Write corporate branding config
+$BrandingJson = @{
+    edition        = "hypernexus"
+    product_name   = "HyperNexus"
+    company_name   = "HyperNexus Corp"
+    tray_tooltip   = "HyperNexus (Running)"
+    dashboard_title = "HyperNexus Dashboard"
+    cloud_endpoint = "https://cloud.hypernexus.site"
+    config_dir     = ".hypernexus"
+    registry_key   = "HyperNexus"
+} | ConvertTo-Json
+Set-Content -Path "$ConfigDir\branding.json" -Value $BrandingJson
+Write-Host "✓ Corporate branding configured" -ForegroundColor Green
+
+# Set environment variables for corporate mode
+[Environment]::SetEnvironmentVariable("HN_EDITION", "corporate", "User")
+[Environment]::SetEnvironmentVariable("HN_CLOUD_ENDPOINT", "https://cloud.hypernexus.site", "User")
+$env:HN_EDITION = "corporate"
+$env:HN_CLOUD_ENDPOINT = "https://cloud.hypernexus.site"
+Write-Host "✓ Corporate mode enabled" -ForegroundColor Green
+
+Write-Host ""
+Write-Host "═══════════════════════════════════════════" -ForegroundColor Green
+Write-Host "  ✅ HyperNexus installed successfully!" -ForegroundColor Green
+Write-Host "  🏢 Corporate mode: ENABLED" -ForegroundColor Cyan
+Write-Host "  ☁️  Cloud endpoint: cloud.hypernexus.site" -ForegroundColor Cyan
+Write-Host "═══════════════════════════════════════════" -ForegroundColor Green
+Write-Host ""
+Write-Host "Next steps:" -ForegroundColor Yellow
+Write-Host "  1. Open a new terminal (to refresh PATH)" -ForegroundColor White
+Write-Host "  2. Run 'hypernexus serve' to start" -ForegroundColor White
+Write-Host "  3. Open http://localhost:7779/dashboard" -ForegroundColor White
+Write-Host ""
+Write-Host "Pricing: `$50/seat/year (local + cloud)" -ForegroundColor Cyan
+Write-Host "https://cloud.hypernexus.site" -ForegroundColor Cyan
+Write-Host ""
