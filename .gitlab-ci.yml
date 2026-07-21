@@ -305,31 +305,10 @@ publish-release:
       ${HETZNER_USER}@${HETZNER_HOST}:${RELEASES_DIR}/${VERSION}/hypernexus.exe
     # Update latest symlink
     - |
-      ssh ${HETZNER_USER}@${HETZNER_HOST} << 'RELEASE_SCRIPT'
-        cd ${RELEASES_DIR}
-        # Update latest symlink
-        rm -f latest
-        ln -sf ${VERSION} latest
-        # Update version.json for auto-updater
-        cat > latest/version.json << EOF
-{
-  "version": "${VERSION}",
-  "release_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-  "downloads": {
-    "windows_exe": "https://releases.hypernexus.site/${VERSION}/hypernexus.exe",
-    "windows_zip": "https://releases.hypernexus.site/${VERSION}/hypernexus-windows-${VERSION}.zip",
-    "macos_tar": "https://releases.hypernexus.site/${VERSION}/hypernexus-macos-${VERSION}.tar.gz",
-    "linux_tar": "https://releases.hypernexus.site/${VERSION}/hypernexus-linux-${VERSION}.tar.gz",
-    "install_ps1": "https://releases.hypernexus.site/${VERSION}/install.ps1",
-    "install_sh": "https://releases.hypernexus.site/${VERSION}/install.sh"
-  },
-  "notes": "HyperNexus ${VERSION}"
-}
-EOF
-        echo "── Release ${VERSION} published ──"
-        ls -la ${VERSION}/
-        cat latest/version.json
-      RELEASE_SCRIPT
+      ssh ${HETZNER_USER}@${HETZNER_HOST} \
+        "cd ${RELEASES_DIR} && rm -f latest && ln -sf ${VERSION} latest && \
+         echo '{\"version\":\"${VERSION}\"}' > latest/version.json && \
+         echo '── Release ${VERSION} published ──' && cat latest/version.json"
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
       when: manual
