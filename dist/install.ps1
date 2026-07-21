@@ -63,11 +63,33 @@ $BrandingJson = @{
 Set-Content -Path "$ConfigDir\branding.json" -Value $BrandingJson
 Write-Host "✓ Corporate branding configured" -ForegroundColor Green
 
+# Download auto-updater
+Write-Host "Installing auto-updater..." -ForegroundColor Yellow
+$UpdaterUrl = "https://releases.hypernexus.site/latest/install.ps1"
+try {
+    Invoke-WebRequest -Uri $UpdaterUrl -OutFile "$InstallDir\hypernexus-update.ps1" -UseBasicParsing
+    Write-Host "✓ Auto-updater installed" -ForegroundColor Green
+} catch {
+    Write-Host "⚠ Could not install auto-updater" -ForegroundColor Yellow
+}
+
+# Create auto-update scheduled task
+$TaskAction = "powershell.exe -ExecutionPolicy Bypass -File `"$InstallDir\hypernexus-update.ps1`" -Check"
+$TaskTrigger = New-ScheduledTaskTrigger -Daily -At 9am
+$TaskSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName "HyperNexusUpdateCheck" -Action $TaskAction -Trigger $TaskTrigger -Settings $TaskSettings -Description "Checks for HyperNexus updates" -Force | Out-Null
+Write-Host "✓ Daily update check scheduled" -ForegroundColor Green
+
+# Save current version
+$Version | Out-File -FilePath "$InstallDir\current_version" -NoNewline -Encoding utf8
+
 # Set environment variables for corporate mode
 [Environment]::SetEnvironmentVariable("HN_EDITION", "corporate", "User")
 [Environment]::SetEnvironmentVariable("HN_CLOUD_ENDPOINT", "https://cloud.hypernexus.site", "User")
+[Environment]::SetEnvironmentVariable("HN_UPDATE_URL", "https://releases.hypernexus.site/latest/version.json", "User")
 $env:HN_EDITION = "corporate"
 $env:HN_CLOUD_ENDPOINT = "https://cloud.hypernexus.site"
+$env:HN_UPDATE_URL = "https://releases.hypernexus.site/latest/version.json"
 Write-Host "✓ Corporate mode enabled" -ForegroundColor Green
 
 Write-Host ""
@@ -75,6 +97,7 @@ Write-Host "══════════════════════�
 Write-Host "  ✅ HyperNexus installed successfully!" -ForegroundColor Green
 Write-Host "  🏢 Corporate mode: ENABLED" -ForegroundColor Cyan
 Write-Host "  ☁️  Cloud endpoint: cloud.hypernexus.site" -ForegroundColor Cyan
+Write-Host "  🔄 Auto-update: ENABLED" -ForegroundColor Cyan
 Write-Host "═══════════════════════════════════════════" -ForegroundColor Green
 Write-Host ""
 Write-Host "Next steps:" -ForegroundColor Yellow
