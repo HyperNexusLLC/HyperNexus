@@ -127,7 +127,7 @@ async function main() {
 		};
 		fs.writeFileSync(
 			path.join(configDir, "branding.json"),
-			JSON.stringify(branding, null, 2)
+			JSON.stringify(branding, null, 2),
 		);
 
 		// Set environment variables
