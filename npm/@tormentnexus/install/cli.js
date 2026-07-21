@@ -12,6 +12,8 @@ const { execSync } = require("child_process");
 const HOME = os.homedir();
 const platform = os.platform();
 const arch = os.arch();
+const IS_CORPORATE = process.env.HN_EDITION === "corporate";
+const CLOUD_ENDPOINT = process.env.HN_CLOUD_ENDPOINT || "https://cloud.hypernexus.site";
 
 // MCP config for every AI client
 const MCP_CONFIG = {
@@ -19,7 +21,11 @@ const MCP_CONFIG = {
 		hypernexus: {
 			command: platform === "win32" ? "hypernexus.exe" : "hypernexus",
 			args: ["mcp"],
-			env: { HYPERNEXUS_WORKSPACE_ROOT: process.cwd() },
+			env: {
+				HYPERNEXUS_WORKSPACE_ROOT: process.cwd(),
+				HN_EDITION: IS_CORPORATE ? "corporate" : "hypernexus",
+				HN_CLOUD_ENDPOINT: CLOUD_ENDPOINT,
+			},
 			type: "stdio",
 			lifecycle: "eager",
 		},
@@ -32,6 +38,10 @@ const SKILL_MD = `# HyperNexus Skill — Universal AI Control Plane
 HyperNexus is your local AI control plane running on port 7778. It provides persistent
 multi-tier memory (L1 scratchpad, L2 vector store, L3 cold archive), MCP tool routing
 across 20,000+ servers, and session import from Claude Code/Aider/Gemini.
+
+${IS_CORPORATE ? `## Corporate Mode
+This installation is configured for corporate (HyperNexus) mode.
+Cloud endpoint: ${CLOUD_ENDPOINT}` : ''}
 
 ## Quick Start
 1. Ensure HyperNexus is running: \`http://127.0.0.1:7778/api/runtime/status\`
@@ -181,6 +191,12 @@ async function runInstaller() {
 function configureMCP() {
 	console.log("\nConfiguring MCP for AI clients...\n");
 
+	if (IS_CORPORATE) {
+		console.log("  🏢 Corporate mode: ENABLED");
+		console.log(`  ☁️  Cloud endpoint: ${CLOUD_ENDPOINT}`);
+		console.log("");
+	}
+
 	let count = 0;
 	for (const dir of CLIENTS) {
 		const base = path.join(HOME, dir, "hypernexus");
@@ -209,6 +225,12 @@ async function main() {
 	console.log("║   HyperNexus Universal Installer        ║");
 	console.log("║   38 AI Clients • One Command           ║");
 	console.log("╚══════════════════════════════════════════╝\n");
+
+	if (IS_CORPORATE) {
+		console.log("  🏢 Corporate mode: ENABLED");
+		console.log(`  ☁️  Cloud endpoint: ${CLOUD_ENDPOINT}`);
+		console.log("");
+	}
 
 	// Step 1: Download and run .exe installer
 	await runInstaller();

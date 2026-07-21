@@ -9,43 +9,53 @@ const path = require("path");
 const os = require("os");
 
 const HOME = os.homedir();
-const TN_URL = process.env.TORMENTNEXUS_URL || "http://127.0.0.1:7778";
+const HN_URL = process.env.HYPERNEXUS_URL || "http://127.0.0.1:7778";
+const HN_DIR = process.env.HYPERNEXUS_DIR || path.join(HOME, ".hypernexus");
+const IS_CORPORATE = process.env.HN_EDITION === "corporate";
 
 // MCP config for every AI client
 const MCP_CONFIG = {
   mcpServers: {
-    tormentnexus: {
-      command: process.platform === "win32" ? "tormentnexus.exe" : "tormentnexus",
+    hypernexus: {
+      command: process.platform === "win32" ? "hypernexus.exe" : "hypernexus",
       args: ["mcp"],
-      env: { TORMENTNEXUS_WORKSPACE_ROOT: process.cwd() },
+      env: {
+        HYPERNEXUS_WORKSPACE_ROOT: process.cwd(),
+        HN_EDITION: IS_CORPORATE ? "corporate" : "hypernexus",
+        HN_CLOUD_ENDPOINT: process.env.HN_CLOUD_ENDPOINT || "",
+      },
       type: "stdio",
       lifecycle: "eager",
     },
   },
 };
 
-const SKILL_MD = `# TormentNexus Skill — Universal AI Control Plane
+const SKILL_MD = `# HyperNexus Skill — Universal AI Control Plane
 
 ## Overview
-TormentNexus is your local AI control plane running on port 7778. It provides persistent
+HyperNexus is your local AI control plane running on port 7778. It provides persistent
 multi-tier memory (L1 scratchpad, L2 vector store, L3 cold archive), MCP tool routing
 across 20+ servers, and session import from Claude Code/Aider/Gemini.
 
+${IS_CORPORATE ? `## Corporate Mode
+This installation is configured for corporate (HyperNexus) mode.
+Cloud endpoint: ${process.env.HN_CLOUD_ENDPOINT || 'https://cloud.hypernexus.site'}` : ''}
+
 ## Quick Start
-1. Ensure TN Kernel is running: \`http://127.0.0.1:7778/api/runtime/status\`
-2. Use \`tn_memory_search\` before any significant task
-3. Store key decisions with \`tn_memory_store\`
-4. Use \`tn_tool_search\` to find the right tool for any job
+1. Ensure HyperNexus is running: \`http://127.0.0.1:7778/api/runtime/status\`
+2. Use \`hn_memory_search\` before any significant task
+3. Store key decisions with \`hn_memory_store\`
+4. Use \`hn_tool_search\` to find the right tool for any job
 
 ## Available Tools
-- \`tn_memory_store\` — Save important decisions with tags
-- \`tn_memory_search\` — Find past memories by keyword, tag, or category
-- \`tn_memory_vector_search\` — Semantic vector search
-- \`tn_tool_search\` — Discover tools across 20+ MCP servers
-- \`tn_session_search\` — Browse imported sessions
-- \`tn_skill_manage\` — Access 5,776 reusable skill modules
-- \`tn_code_search\` — Search code via AST-grep or pattern matching
-- \`tn_context_harvest\` — Pull relevant L2 context
+- \`hn_memory_store\` — Save important decisions with tags
+- \`hn_memory_search\` — Find past memories by keyword, tag, or category
+- \`hn_memory_vector_search\` — Semantic vector search
+- \`hn_tool_search\` — Discover tools across 20+ MCP servers
+- \`hn_session_search\` — Browse imported sessions
+- \`hn_skill_manage\` — Access 5,776 reusable skill modules
+- \`hn_code_search\` — Search code via AST-grep or pattern matching
+- \`hn_context_harvest\` — Pull relevant L2 context
 `;
 
 // All AI clients and their config directories
@@ -60,11 +70,16 @@ const CLIENTS = [
 ];
 
 function install() {
-  console.log("\n⚡ TormentNexus Universal Installer\n");
+  console.log("\n⚡ HyperNexus Universal Installer\n");
+  if (IS_CORPORATE) {
+    console.log("  🏢 Corporate mode: ENABLED");
+    console.log(`  ☁️  Cloud endpoint: ${process.env.HN_CLOUD_ENDPOINT || 'https://cloud.hypernexus.site'}`);
+    console.log("");
+  }
 
   let count = 0;
   for (const dir of CLIENTS) {
-    const base = path.join(HOME, dir, "tormentnexus");
+    const base = path.join(HOME, dir, "hypernexus");
     try {
       // MCP config
       fs.mkdirSync(path.join(base, "mcp"), { recursive: true });
@@ -84,9 +99,9 @@ function install() {
   }
 
   console.log(`✅ ${count} AI clients configured`);
-  console.log("   MCP servers wired to TormentNexus");
+  console.log("   MCP servers wired to HyperNexus");
   console.log("   Skills installed for all agents");
-  console.log("\nNext: npm install -g @tormentnexus/cli && tn status\n");
+  console.log("\nNext: hypernexus serve\n");
 }
 
 install();
