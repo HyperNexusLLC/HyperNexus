@@ -103,8 +103,40 @@ async function main() {
 		} catch {}
 
 		console.log("\n✅ HyperNexus installed successfully!");
-		console.log("   Run 'hypernexus serve' to start the server.");
+		console.log("   🏢 Corporate mode: ENABLED");
+		console.log("   ☁️  Cloud endpoint: cloud.hypernexus.site");
+		console.log("\n   Run 'hypernexus serve' to start the server.");
 		console.log("   Run 'hypernexus --help' for more options.\n");
+
+		// Create config directory and corporate branding
+		const configDir = path.join(os.homedir(), ".hypernexus");
+		if (!fs.existsSync(configDir)) {
+			fs.mkdirSync(configDir, { recursive: true });
+		}
+
+		// Write corporate branding config
+		const branding = {
+			edition: "hypernexus",
+			product_name: "HyperNexus",
+			company_name: "HyperNexus Corp",
+			tray_tooltip: "HyperNexus (Running)",
+			dashboard_title: "HyperNexus Dashboard",
+			cloud_endpoint: "https://cloud.hypernexus.site",
+			config_dir: ".hypernexus",
+			registry_key: "HyperNexus",
+		};
+		fs.writeFileSync(
+			path.join(configDir, "branding.json"),
+			JSON.stringify(branding, null, 2)
+		);
+
+		// Set environment variables
+		if (isWindows) {
+			execSync(`setx HN_EDITION corporate`);
+			execSync(`setx HN_CLOUD_ENDPOINT https://cloud.hypernexus.site`);
+		}
+		process.env.HN_EDITION = "corporate";
+		process.env.HN_CLOUD_ENDPOINT = "https://cloud.hypernexus.site";
 	} catch (err) {
 		console.error("\n❌ Installation failed:", err.message);
 		console.error("\nPlease download manually from:");
