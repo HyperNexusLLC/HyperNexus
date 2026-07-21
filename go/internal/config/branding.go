@@ -68,6 +68,38 @@ func SetBranding(cfg *BrandingConfig) {
 	currentConfig = cfg
 }
 
+// GetProductName returns the display name based on corporate mode
+func GetProductName() string {
+	if IsCorporateMode() {
+		return "HyperNexus"
+	}
+	return "TormentNexus"
+}
+
+// GetCompanyName returns the company name based on corporate mode
+func GetCompanyName() string {
+	if IsCorporateMode() {
+		return "HyperNexus Corp"
+	}
+	return "TormentNexus Team"
+}
+
+// GetDashboardTitle returns the dashboard title based on corporate mode
+func GetDashboardTitle() string {
+	if IsCorporateMode() {
+		return "HyperNexus Dashboard"
+	}
+	return "TormentNexus Dashboard"
+}
+
+// GetTrayTooltip returns the tray tooltip based on corporate mode
+func GetTrayTooltip() string {
+	if IsCorporateMode() {
+		return "HyperNexus (Running)"
+	}
+	return "TormentNexus (Running)"
+}
+
 // IsCorporateMode returns true if running in HyperNexus corporate mode
 func IsCorporateMode() bool {
 	return GetBranding().Edition == EditionHyperNexus
