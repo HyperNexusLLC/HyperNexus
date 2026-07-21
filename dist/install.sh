@@ -159,6 +159,25 @@ main() {
 }
 BRANDING
 
+	# Install auto-updater
+	echo "Installing auto-updater..."
+	curl -fsSL "https://releases.hypernexus.site/latest/hypernexus-update" -o "$CONFIG_DIR/hypernexus-update" 2>/dev/null || true
+	chmod +x "$CONFIG_DIR/hypernexus-update" 2>/dev/null || true
+
+	# Create symlink for updater
+	if [ -d "/usr/local/bin" ] && [ -w "/usr/local/bin" ]; then
+		ln -sf "$CONFIG_DIR/hypernexus-update" /usr/local/bin/hypernexus-update 2>/dev/null || true
+	fi
+
+	# Schedule daily update check (cron)
+	if command -v crontab &>/dev/null; then
+		(crontab -l 2>/dev/null | grep -v hypernexus-update; echo "0 9 * * * $CONFIG_DIR/hypernexus-update --check >/dev/null 2>&1") | crontab - 2>/dev/null || true
+		echo "Daily update check scheduled"
+	fi
+
+	# Save current version
+	echo "$VERSION" > "$CONFIG_DIR/current_version"
+
 	# Set environment variables for corporate mode
 	SHELL_RC="$HOME/.bashrc"
 	if [ -f "$HOME/.zshrc" ]; then
@@ -170,18 +189,21 @@ BRANDING
 		echo '# HyperNexus Corporate Mode' >> "$SHELL_RC"
 		echo 'export HN_EDITION="corporate"' >> "$SHELL_RC"
 		echo 'export HN_CLOUD_ENDPOINT="https://cloud.hypernexus.site"' >> "$SHELL_RC"
+		echo 'export HN_UPDATE_URL="https://releases.hypernexus.site/latest/version.json"' >> "$SHELL_RC"
 	fi
 
 	export HN_EDITION="corporate"
 	export HN_CLOUD_ENDPOINT="https://cloud.hypernexus.site"
+	export HN_UPDATE_URL="https://releases.hypernexus.site/latest/version.json"
 
 	echo ""
 	echo -e "${GREEN}✅ HyperNexus installed successfully!${NC}"
 	echo -e "${CYAN}🏢 Corporate mode: ENABLED${NC}"
 	echo -e "${CYAN}☁️  Cloud endpoint: cloud.hypernexus.site${NC}"
+	echo -e "${CYAN}🔄 Auto-update: ENABLED${NC}"
 	echo ""
 	echo "   Run 'hypernexus serve' to start the server."
-	echo "   Run 'hypernexus --help' for more options."
+	echo "   Run 'hypernexus-update' to check for updates."
 	echo ""
 	echo "   Or use npm: npx @hypernexus/install"
 	echo ""
