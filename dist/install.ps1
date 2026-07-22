@@ -92,6 +92,56 @@ $env:HN_CLOUD_ENDPOINT = "https://cloud.hypernexus.site"
 $env:HN_UPDATE_URL = "https://releases.hypernexus.site/latest/version.json"
 Write-Host "✓ Corporate mode enabled" -ForegroundColor Green
 
+# Configure Claude Desktop MCP
+Write-Host "Configuring Claude Desktop..." -ForegroundColor Yellow
+$ClaudeConfigDir = "$env:APPDATA\Claude"
+$ClaudeConfigFile = "$ClaudeConfigDir\claude_desktop_config.json"
+if (Test-Path $ClaudeConfigDir) {
+    $McpConfig = @{
+        mcpServers = @{
+            hypernexus = @{
+                command = "$InstallDir\hypernexus.exe"
+                args = @("mcp")
+                env = @{
+                    HN_EDITION = "corporate"
+                    HN_CLOUD_ENDPOINT = "https://cloud.hypernexus.site"
+                    TORMENTNEXUS_WORKSPACE_ROOT = "$env:USERPROFILE\workspace\HyperNexus"
+                }
+            }
+        }
+    }
+    $McpJson = $McpConfig | ConvertTo-Json -Depth 10
+    Set-Content -Path $ClaudeConfigFile -Value $McpJson
+    Write-Host "✓ Claude Desktop configured" -ForegroundColor Green
+} else {
+    Write-Host "⚠ Claude Desktop not found - skipping MCP config" -ForegroundColor Yellow
+}
+
+# Configure Cursor MCP
+Write-Host "Configuring Cursor..." -ForegroundColor Yellow
+$CursorConfigDir = "$env:APPDATA\Cursor\User"
+$CursorConfigFile = "$CursorConfigDir\mcp.json"
+if (Test-Path $CursorConfigDir) {
+    $McpConfig = @{
+        mcpServers = @{
+            hypernexus = @{
+                command = "$InstallDir\hypernexus.exe"
+                args = @("mcp")
+                env = @{
+                    HN_EDITION = "corporate"
+                    HN_CLOUD_ENDPOINT = "https://cloud.hypernexus.site"
+                    TORMENTNEXUS_WORKSPACE_ROOT = "$env:USERPROFILE\workspace\HyperNexus"
+                }
+            }
+        }
+    }
+    $McpJson = $McpConfig | ConvertTo-Json -Depth 10
+    Set-Content -Path $CursorConfigFile -Value $McpJson
+    Write-Host "✓ Cursor configured" -ForegroundColor Green
+} else {
+    Write-Host "⚠ Cursor not found - skipping MCP config" -ForegroundColor Yellow
+}
+
 Write-Host ""
 Write-Host "═══════════════════════════════════════════" -ForegroundColor Green
 Write-Host "  ✅ HyperNexus installed successfully!" -ForegroundColor Green

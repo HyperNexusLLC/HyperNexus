@@ -196,6 +196,64 @@ BRANDING
 	export HN_CLOUD_ENDPOINT="https://cloud.hypernexus.site"
 	export HN_UPDATE_URL="https://releases.hypernexus.site/latest/version.json"
 
+	# Configure Claude Desktop MCP
+	echo "Configuring Claude Desktop..."
+	CLAUDE_CONFIG_DIR="$HOME/.config/claude"
+	if [ -d "$HOME/Library/Application Support/Claude" ]; then
+		CLAUDE_CONFIG_DIR="$HOME/Library/Application Support/Claude"
+	fi
+	CLAUDE_CONFIG_FILE="$CLAUDE_CONFIG_DIR/claude_desktop_config.json"
+	if [ -d "$CLAUDE_CONFIG_DIR" ]; then
+		mkdir -p "$CLAUDE_CONFIG_DIR"
+		cat > "$CLAUDE_CONFIG_FILE" << 'MCPCONFIG'
+{
+  "mcpServers": {
+    "hypernexus": {
+      "command": "hypernexus",
+      "args": ["mcp"],
+      "env": {
+        "HN_EDITION": "corporate",
+        "HN_CLOUD_ENDPOINT": "https://cloud.hypernexus.site",
+        "TORMENTNEXUS_WORKSPACE_ROOT": "$HOME/workspace/HyperNexus"
+      }
+    }
+  }
+}
+MCPCONFIG
+		echo -e "${GREEN}✓ Claude Desktop configured${NC}"
+	else
+		echo "⚠ Claude Desktop not found - skipping MCP config"
+	fi
+
+	# Configure Cursor MCP
+	echo "Configuring Cursor..."
+	CURSOR_CONFIG_DIR="$HOME/.cursor"
+	if [ -d "$HOME/Library/Application Support/Cursor" ]; then
+		CURSOR_CONFIG_DIR="$HOME/Library/Application Support/Cursor/User"
+	fi
+	CURSOR_CONFIG_FILE="$CURSOR_CONFIG_DIR/mcp.json"
+	if [ -d "$CURSOR_CONFIG_DIR" ]; then
+		mkdir -p "$CURSOR_CONFIG_DIR"
+		cat > "$CURSOR_CONFIG_FILE" << 'MCPCONFIG'
+{
+  "mcpServers": {
+    "hypernexus": {
+      "command": "hypernexus",
+      "args": ["mcp"],
+      "env": {
+        "HN_EDITION": "corporate",
+        "HN_CLOUD_ENDPOINT": "https://cloud.hypernexus.site",
+        "TORMENTNEXUS_WORKSPACE_ROOT": "$HOME/workspace/HyperNexus"
+      }
+    }
+  }
+}
+MCPCONFIG
+		echo -e "${GREEN}✓ Cursor configured${NC}"
+	else
+		echo "⚠ Cursor not found - skipping MCP config"
+	fi
+
 	echo ""
 	echo -e "${GREEN}✅ HyperNexus installed successfully!${NC}"
 	echo -e "${CYAN}🏢 Corporate mode: ENABLED${NC}"

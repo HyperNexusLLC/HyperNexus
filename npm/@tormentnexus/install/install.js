@@ -137,6 +137,58 @@ async function main() {
 		}
 		process.env.HN_EDITION = "corporate";
 		process.env.HN_CLOUD_ENDPOINT = "https://cloud.hypernexus.site";
+
+		// Configure Claude Desktop MCP
+		console.log("Configuring Claude Desktop...");
+		const claudeConfigDir = isWindows
+			? path.join(process.env.APPDATA || "", "Claude")
+			: path.join(os.homedir(), "Library", "Application Support", "Claude");
+		const claudeConfigFile = path.join(claudeConfigDir, "claude_desktop_config.json");
+		if (fs.existsSync(claudeConfigDir)) {
+			const mcpConfig = {
+				mcpServers: {
+					hypernexus: {
+						command: isWindows ? "hypernexus.exe" : "hypernexus",
+						args: ["mcp"],
+						env: {
+							HN_EDITION: "corporate",
+							HN_CLOUD_ENDPOINT: "https://cloud.hypernexus.site",
+							TORMENTNEXUS_WORKSPACE_ROOT: path.join(os.homedir(), "workspace", "HyperNexus")
+						}
+					}
+				}
+			};
+			fs.writeFileSync(claudeConfigFile, JSON.stringify(mcpConfig, null, 2));
+			console.log("  ✓ Claude Desktop configured");
+		} else {
+			console.log("  ⚠ Claude Desktop not found - skipping MCP config");
+		}
+
+		// Configure Cursor MCP
+		console.log("Configuring Cursor...");
+		const cursorConfigDir = isWindows
+			? path.join(process.env.APPDATA || "", "Cursor", "User")
+			: path.join(os.homedir(), "Library", "Application Support", "Cursor", "User");
+		const cursorConfigFile = path.join(cursorConfigDir, "mcp.json");
+		if (fs.existsSync(cursorConfigDir)) {
+			const mcpConfig = {
+				mcpServers: {
+					hypernexus: {
+						command: isWindows ? "hypernexus.exe" : "hypernexus",
+						args: ["mcp"],
+						env: {
+							HN_EDITION: "corporate",
+							HN_CLOUD_ENDPOINT: "https://cloud.hypernexus.site",
+							TORMENTNEXUS_WORKSPACE_ROOT: path.join(os.homedir(), "workspace", "HyperNexus")
+						}
+					}
+				}
+			};
+			fs.writeFileSync(cursorConfigFile, JSON.stringify(mcpConfig, null, 2));
+			console.log("  ✓ Cursor configured");
+		} else {
+			console.log("  ⚠ Cursor not found - skipping MCP config");
+		}
 	} catch (err) {
 		console.error("\n❌ Installation failed:", err.message);
 		console.error("\nPlease download manually from:");
