@@ -260,7 +260,7 @@ Every failure is an opportunity for diagnosis, remediation, and verification.
 HyperNexus/
 ├── go/                          # Go sidecar (the authoritative kernel)
 │   ├── cmd/
-│   │   ├── tormentnexus/        # Main agent binary
+│   │   ├── hypernexus/          # Main agent binary
 │   │   └── cloud/               # Cloud server binary
 │   ├── internal/
 │   │   ├── config/              # Branding, discovery, config
@@ -320,7 +320,7 @@ npx @hypernexus/install@latest
 ```bash
 git clone https://gitlab.com/hypernexus-org/HyperNexus.git
 cd HyperNexus/go
-go build -o hypernexus ./cmd/tormentnexus
+go build -o hypernexus ./cmd/hypernexus
 ```
 
 ---
@@ -382,7 +382,7 @@ go build -o hypernexus ./cmd/tormentnexus
 | <https://hypernexus.site> | Landing page |
 | <https://cloud.hypernexus.site> | Cloud dashboard |
 | <https://releases.hypernexus.site> | Binary releases |
-| <https://tormentnexus.site> | Open source site |
+| **Open Source** | <https://tormentnexus.site> |
 
 ---
 
@@ -449,8 +449,8 @@ git push origin main
 | **Downloads** | <https://hypernexus.site/download.html> |
 | **Pricing** | <https://hypernexus.site/pricing.html> |
 | **Product Hunt** | <https://www.producthunt.com/products/hypernexus?launch=hypernexus> |
-| **GitLab** | <https://gitlab.com/hypernexus-org/HyperNexus> |
-| **GitHub** | <https://github.com/robertpelloni/HyperNexus> |
+| **GitLab** | <https://gitlab.com/HyperNexusLLC/HyperNexus> |
+| **GitHub** | <https://github.com/HyperNexusLLC/HyperNexus> |
 | **TormentNexus (OSS)** | <https://tormentnexus.site> |
 
 ---
