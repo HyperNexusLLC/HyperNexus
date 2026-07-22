@@ -7,7 +7,7 @@ import (
 	"math"
 	"time"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/controlplane"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/controlplane"
 )
 
 // buryOrphanedMemories finds memories whose session_id no longer has any

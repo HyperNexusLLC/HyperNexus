@@ -1,8 +1,8 @@
-module gitlab.com/robertpelloni/HyperNexus
+module gitlab.com/HyperNexusLLC/HyperNexus
 
 go 1.25.0
 
-replace gitlab.com/robertpelloni/HyperNexus => ./
+replace gitlab.com/HyperNexusLLC/HyperNexus => ./
 
 require (
 	github.com/charmbracelet/bubbles v1.0.0

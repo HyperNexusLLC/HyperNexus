@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"os"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/sessionimport"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/sessionimport"
 )
 
 func (s *Server) handleNativeSessionExport(w http.ResponseWriter, r *http.Request) {

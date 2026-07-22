@@ -5,8 +5,8 @@ import (
 	"os"
 	"strings"
 
-	"gitlab.com/hypernexus-org/HyperNexus/foundation/adapters"
-	foundationrepomap "gitlab.com/hypernexus-org/HyperNexus/foundation/repomap"
+	"gitlab.com/HyperNexusLLC/HyperNexus/foundation/adapters"
+	foundationrepomap "gitlab.com/HyperNexusLLC/HyperNexus/foundation/repomap"
 )
 
 type PlanRequest struct {

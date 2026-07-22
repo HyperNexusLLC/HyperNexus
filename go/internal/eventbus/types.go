@@ -1,7 +1,7 @@
 package eventbus
 
 import (
-	"gitlab.com/hypernexus-org/HyperNexus/internal/orchestration"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/orchestration"
 )
 
 type A2ASignalPayload struct {

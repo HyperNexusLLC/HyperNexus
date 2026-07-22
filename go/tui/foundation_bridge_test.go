@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"gitlab.com/hypernexus-org/HyperNexus/agents"
+	"gitlab.com/HyperNexusLLC/HyperNexus/agents"
 )
 
 func TestBuildPromptResponseIncludesFoundationRoute(t *testing.T) {

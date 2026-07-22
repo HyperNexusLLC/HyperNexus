@@ -13,7 +13,7 @@ import (
 	"fmt"
 	"time"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/mcp"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/mcp"
 )
 
 type ConversationMonitor struct {

@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"strings"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/controlplane"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/memorystore"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/tools"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/controlplane"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/memorystore"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/tools"
 )
 
 func (s *Server) handleGetMemory(w http.ResponseWriter, r *http.Request) {

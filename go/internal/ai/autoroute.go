@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
-    "gitlab.com/hypernexus-org/HyperNexus/internal/providers"
+    "gitlab.com/HyperNexusLLC/HyperNexus/internal/providers"
 )
 
 type Router struct {

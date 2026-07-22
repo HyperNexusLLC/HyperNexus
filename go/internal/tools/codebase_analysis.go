@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/repograph"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/repograph"
 )
 
 // ensureGraphBuilt ensures that the global repository graph is populated.

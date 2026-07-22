@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/config"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
 )
 
 func TestCapabilitiesIncludesLocalAndUpstreamNodes(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	foundationorchestration "gitlab.com/hypernexus-org/HyperNexus/foundation/orchestration"
+	foundationorchestration "gitlab.com/HyperNexusLLC/HyperNexus/foundation/orchestration"
 )
 
 // Orchestrator manages multiple sub-agents (Maestro/Codemachine parity)

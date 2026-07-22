@@ -5,7 +5,7 @@ import (
 	"os"
 	"os/exec"
 
-	"gitlab.com/hypernexus-org/HyperNexus/foundation/adapters"
+	"gitlab.com/HyperNexusLLC/HyperNexus/foundation/adapters"
 )
 
 // ServerManager handles the installation and lifecycle of MCP servers (Smithery parity).

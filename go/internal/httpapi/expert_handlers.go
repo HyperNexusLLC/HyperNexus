@@ -3,7 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/ctxharvester"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/ctxharvester"
 )
 
 func (s *Server) handleExpertPredict(w http.ResponseWriter, r *http.Request) {

@@ -13,7 +13,7 @@ _This document contains the latest deployment instructions for the HyperNexus Un
 
 1.  **Clone the Repository**:
     ```bash
-    git clone https://gitlab.com/hypernexus-org/HyperNexus.git
+    git clone https://gitlab.com/HyperNexusLLC/HyperNexus.git
     cd hypernexus
     ```
 

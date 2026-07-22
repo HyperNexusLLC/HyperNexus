@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/sync"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/sync"
 )
 
 func main() {

@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/cache"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/mcp"
-	roottools "gitlab.com/hypernexus-org/HyperNexus/tools"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/cache"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/mcp"
+	roottools "gitlab.com/HyperNexusLLC/HyperNexus/tools"
 )
 
 func (s *Server) handleMCPStatus(w http.ResponseWriter, r *http.Request) {

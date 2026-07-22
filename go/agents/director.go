@@ -6,8 +6,8 @@ import (
 	"os"
 	"strings"
 
-	"gitlab.com/hypernexus-org/HyperNexus/foundation/adapters"
-	foundationorchestration "gitlab.com/hypernexus-org/HyperNexus/foundation/orchestration"
+	"gitlab.com/HyperNexusLLC/HyperNexus/foundation/adapters"
+	foundationorchestration "gitlab.com/HyperNexusLLC/HyperNexus/foundation/orchestration"
 )
 
 // Director Agent translates the TS core Director orchestrator.
