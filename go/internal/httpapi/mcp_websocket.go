@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/eventbus"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/eventbus"
 )
 
 var upgrader = websocket.Upgrader{

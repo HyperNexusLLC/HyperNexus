@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"gitlab.com/hypernexus-org/HyperNexus/agent"
+	"gitlab.com/HyperNexusLLC/HyperNexus/agent"
 	"github.com/spf13/cobra"
 )
 

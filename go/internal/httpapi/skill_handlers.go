@@ -15,7 +15,7 @@ import (
 	"net/http"
 	"strings"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/orchestration"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/orchestration"
 )
 
 // skillEntry is the JSON shape returned for a single skill.

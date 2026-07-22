@@ -11,7 +11,7 @@ import (
 
 	_ "github.com/glebarez/go-sqlite"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/database")
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/database")
 
 type ServerEntry struct {
 	UUID               string            `json:"uuid"`

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/lockfile"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/lockfile"
 )
 
 func TestDiscoverControlPlanes(t *testing.T) {

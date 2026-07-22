@@ -3,9 +3,9 @@ package orchestration
 import (
 	"context"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/session"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/controlplane"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/supervisor"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/session"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/controlplane"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/supervisor"
 )
 
 type FleetManagerPlus struct {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/ai"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/ai"
 )
 
 func (s *Server) handleLLMGenerate(w http.ResponseWriter, r *http.Request) {

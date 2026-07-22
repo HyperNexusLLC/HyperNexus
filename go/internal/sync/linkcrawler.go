@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/ai"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/ai"
 	_ "github.com/glebarez/go-sqlite"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/database")
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/database")
 
 var (
 	scriptTagRegex   = regexp.MustCompile(`(?is)<script[^>]*>.*?</script>`)

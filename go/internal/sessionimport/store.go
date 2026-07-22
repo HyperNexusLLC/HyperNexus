@@ -19,7 +19,7 @@ import (
 	_ "github.com/glebarez/go-sqlite"
 	"github.com/google/uuid"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/database"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/database"
 )
 
 type ImportedSessionMemoryKind string

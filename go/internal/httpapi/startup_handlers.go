@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"time"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/config"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/interop"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/memorystore"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/mesh"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/cache"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/interop"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/memorystore"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/mesh"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/cache"
 )
 
 type StartupBlockingReason struct {

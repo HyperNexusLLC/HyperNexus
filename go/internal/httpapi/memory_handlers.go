@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/gossip"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/gossip"
 )
 
 func (s *Server) handleMemoryList(w http.ResponseWriter, r *http.Request) {

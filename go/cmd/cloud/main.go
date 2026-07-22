@@ -11,7 +11,7 @@ import (
 	"syscall"
 
 	_ "github.com/glebarez/go-sqlite"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/cloud"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/cloud"
 )
 
 func main() {

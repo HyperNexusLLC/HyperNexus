@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/controlplane"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/memorystore"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/controlplane"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/memorystore"
 )
 
 // TN-native memory tool handlers.

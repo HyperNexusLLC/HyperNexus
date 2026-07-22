@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/database")
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/database")
 
 type RegistryServer struct {
 	Name        string `json:"name"`

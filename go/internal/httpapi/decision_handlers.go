@@ -15,16 +15,16 @@ import (
 	"net/http"
 	"time"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/cache"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/ctxharvester"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/eventbus"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/healer"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/mcp"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/metrics"
-	processmanager "gitlab.com/hypernexus-org/HyperNexus/internal/process"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/session"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/toolregistry"
-	"gitlab.com/hypernexus-org/HyperNexus/internal/workspaces"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/cache"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/ctxharvester"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/eventbus"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/healer"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/mcp"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/metrics"
+	processmanager "gitlab.com/HyperNexusLLC/HyperNexus/internal/process"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/session"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/toolregistry"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/workspaces"
 )
 
 // ==================== MCP Decision System ====================

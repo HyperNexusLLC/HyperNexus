@@ -23,7 +23,7 @@ import (
 	"strconv"
 	"time"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/config"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
 	"github.com/google/uuid"
 )
 

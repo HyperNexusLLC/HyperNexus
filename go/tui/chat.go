@@ -8,7 +8,7 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"gitlab.com/hypernexus-org/HyperNexus/agents"
+	"gitlab.com/HyperNexusLLC/HyperNexus/agents"
 )
 
 type model struct {

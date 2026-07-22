@@ -7,9 +7,9 @@ import (
 	"math"
 	"sort"
 
-	"gitlab.com/hypernexus-org/HyperNexus/agents"
+	"gitlab.com/HyperNexusLLC/HyperNexus/agents"
 
-	"gitlab.com/hypernexus-org/HyperNexus/internal/database"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/database"
 )
 
 // VectorDB handles the "Jules Autopilot" requirement directly over SQLite natively
