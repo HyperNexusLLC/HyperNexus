@@ -83,6 +83,42 @@ Write-Host "✓ Daily update check scheduled" -ForegroundColor Green
 # Save current version
 $Version | Out-File -FilePath "$InstallDir\current_version" -NoNewline -Encoding utf8
 
+# Install Claude Desktop Extension
+Write-Host "Installing Claude Desktop Extension..." -ForegroundColor Yellow
+$ExtensionDir = "$env:APPDATA\Claude\extensions\hypernexus"
+if (!(Test-Path $ExtensionDir)) {
+    New-Item -ItemType Directory -Path $ExtensionDir -Force | Out-Null
+}
+
+# Download extension files
+$ExtensionBaseUrl = "https://releases.hypernexus.site/$Version/extension"
+$ExtensionFiles = @("manifest.json", "index.js", "README.md")
+foreach ($File in $ExtensionFiles) {
+    try {
+        Invoke-WebRequest -Uri "$ExtensionBaseUrl/$File" -OutFile "$ExtensionDir\$File" -UseBasicParsing
+    } catch {
+        Write-Host "  ⚠ Could not download $File" -ForegroundColor Yellow
+    }
+}
+
+# Create skills directory
+$SkillsDir = "$ExtensionDir\skills"
+if (!(Test-Path $SkillsDir)) {
+    New-Item -ItemType Directory -Path $SkillsDir -Force | Out-Null
+}
+
+# Download skill files
+$SkillFiles = @("memory.json", "memory.js", "tools.json", "tools.js", "cloud.json", "cloud.js")
+foreach ($File in $SkillFiles) {
+    try {
+        Invoke-WebRequest -Uri "$ExtensionBaseUrl/skills/$File" -OutFile "$SkillsDir\$File" -UseBasicParsing
+    } catch {
+        Write-Host "  ⚠ Could not download $File" -ForegroundColor Yellow
+    }
+}
+
+Write-Host "✓ Claude Desktop Extension installed" -ForegroundColor Green
+
 # Set environment variables for corporate mode
 [Environment]::SetEnvironmentVariable("HN_EDITION", "corporate", "User")
 [Environment]::SetEnvironmentVariable("HN_CLOUD_ENDPOINT", "https://cloud.hypernexus.site", "User")

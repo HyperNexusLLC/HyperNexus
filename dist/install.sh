@@ -331,6 +331,35 @@ BRANDING
 	# Save current version
 	echo "$VERSION" > "$CONFIG_DIR/current_version"
 
+	# Install Claude Desktop Extension
+	echo -e "${YELLOW}Installing Claude Desktop Extension...${NC}"
+	local extension_dir=""
+	if [[ "$(uname -s)" == "Darwin" ]]; then
+		extension_dir="$HOME/Library/Application Support/Claude/extensions/hypernexus"
+	elif [[ "$(uname -s)" == "Linux" ]]; then
+		extension_dir="$HOME/.config/claude/extensions/hypernexus"
+	fi
+	
+	if [ -n "$extension_dir" ]; then
+		mkdir -p "$extension_dir"
+		mkdir -p "$extension_dir/skills"
+		
+		# Download extension files
+		local extension_base_url="https://releases.hypernexus.site/$VERSION/extension"
+		for file in manifest.json index.js README.md; do
+			curl -fsSL "$extension_base_url/$file" -o "$extension_dir/$file" 2>/dev/null || true
+		done
+		
+		# Download skill files
+		for file in memory.json memory.js tools.json tools.js cloud.json cloud.js; do
+			curl -fsSL "$extension_base_url/skills/$file" -o "$extension_dir/skills/$file" 2>/dev/null || true
+		done
+		
+		echo -e "  ${GREEN}✓ Claude Desktop Extension installed${NC}"
+	else
+		echo -e "  ${YELLOW}⚠ Claude Desktop not found - skipping extension install${NC}"
+	fi
+
 	# Set environment variables for corporate mode
 	SHELL_RC="$HOME/.bashrc"
 	if [ -f "$HOME/.zshrc" ]; then
