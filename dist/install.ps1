@@ -43,11 +43,63 @@ if ($CurrentPath -notlike "*$InstallDir*") {
 }
 Write-Host "  OK: Added to PATH" -ForegroundColor Green
 
-# Step 4: Configure Claude Desktop
+# Step 4: Run HyperNexus install command to configure Claude Desktop
 Write-Host "[4/6] Configuring Claude Desktop..." -ForegroundColor Yellow
-
-$ClaudeDir = "$env:APPDATA\Claude"
-$ClaudeConfigFile = "$ClaudeDir\claude_desktop_config.json"
+try {
+    & $ExePath install
+    Write-Host "  OK: Claude Desktop configured" -ForegroundColor Green
+} catch {
+    Write-Host "  WARN: Could not run install command: $_" -ForegroundColor Yellow
+    Write-Host "  Falling back to manual configuration..." -ForegroundColor Yellow
+    
+    # Manual configuration as fallback
+    $ClaudeDir = "$env:APPDATA\Claude"
+    $ClaudeConfigFile = "$ClaudeDir\claude_desktop_config.json"
+    
+    if (Test-Path $ClaudeDir) {
+        # Backup existing config
+        if (Test-Path $ClaudeConfigFile) {
+            $BackupFile = "$ClaudeConfigFile.backup.$(Get-Date -Format 'yyyyMMddHHmmss')"
+            Copy-Item -Path $ClaudeConfigFile -Destination $BackupFile -Force
+        }
+        
+        # Read existing config or create empty one
+        $Config = @{}
+        if (Test-Path $ClaudeConfigFile) {
+            try {
+                $RawContent = Get-Content -Path $ClaudeConfigFile -Raw
+                $Config = $RawContent | ConvertFrom-Json
+            } catch {
+                $Config = [PSCustomObject]@{}
+            }
+        }
+        
+        # Ensure mcpServers exists
+        if (-not $Config.mcpServers) {
+            $Config | Add-Member -NotePropertyName "mcpServers" -NotePropertyValue ([PSCustomObject]@{}) -Force
+        }
+        
+        # Add hypernexus MCP server config
+        $HyperNexusConfig = [PSCustomObject]@{
+            command = ($ExePath -replace '\\', '/')
+            args = @("mcp")
+            env = [PSCustomObject]@{
+                HN_EDITION = "corporate"
+                HN_CLOUD_ENDPOINT = "https://cloud.hypernexus.site"
+                HN_UPDATE_URL = "https://releases.hypernexus.site/latest/version.json"
+                TORMENTNEXUS_WORKSPACE_ROOT = ($env:USERPROFILE -replace '\\', '/')
+            }
+        }
+        
+        $Config.mcpServers | Add-Member -NotePropertyName "hypernexus" -NotePropertyValue $HyperNexusConfig -Force
+        
+        # Write config
+        $Config | ConvertTo-Json -Depth 10 | Set-Content -Path $ClaudeConfigFile -Encoding UTF8 -Force
+        Write-Host "  OK: Claude Desktop configured (manual)" -ForegroundColor Green
+    } else {
+        Write-Host "  SKIP: Claude Desktop not found" -ForegroundColor Yellow
+    }
+}
 
 if (Test-Path $ClaudeDir) {
     Write-Host "  Found Claude Desktop at: $ClaudeDir" -ForegroundColor Gray

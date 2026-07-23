@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"gitlab.com/HyperNexusLLC/HyperNexus/foundation/adapters"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/buildinfo"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/controlplane"
@@ -36,7 +37,7 @@ func run(args []string) int {
 			return runDeepLink(args[0])
 		}
 		switch args[0] {
-		case "serve", "version", "start", "stop", "status", "mcp", "register-protocol":
+		case "serve", "version", "start", "stop", "status", "mcp", "register-protocol", "install":
 			command = args[0]
 			args = args[1:]
 		}
@@ -58,6 +59,8 @@ func run(args []string) int {
 		return cmdMCP(args)
 	case "register-protocol":
 		return cmdRegisterProtocol(args)
+	case "install":
+		return cmdInstall(args)
 	default:
 		log.Printf("unknown command %q", command)
 		return 1
@@ -71,6 +74,44 @@ func cmdRegisterProtocol(args []string) int {
 		return 1
 	}
 	log.Printf("Successfully registered hypernexus:// protocol handler in Windows registry.")
+	return 0
+}
+
+func cmdInstall(args []string) int {
+	log.Printf("Installing HyperNexus...")
+	
+	// Get the path to the current executable
+	exePath, err := os.Executable()
+	if err != nil {
+		log.Printf("[ERROR] failed to get executable path: %v", err)
+		return 1
+	}
+	
+	// Resolve any symlinks
+	exePath, err = filepath.EvalSymlinks(exePath)
+	if err != nil {
+		log.Printf("[ERROR] failed to resolve symlinks: %v", err)
+		return 1
+	}
+	
+	// Inject MCP config into Claude Desktop
+	log.Printf("Configuring Claude Desktop...")
+	if err := adapters.InjectMCPIntoClaudeDesktop(exePath); err != nil {
+		log.Printf("[WARN] Could not configure Claude Desktop: %v", err)
+	} else {
+		log.Printf("✓ Claude Desktop configured with HyperNexus MCP server")
+	}
+	
+	// Install Claude Desktop extension
+	log.Printf("Installing Claude Desktop extension...")
+	if err := adapters.InstallClaudeDesktopExtension(); err != nil {
+		log.Printf("[WARN] Could not install Claude Desktop extension: %v", err)
+	} else {
+		log.Printf("✓ Claude Desktop extension installed")
+	}
+	
+	log.Printf("\nInstallation complete!")
+	log.Printf("Please restart Claude Desktop to load the HyperNexus MCP server.")
 	return 0
 }
 
