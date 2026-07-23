@@ -97,21 +97,36 @@ Write-Host "Configuring Claude Desktop..." -ForegroundColor Yellow
 $ClaudeConfigDir = "$env:APPDATA\Claude"
 $ClaudeConfigFile = "$ClaudeConfigDir\claude_desktop_config.json"
 if (Test-Path $ClaudeConfigDir) {
-    $McpConfig = @{
-        mcpServers = @{
-            hypernexus = @{
-                command = "$InstallDir\hypernexus.exe"
-                args = @("mcp")
-                env = @{
-                    HN_EDITION = "corporate"
-                    HN_CLOUD_ENDPOINT = "https://cloud.hypernexus.site"
-                    TORMENTNEXUS_WORKSPACE_ROOT = "$env:USERPROFILE\workspace\HyperNexus"
-                }
-            }
+    # Read existing config or create new one
+    $ExistingConfig = @{}
+    if (Test-Path $ClaudeConfigFile) {
+        try {
+            $ExistingConfig = Get-Content -Path $ClaudeConfigFile -Raw | ConvertFrom-Json
+        } catch {
+            Write-Host "  ⚠ Could not parse existing config, creating new one" -ForegroundColor Yellow
         }
     }
-    $McpJson = $McpConfig | ConvertTo-Json -Depth 10
-    Set-Content -Path $ClaudeConfigFile -Value $McpJson
+    
+    # Create MCP server config
+    $McpServer = @{
+        command = "$InstallDir\hypernexus.exe"
+        args = @("mcp")
+        env = @{
+            HN_EDITION = "corporate"
+            HN_CLOUD_ENDPOINT = "https://cloud.hypernexus.site"
+            HN_UPDATE_URL = "https://releases.hypernexus.site/latest/version.json"
+            TORMENTNEXUS_WORKSPACE_ROOT = ($env:USERPROFILE -replace '\\', '/') 
+        }
+    }
+    
+    # Merge with existing config
+    if (-not $ExistingConfig.mcpServers) {
+        $ExistingConfig | Add-Member -NotePropertyName "mcpServers" -NotePropertyValue @{} -Force
+    }
+    $ExistingConfig.mcpServers | Add-Member -NotePropertyName "hypernexus" -NotePropertyValue $McpServer -Force
+    
+    # Write config with proper formatting
+    $ExistingConfig | ConvertTo-Json -Depth 10 | Set-Content -Path $ClaudeConfigFile -Encoding UTF8
     Write-Host "✓ Claude Desktop configured" -ForegroundColor Green
 } else {
     Write-Host "⚠ Claude Desktop not found - skipping MCP config" -ForegroundColor Yellow

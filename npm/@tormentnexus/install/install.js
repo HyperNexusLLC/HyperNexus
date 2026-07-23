@@ -143,7 +143,10 @@ async function main() {
 		const claudeConfigDir = isWindows
 			? path.join(process.env.APPDATA || "", "Claude")
 			: path.join(os.homedir(), "Library", "Application Support", "Claude");
-		const claudeConfigFile = path.join(claudeConfigDir, "claude_desktop_config.json");
+		const claudeConfigFile = path.join(
+			claudeConfigDir,
+			"claude_desktop_config.json",
+		);
 		if (fs.existsSync(claudeConfigDir)) {
 			const mcpConfig = {
 				mcpServers: {
@@ -153,10 +156,14 @@ async function main() {
 						env: {
 							HN_EDITION: "corporate",
 							HN_CLOUD_ENDPOINT: "https://cloud.hypernexus.site",
-							TORMENTNEXUS_WORKSPACE_ROOT: path.join(os.homedir(), "workspace", "HyperNexus")
-						}
-					}
-				}
+							TORMENTNEXUS_WORKSPACE_ROOT: path.join(
+								os.homedir(),
+								"workspace",
+								"HyperNexus",
+							),
+						},
+					},
+				},
 			};
 			fs.writeFileSync(claudeConfigFile, JSON.stringify(mcpConfig, null, 2));
 			console.log("  ✓ Claude Desktop configured");
@@ -168,7 +175,13 @@ async function main() {
 		console.log("Configuring Cursor...");
 		const cursorConfigDir = isWindows
 			? path.join(process.env.APPDATA || "", "Cursor", "User")
-			: path.join(os.homedir(), "Library", "Application Support", "Cursor", "User");
+			: path.join(
+					os.homedir(),
+					"Library",
+					"Application Support",
+					"Cursor",
+					"User",
+				);
 		const cursorConfigFile = path.join(cursorConfigDir, "mcp.json");
 		if (fs.existsSync(cursorConfigDir)) {
 			const mcpConfig = {
@@ -179,10 +192,14 @@ async function main() {
 						env: {
 							HN_EDITION: "corporate",
 							HN_CLOUD_ENDPOINT: "https://cloud.hypernexus.site",
-							TORMENTNEXUS_WORKSPACE_ROOT: path.join(os.homedir(), "workspace", "HyperNexus")
-						}
-					}
-				}
+							TORMENTNEXUS_WORKSPACE_ROOT: path.join(
+								os.homedir(),
+								"workspace",
+								"HyperNexus",
+							),
+						},
+					},
+				},
 			};
 			fs.writeFileSync(cursorConfigFile, JSON.stringify(mcpConfig, null, 2));
 			console.log("  ✓ Cursor configured");
