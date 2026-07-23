@@ -4,8 +4,8 @@
 
 set -e
 
-REPO="robertpelloni/HyperNexus"
-VERSION="1.0.0"
+REPO="HyperNexusLLC/HyperNexus"
+VERSION="1.0.1"
 BASE_URL="https://releases.hypernexus.site/${VERSION}"
 
 # Colors
@@ -13,6 +13,7 @@ RED='\033[0;31m'
 GREEN='\033[0;32m'
 BLUE='\033[0;34m'
 CYAN='\033[0;36m'
+YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
 echo ""
@@ -30,7 +31,7 @@ detect_platform() {
 	Linux*) os="linux" ;;
 	Darwin*) os="darwin" ;;
 	CYGWIN* | MINGW* | MSYS*) os="windows" ;;
-	*)
+		*)
 		echo -e "${RED}Error: Unsupported platform $(uname -s)${NC}"
 		exit 1
 		;;
@@ -39,7 +40,7 @@ detect_platform() {
 	case "$(uname -m)" in
 	x86_64 | amd64) arch="amd64" ;;
 	arm64 | aarch64) arch="arm64" ;;
-	*)
+		*)
 		echo -e "${RED}Error: Unsupported architecture $(uname -m)${NC}"
 		exit 1
 		;;
@@ -86,9 +87,161 @@ download() {
 	fi
 }
 
+# Configure Claude Desktop MCP
+configure_claude_desktop() {
+	local exe_path="$1"
+	
+	echo -e "${YELLOW}Configuring Claude Desktop...${NC}"
+	
+	# Detect Claude Desktop config directory
+	local claude_config_dir=""
+	if [[ "$(uname -s)" == "Darwin" ]]; then
+		# macOS
+		claude_config_dir="$HOME/Library/Application Support/Claude"
+	elif [[ "$(uname -s)" == "Linux" ]]; then
+		# Linux
+		claude_config_dir="$HOME/.config/claude"
+	fi
+	
+	local claude_config_file="$claude_config_dir/claude_desktop_config.json"
+	
+	if [ -d "$claude_config_dir" ]; then
+		echo -e "  Found Claude Desktop at: ${BLUE}$claude_config_dir${NC}"
+		
+		# Backup existing config
+		if [ -f "$claude_config_file" ]; then
+			local backup_file="$claude_config_file.backup.$(date +%Y%m%d-%H%M%S)"
+			cp "$claude_config_file" "$backup_file"
+			echo -e "  Backed up existing config to: ${BLUE}$backup_file${NC}"
+		fi
+		
+		# Create config directory if it doesn't exist
+		mkdir -p "$claude_config_dir"
+		
+		# Write config with proper JSON
+		cat > "$claude_config_file" << EOF
+{
+  "mcpServers": {
+    "hypernexus": {
+      "command": "$exe_path",
+      "args": ["mcp"],
+      "env": {
+        "HN_EDITION": "corporate",
+        "HN_CLOUD_ENDPOINT": "https://cloud.hypernexus.site",
+        "HN_UPDATE_URL": "https://releases.hypernexus.site/latest/version.json",
+        "TORMENTNEXUS_WORKSPACE_ROOT": "$HOME/workspace/HyperNexus"
+      }
+    }
+  }
+}
+EOF
+		echo -e "  ${GREEN}✓ Claude Desktop configured${NC}"
+		echo -e "    Config: ${BLUE}$claude_config_file${NC}"
+	else
+		echo -e "  ${YELLOW}⚠ Claude Desktop not found at: $claude_config_dir${NC}"
+		echo -e "    Install Claude Desktop from: ${BLUE}https://claude.ai/download${NC}"
+	fi
+}
+
+# Configure Cursor MCP
+configure_cursor() {
+	local exe_path="$1"
+	
+	echo -e "${YELLOW}Configuring Cursor...${NC}"
+	
+	# Detect Cursor config directory
+	local cursor_config_dir=""
+	if [[ "$(uname -s)" == "Darwin" ]]; then
+		# macOS
+		cursor_config_dir="$HOME/Library/Application Support/Cursor/User"
+	elif [[ "$(uname -s)" == "Linux" ]]; then
+		# Linux
+		cursor_config_dir="$HOME/.cursor"
+	fi
+	
+	local cursor_config_file="$cursor_config_dir/mcp.json"
+	
+	if [ -d "$cursor_config_dir" ]; then
+		echo -e "  Found Cursor at: ${BLUE}$cursor_config_dir${NC}"
+		
+		# Backup existing config
+		if [ -f "$cursor_config_file" ]; then
+			local backup_file="$cursor_config_file.backup.$(date +%Y%m%d-%H%M%S)"
+			cp "$cursor_config_file" "$backup_file"
+		fi
+		
+		# Create config directory if it doesn't exist
+		mkdir -p "$cursor_config_dir"
+		
+		# Write config with proper JSON
+		cat > "$cursor_config_file" << EOF
+{
+  "mcpServers": {
+    "hypernexus": {
+      "command": "$exe_path",
+      "args": ["mcp"],
+      "env": {
+        "HN_EDITION": "corporate",
+        "HN_CLOUD_ENDPOINT": "https://cloud.hypernexus.site",
+        "HN_UPDATE_URL": "https://releases.hypernexus.site/latest/version.json",
+        "TORMENTNEXUS_WORKSPACE_ROOT": "$HOME/workspace/HyperNexus"
+      }
+    }
+  }
+}
+EOF
+		echo -e "  ${GREEN}✓ Cursor configured${NC}"
+	else
+		echo -e "  ${YELLOW}⚠ Cursor not found${NC}"
+	fi
+}
+
+# Configure VS Code MCP
+configure_vscode() {
+	local exe_path="$1"
+	
+	echo -e "${YELLOW}Configuring VS Code...${NC}"
+	
+	# Detect VS Code settings directory
+	local vscode_settings_dir=""
+	if [[ "$(uname -s)" == "Darwin" ]]; then
+		# macOS
+		vscode_settings_dir="$HOME/Library/Application Support/Code/User"
+	elif [[ "$(uname -s)" == "Linux" ]]; then
+		# Linux
+		vscode_settings_dir="$HOME/.config/Code/User"
+	fi
+	
+	local vscode_settings_file="$vscode_settings_dir/settings.json"
+	
+	if [ -d "$vscode_settings_dir" ]; then
+		echo -e "  Found VS Code at: ${BLUE}$vscode_settings_dir${NC}"
+		
+		if [ -f "$vscode_settings_file" ]; then
+			# Try to update existing settings
+			if command -v jq &>/dev/null; then
+				# Use jq if available
+				local temp_file=$(mktemp)
+				jq --arg cmd "$exe_path" '. + {"mcp.servers": {"hypernexus": {"command": $cmd, "args": ["mcp"]}}}' "$vscode_settings_file" > "$temp_file" 2>/dev/null
+				if [ $? -eq 0 ]; then
+					mv "$temp_file" "$vscode_settings_file"
+					echo -e "  ${GREEN}✓ VS Code configured${NC}"
+				else
+					rm -f "$temp_file"
+					echo -e "  ${YELLOW}⚠ Could not update VS Code settings${NC}"
+				fi
+			else
+				echo -e "  ${YELLOW}⚠ jq not found - skipping VS Code config${NC}"
+			fi
+		fi
+	else
+		echo -e "  ${YELLOW}⚠ VS Code not found${NC}"
+	fi
+}
+
 # Main installation
 main() {
-	local platform url dest
+	local platform url dest exe_path
 
 	platform=$(detect_platform)
 	url=$(get_download_url "$platform")
@@ -196,81 +349,41 @@ BRANDING
 	export HN_CLOUD_ENDPOINT="https://cloud.hypernexus.site"
 	export HN_UPDATE_URL="https://releases.hypernexus.site/latest/version.json"
 
-	# Configure Claude Desktop MCP
-	echo "Configuring Claude Desktop..."
-	CLAUDE_CONFIG_DIR="$HOME/.config/claude"
-	if [ -d "$HOME/Library/Application Support/Claude" ]; then
-		CLAUDE_CONFIG_DIR="$HOME/Library/Application Support/Claude"
-	fi
-	CLAUDE_CONFIG_FILE="$CLAUDE_CONFIG_DIR/claude_desktop_config.json"
-	if [ -d "$CLAUDE_CONFIG_DIR" ]; then
-		mkdir -p "$CLAUDE_CONFIG_DIR"
-		# Read existing config or create new one
-		if [ -f "$CLAUDE_CONFIG_FILE" ]; then
-			# Backup existing config
-			cp "$CLAUDE_CONFIG_FILE" "$CLAUDE_CONFIG_FILE.bak"
+	# Determine the installed executable path
+	if [[ "$platform" == windows-* ]]; then
+		exe_path="$LOCALAPPDATA/HyperNexus/hypernexus.exe"
+	else
+		exe_path="/usr/local/bin/hypernexus"
+		if [ ! -f "$exe_path" ]; then
+			exe_path="$HOME/.hypernexus/bin/hypernexus"
 		fi
-		# Create or update config with proper JSON
-		cat > "$CLAUDE_CONFIG_FILE" << EOF
-{
-  "mcpServers": {
-    "hypernexus": {
-      "command": "hypernexus",
-      "args": ["mcp"],
-      "env": {
-        "HN_EDITION": "corporate",
-        "HN_CLOUD_ENDPOINT": "https://cloud.hypernexus.site",
-        "HN_UPDATE_URL": "https://releases.hypernexus.site/latest/version.json",
-        "TORMENTNEXUS_WORKSPACE_ROOT": "$HOME/workspace/HyperNexus"
-      }
-    }
-  }
-}
-EOF
-		echo -e "${GREEN}✓ Claude Desktop configured${NC}"
-	else
-		echo "⚠ Claude Desktop not found - skipping MCP config"
 	fi
 
-	# Configure Cursor MCP
-	echo "Configuring Cursor..."
-	CURSOR_CONFIG_DIR="$HOME/.cursor"
-	if [ -d "$HOME/Library/Application Support/Cursor" ]; then
-		CURSOR_CONFIG_DIR="$HOME/Library/Application Support/Cursor/User"
-	fi
-	CURSOR_CONFIG_FILE="$CURSOR_CONFIG_DIR/mcp.json"
-	if [ -d "$CURSOR_CONFIG_DIR" ]; then
-		mkdir -p "$CURSOR_CONFIG_DIR"
-		cat > "$CURSOR_CONFIG_FILE" << 'MCPCONFIG'
-{
-  "mcpServers": {
-    "hypernexus": {
-      "command": "hypernexus",
-      "args": ["mcp"],
-      "env": {
-        "HN_EDITION": "corporate",
-        "HN_CLOUD_ENDPOINT": "https://cloud.hypernexus.site",
-        "TORMENTNEXUS_WORKSPACE_ROOT": "$HOME/workspace/HyperNexus"
-      }
-    }
-  }
-}
-MCPCONFIG
-		echo -e "${GREEN}✓ Cursor configured${NC}"
-	else
-		echo "⚠ Cursor not found - skipping MCP config"
-	fi
+	# Configure AI clients
+	echo ""
+	echo -e "${YELLOW}Configuring AI Clients...${NC}"
+	configure_claude_desktop "$exe_path"
+	configure_cursor "$exe_path"
+	configure_vscode "$exe_path"
 
 	echo ""
-	echo -e "${GREEN}✅ HyperNexus installed successfully!${NC}"
-	echo -e "${CYAN}🏢 Corporate mode: ENABLED${NC}"
-	echo -e "${CYAN}☁️  Cloud endpoint: cloud.hypernexus.site${NC}"
-	echo -e "${CYAN}🔄 Auto-update: ENABLED${NC}"
+	echo -e "${GREEN}╔══════════════════════════════════════════╗${NC}"
+	echo -e "${GREEN}║   ✅ HyperNexus installed successfully! ║${NC}"
+	echo -e "${GREEN}╚══════════════════════════════════════════╝${NC}"
 	echo ""
-	echo "   Run 'hypernexus serve' to start the server."
-	echo "   Run 'hypernexus-update' to check for updates."
+	echo -e "  📁 Install directory: ${BLUE}$CONFIG_DIR${NC}"
+	echo -e "  🏢 Corporate mode: ${CYAN}ENABLED${NC}"
+	echo -e "  ☁️  Cloud endpoint: ${CYAN}cloud.hypernexus.site${NC}"
+	echo -e "  🔄 Auto-update: ${CYAN}ENABLED${NC}"
 	echo ""
-	echo "   Or use npm: npx @hypernexus/install"
+	echo -e "  ${YELLOW}Next steps:${NC}"
+	echo -e "    1. ${WHITE}Restart Claude Desktop to load the MCP server${NC}"
+	echo -e "    2. ${WHITE}Open a new terminal (to refresh PATH)${NC}"
+	echo -e "    3. ${WHITE}Run 'hypernexus serve' to start the local server${NC}"
+	echo -e "    4. ${WHITE}Open http://localhost:7779/dashboard${NC}"
+	echo ""
+	echo -e "  Pricing: ${CYAN}\$50/seat/year (local + cloud)${NC}"
+	echo -e "  ${BLUE}https://cloud.hypernexus.site${NC}"
 	echo ""
 }
 
