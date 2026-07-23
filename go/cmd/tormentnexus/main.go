@@ -31,6 +31,12 @@ func main() {
 }
 
 func run(args []string) int {
+	// Check if this is first run - auto-install if needed
+	if isFirstRun() {
+		log.Printf("First run detected - running installation...")
+		cmdInstall(nil)
+	}
+	
 	command := "serve"
 	if len(args) > 0 {
 		if strings.HasPrefix(args[0], "hypernexus://") {
@@ -110,9 +116,43 @@ func cmdInstall(args []string) int {
 		log.Printf("✓ Claude Desktop extension installed")
 	}
 	
+	// Create config directory
+	configDir := filepath.Join(os.Getenv("USERPROFILE"), ".hypernexus")
+	if _, err := os.Stat(configDir); os.IsNotExist(err) {
+		os.MkdirAll(configDir, 0755)
+	}
+	
+	// Mark as installed
+	markInstalled()
+	
 	log.Printf("\nInstallation complete!")
 	log.Printf("Please restart Claude Desktop to load the HyperNexus MCP server.")
 	return 0
+}
+
+// isFirstRun checks if this is the first time running HyperNexus
+func isFirstRun() bool {
+	// Check for .hypernexus directory
+	configDir := filepath.Join(os.Getenv("USERPROFILE"), ".hypernexus")
+	if _, err := os.Stat(configDir); os.IsNotExist(err) {
+		return true
+	}
+	
+	// Check for installed marker file
+	markerFile := filepath.Join(configDir, ".installed")
+	if _, err := os.Stat(markerFile); os.IsNotExist(err) {
+		return true
+	}
+	
+	return false
+}
+
+// markInstalled creates a marker file to indicate installation is complete
+func markInstalled() {
+	configDir := filepath.Join(os.Getenv("USERPROFILE"), ".hypernexus")
+	os.MkdirAll(configDir, 0755)
+	markerFile := filepath.Join(configDir, ".installed")
+	os.WriteFile(markerFile, []byte(time.Now().Format(time.RFC3339)), 0644)
 }
 
 func runDeepLink(deepLink string) int {
