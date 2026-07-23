@@ -205,7 +205,13 @@ BRANDING
 	CLAUDE_CONFIG_FILE="$CLAUDE_CONFIG_DIR/claude_desktop_config.json"
 	if [ -d "$CLAUDE_CONFIG_DIR" ]; then
 		mkdir -p "$CLAUDE_CONFIG_DIR"
-		cat > "$CLAUDE_CONFIG_FILE" << 'MCPCONFIG'
+		# Read existing config or create new one
+		if [ -f "$CLAUDE_CONFIG_FILE" ]; then
+			# Backup existing config
+			cp "$CLAUDE_CONFIG_FILE" "$CLAUDE_CONFIG_FILE.bak"
+		fi
+		# Create or update config with proper JSON
+		cat > "$CLAUDE_CONFIG_FILE" << EOF
 {
   "mcpServers": {
     "hypernexus": {
@@ -214,12 +220,13 @@ BRANDING
       "env": {
         "HN_EDITION": "corporate",
         "HN_CLOUD_ENDPOINT": "https://cloud.hypernexus.site",
+        "HN_UPDATE_URL": "https://releases.hypernexus.site/latest/version.json",
         "TORMENTNEXUS_WORKSPACE_ROOT": "$HOME/workspace/HyperNexus"
       }
     }
   }
 }
-MCPCONFIG
+EOF
 		echo -e "${GREEN}✓ Claude Desktop configured${NC}"
 	else
 		echo "⚠ Claude Desktop not found - skipping MCP config"
