@@ -88,18 +88,49 @@ func NewRegistry() *Registry {
 	r := &Registry{
 		handlers: make(map[string]ToolHandler),
 	}
-	// Built-in tools — handlers are in server.go (the only clean handler file).
+	// Built-in tools â€” handlers are in server.go (the only clean handler file).
 	// Additional tools are served via the MCP server (mcp_server.go) and
 	// mcpimpl dispatch (5,400+ generated handlers).
 	r.Register("echo", HandleEcho)
 	r.Register("hello_world", HandleHelloWorld)
 	r.Register("codebase_search", HandleCodebaseSearch)
 	r.Register("codebase_outline", HandleCodebaseOutline)
-	// TN-native memory tools — same backend as /api/memory/* HTTP API and tn_memory_store pi extension
+	// TN-native memory tools â€” same backend as /api/memory/* HTTP API and tn_memory_store pi extension
 	r.Register("add_memory", HandleAddMemory)
 	r.Register("search_memory", HandleSearchMemory)
 	r.Register("delete_memory", HandleDeleteMemory)
 	r.Register("memory_stats", HandleMemoryStats)
+	// Core memory scratchpad tools â€” Letta-style key/value store backed by GlobalVectorStore
+	r.Register("memory_scratchpad_get", HandleScratchpadGet)
+	r.Register("memory_scratchpad_set", HandleScratchpadSet)
+	r.Register("memory_scratchpad_append", HandleScratchpadAppend)
+	r.Register("memory_extract_relations", HandleExtractRelations)
+	r.Register("memory_extract_relations_batch", HandleExtractRelationsBatch)
+	// Core I/O tools â€” accessible via POST /api/agent/tool
+	r.Register("bash", HandleBash)
+	r.Register("ls", HandleListDir)
+	r.Register("read", HandleReadFile)
+	r.Register("write", HandleWriteFile)
+	r.Register("grep", HandleGrep)
+	r.Register("find", HandleFind)
+	r.Register("repomap", HandleRepomap)
+	// System & utility tools
+	r.Register("get_system_stats", HandleGetSystemStats)
+	r.Register("apply_search_replace", HandleApplySearchReplace)
+	r.Register("launch_webview", HandleLaunchWebview)
+	r.Register("add_bookmark", HandleAddBookmark)
+	r.Register("cloud_troubleshoot", HandleCloudTroubleshoot)
+	r.Register("generate_devops_pipeline", HandleGenerateDevopsPipeline)
+	r.Register("jira_create_issue", HandleJiraCreateIssue)
+	r.Register("confluence_search", HandleConfluenceSearch)
+	r.Register("download_llamafile", HandleDownloadLlamafile)
+	// Supervisor tools
+	r.Register("list_processes", HandleListProcesses)
+	r.Register("kill_process", HandleKillProcess)
+	r.Register("detect_chat_state", HandleDetectChatState)
+	r.Register("detect_chat_surface", HandleDetectChatSurface)
+	r.Register("list_surface_profiles", HandleListSurfaceProfiles)
+	r.Register("get_supervisor_settings", HandleGetSupervisorSettings)
 	return r
 }
 
@@ -129,31 +160,25 @@ func (r *Registry) HasTool(name string) bool {
 func (r *Registry) List() []string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	var names []string
+	names := make([]string, 0, len(r.handlers))
 	for name := range r.handlers {
 		names = append(names, name)
 	}
 	return names
+}
 
+// Schema returns the MCP inputSchema for a registered native tool.
+func (r *Registry) Schema(name string) (ToolSchema, bool) {
+	meta, ok := NativeToolMeta(name)
+	if !ok {
+		return ToolSchema{"type": "object", "properties": map[string]any{}}, false
+	}
+	return meta.Schema, true
+}
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+// Describe returns name/description/inputSchema for a registered native tool.
+func (r *Registry) Describe(name string) (ToolMeta, bool) {
+	return NativeToolMeta(name)
 }
 
 var _ = json.Marshal

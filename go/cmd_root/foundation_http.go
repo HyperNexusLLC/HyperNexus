@@ -148,6 +148,7 @@ func generateFoundationRepomap(cwd string, body foundationrepomap.Options) (foun
 		body.BaseDir = cwd
 	}
 	return foundationrepomap.Generate(body)
+	return foundationrepomap.Generate(context.Background(), body)
 }
 
 func createFoundationSession(cwd string, body foundationSessionCreateRequest) (*foundationpi.SessionFile, error) {

@@ -1076,6 +1076,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/memory/add-history", s.handleMemoryAddHistory)
 	s.mux.HandleFunc("/api/memory/relations/add", s.handleMemoryAddRelation)
 	s.mux.HandleFunc("/api/memory/relations/get", s.handleMemoryGetRelations)
+	s.mux.HandleFunc("/api/memory/relations/graph", s.handleMemoryGraph)
 	s.mux.HandleFunc("/api/memory/spaced-repetition/due", s.handleMemorySpacedRepetitionDue)
 	s.mux.HandleFunc("/api/memory/spaced-repetition/review", s.handleMemorySpacedRepetitionReview)
 	s.mux.HandleFunc("/api/memory/sleep-cycle", s.handleMemorySleepCycle)
@@ -1558,6 +1559,12 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/memory/fts-search", s.handleMemoryFTSearch)
 	s.mux.HandleFunc("/api/memory/maintenance", s.handleMemoryMaintenance)
 	s.mux.HandleFunc("/api/memory/maintenance-local", s.handleMemoryMaintenanceLocal)
+	s.mux.HandleFunc("/api/memory/re-embed", s.handleMemoryReEmbed)
+	s.mux.HandleFunc("/api/memory/migrate-scratchpad", s.handleMemoryMigrateScratchpad)
+	s.mux.HandleFunc("/api/memory/l2/export", s.handleL2Export)
+	s.mux.HandleFunc("/api/memory/l2/import", s.handleL2Import)
+	s.mux.HandleFunc("/api/memory/graph", s.handleMemoryGraph)
+	s.mux.HandleFunc("/dashboard", s.handleDashboard)
 	s.mux.HandleFunc("/api/memory/project/sync", s.handleProjectSync)
 	s.mux.HandleFunc("/api/memory/project/split", s.handleProjectSplit)
 	s.mux.HandleFunc("/api/memory/cold-archive", s.handleColdArchiveCount)
@@ -4430,6 +4437,29 @@ func (s *Server) handleMemoryAddFact(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": localErr.Error(), "detail": localErr.Error()})
 		return
 	}
+
+	// Dual-write into L2 VectorStore so semantic search / export / re-embed see the fact
+	if tools.GlobalVectorStore != nil {
+		content, _ := payload["content"].(string)
+		title, _ := payload["title"].(string)
+		if content != "" {
+			rec := controlplane.L2VaultRecord{
+				ID:         fmt.Sprintf("fact-%d", time.Now().UnixNano()),
+				SessionID:  "local-add-fact",
+				Type:       controlplane.MemoryType("working"),
+				Kind:       "fact",
+				Category:   "semantic",
+				Content:    content,
+				Importance: 0.5,
+				HeatScore:  100,
+			}
+			if title != "" {
+				rec.Tags = "title=" + title
+			}
+			_ = tools.GlobalVectorStore.Commit(r.Context(), rec)
+		}
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data": map[string]any{
@@ -7216,20 +7246,30 @@ func (s *Server) handleAgentRunTool(w http.ResponseWriter, r *http.Request) {
 
 	var payload struct {
 		Name      string                 `json:"name"`
+		ToolName  string                 `json:"toolName"`
 		Arguments map[string]interface{} `json:"arguments"`
+		Args      map[string]interface{} `json:"args"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
 		return
 	}
+	toolName := payload.Name
+	if toolName == "" {
+		toolName = payload.ToolName
+	}
+	args := payload.Arguments
+	if args == nil {
+		args = payload.Args
+	}
 
 	// 1. Try native Go tool handlers first (Total Autonomy)
 	// Only disable if the tool is EXPLICITLY set to false in native-tools.json
 	cfg := s.loadNativeConfig()
-	val, explicit := cfg[payload.Name]
+	val, explicit := cfg[toolName]
 	isNativeDisabled := explicit && !val
-	if s.toolsRegistry != nil && s.toolsRegistry.HasTool(payload.Name) && !isNativeDisabled {
-		result, err := s.toolsRegistry.Execute(r.Context(), payload.Name, payload.Arguments)
+	if s.toolsRegistry != nil && s.toolsRegistry.HasTool(toolName) && !isNativeDisabled {
+		result, err := s.toolsRegistry.Execute(r.Context(), toolName, args)
 
 		// Audit Tool Execution (Commercial Tier)
 		if s.auditor != nil {
@@ -7237,7 +7277,7 @@ func (s *Server) handleAgentRunTool(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				status = "FAILURE: " + err.Error()
 			}
-			s.auditor.LogToolExecution("system", payload.Name, payload.Arguments, status)
+			s.auditor.LogToolExecution("system", toolName, args, status)
 		}
 
 		if err == nil {
@@ -7246,7 +7286,7 @@ func (s *Server) handleAgentRunTool(w http.ResponseWriter, r *http.Request) {
 				"data":    result,
 				"bridge": map[string]any{
 					"source": "go-native-tool",
-					"tool":   payload.Name,
+					"tool":   toolName,
 				},
 			})
 			return
@@ -7262,7 +7302,10 @@ func (s *Server) handleAgentRunTool(w http.ResponseWriter, r *http.Request) {
 
 	// 2. Try upstream Node server (Bridge)
 	var result any
-	upstreamBase, err := s.callUpstreamJSON(r.Context(), "agent.runTool", payload, &result)
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), "agent.runTool", map[string]any{
+		"name":      toolName,
+		"arguments": args,
+	}, &result)
 	if err == nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": true,
@@ -7279,7 +7322,7 @@ func (s *Server) handleAgentRunTool(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
 		"success": false,
 		"error":   "Tool not found or upstream unavailable",
-		"detail":  fmt.Sprintf("Tool '%s' not implemented in Go and Node server is unreachable.", payload.Name),
+		"detail":  fmt.Sprintf("Tool '%s' not implemented in Go and Node server is unreachable.", toolName),
 	})
 }
 
