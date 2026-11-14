@@ -225,5 +225,7 @@ vendor/
 addons/droid/marketplace/
 bin/*.bak*
 bin/*.exe.bak*
+bin/_pitest*.txt
+bin/_mcpall*.txt
 .hypernexus/memory/
 .codex-gui/

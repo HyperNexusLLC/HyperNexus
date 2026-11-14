@@ -410,3 +410,8 @@ SELECT * FROM users WHERE hn_match('find active users from last week');
 - **Embedding-cache telemetry**: expose cache hit-rate + embed latency in `/api/system/status` so the sub-second-search goal is measurable, then cache record embeddings' cosine top-K per query hash.
 - **One-command harness doctor**: a kernel endpoint that reports, per harness (Codex/Muse/pi/...), plugin version, MCP reachability, and banner-hook health — the CLI/desktop visibility work made self-diagnosing.
 - **Tray as supervisor**: systray menu gains "Restart dashboard" and live kernel version/build channel (repo vs installed), closing the build-drift gap without a terminal.
+
+## 2026-11-14 - follow-ups
+
+- **Cache-telemetry endpoint**: surface vector-matrix size, embedding cache hit-rate, and search latency percentiles on `/api/system/overview` so the hybrid-retrieval win stays measurable per release.
+- **Tray self-heal proof**: after each kernel swap, assert exactly one HyperNexus tray icon exists (GUID slot) and log the result to the kernel log.

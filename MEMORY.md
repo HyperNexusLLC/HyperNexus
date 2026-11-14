@@ -1,6 +1,12 @@
 # MEMORY.md â€” Multi-Agent Insights
 
 ## Critical Architecture Lessons
+### Tray ghost icons: shared GUID identity (2026-11-14, v1.0.70)
+
+- **Force-killed kernels leak tray icons**: a guideless `NIM_ADD` icon keyed by (HWND, UID) is never `NIM_DELETE`d when the kernel is killed, so Explorer keeps one dead icon per dead kernel. Fix in `go/internal/systray/systray_windows.go`: fixed `trayIconGUID` + `NIF_GUID` on ADD/MODIFY and a startup `NIM_DELETE` of any stale GUID icon, so all kernels share one slot and a replacement cleans up its predecessor. Pre-existing guideless ghosts clear only on tray hover, Explorer restart, or sign-out. MCP stdio processes never create tray icons.
+- **Search caches**: `go/internal/memorystore/vector_sqlite.go` keeps an in-memory vector matrix invalidated on delete; `agent_memory_local.go` caches `memories.json` by mtime. Embed before taking `s.mu`; residual latency under load is heat-write contention on that mutex.
+
+## Critical Architecture Lessons
 ### Repo sync: working-tree regression + live-churn staging rule (2026-11-07, v1.0.30)
 
 - **Working tree can regress behind HEAD silently**: lane processes overwrote VERSION/buildinfo/35 package.jsons 1.0.29→1.0.28 and reverted CHANGELOG/HANDOFF/ROADMAP/TODO/SUBMODULES + dashboard decomposition + supervisor mapping. Always `git diff HEAD --stat` (excluding `.hypernexus/imported_sessions`) at sync start; restore regressions with `git checkout HEAD -- <paths>` before version-bumping.

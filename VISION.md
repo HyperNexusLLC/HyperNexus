@@ -202,3 +202,7 @@ Developers should focus on what their agents DO, not how they REMEMBER, ROUTINE,
 ## Status bridge (2026-11-11, v1.0.43)
 
 The forgetting problem is now attacked on three live layers: L1/L2 kernel memory with semantic (cached-embedding) recall, a session bus visible in CLI and desktop harnesses (startup banner, swarm scratchpad mirror), and a consolidated single-page console where every subsystem is one anchor away. Next: lazy per-tab loading, measurable search latency, and harness self-diagnostics.
+
+## Status bridge (2026-11-14, v1.0.71)
+
+Hybrid retrieval is live: L2 recall combines FTS keyword matching with a cached in-memory vector matrix (embeddings computed outside the store mutex), cutting semantic search from ~2.8s to ~1.1s and recent-memory reads to ~165ms. The dashboard is one consolidated, value-ordered console (7 sections, lazy per-tab loading, tooltips on all section headers). The system tray uses a single shared GUID icon identity, so kernel restarts replace one icon instead of leaving ghost icons. Next measurable goals: expose embedding-cache hit-rate/latency telemetry and keep shrinking search latency under write load.

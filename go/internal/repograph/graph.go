@@ -94,6 +94,18 @@ func NewRepoGraphService(root string) *RepoGraphService {
 	}
 }
 
+// isExcludedDir reports whether a directory is skipped by both Build passes
+// (dependency, VCS, and generated trees that must never be indexed).
+func isExcludedDir(name string) bool {
+	switch strings.ToLower(name) {
+	case "node_modules", ".git", ".hypernexus", "deploy-artifacts", "dist", "build", "coverage", "vendor",
+		"__pycache__", ".next", ".cache", "target", "bin",
+		"_disabled", "archive", "mcpimpl", ".turbo", ".next-dev", ".next-build":
+		return true
+	}
+	return false
+}
+
 // Build scans the repository and builds the dependency graph.
 func (rgs *RepoGraphService) Build(ctx context.Context) (*Graph, error) {
 	graph := &Graph{
@@ -104,7 +116,11 @@ func (rgs *RepoGraphService) Build(ctx context.Context) (*Graph, error) {
 
 	// 1. First pass: index all files to build the node map
 	fileCount := 0
-	const maxFiles = 500
+	// 2500 covers the whole workspace's real source (measured 2026-11-14:
+	// ~1600 files in apps/go/packages/addons/scripts after exclusions) at
+	// ~40s background-build time, inside the 2-minute budget. The old 500
+	// cap filled in walk order and never reached go/ or packages/.
+	const maxFiles = 2500
 	err := filepath.WalkDir(rgs.root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -114,11 +130,7 @@ func (rgs *RepoGraphService) Build(ctx context.Context) (*Graph, error) {
 		}
 
 		if d.IsDir() {
-			name := strings.ToLower(d.Name())
-			switch name {
-			case "node_modules", ".git", "dist", "build", "coverage", "vendor",
-				"__pycache__", ".next", ".cache", "target", "bin",
-				"_disabled", "archive", "mcpimpl", ".turbo", ".next-dev", ".next-build":
+			if isExcludedDir(d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -162,6 +174,9 @@ func (rgs *RepoGraphService) Build(ctx context.Context) (*Graph, error) {
 			return ctx.Err()
 		}
 		if d.IsDir() {
+			if isExcludedDir(d.Name()) {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 
@@ -170,6 +185,13 @@ func (rgs *RepoGraphService) Build(ctx context.Context) (*Graph, error) {
 		case ".go", ".ts", ".tsx", ".js", ".jsx", ".py", ".rs":
 			relPath, _ := filepath.Rel(rgs.root, path)
 			relPath = filepath.ToSlash(relPath)
+			// Only parse files indexed in pass 1: this keeps the parse pass
+			// inside the same exclusions and maxFiles bound. Walking the
+			// whole tree again (node_modules included) made Build exceed
+			// the background-build timeout on large workspaces.
+			if _, indexed := graph.Nodes["file:"+relPath]; !indexed {
+				return nil
+			}
 			data, err := os.ReadFile(path)
 			if err != nil {
 				return nil

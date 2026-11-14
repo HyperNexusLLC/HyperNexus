@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.71] - 2026-11-14
+
+### Fixed
+- **Bin test-artifact cleanup**: deleted tracked `bin/_pitest.txt` (0 bytes) and added `bin/_pitest*.txt` + `bin/_mcpall*.txt` to `.gitignore` so harness battery artifacts no longer pollute git status.
+- Version synced across 35 package/buildinfo references via `scripts/sync-versions.mjs`.
+- **RepoGraph parse pass**: `repograph.Build` pass 2 walked the whole tree again with no directory exclusions and no file cap, so the background build timed out (`context deadline exceeded`) on large workspaces and the graph was never built. Both passes now share `isExcludedDir` (which also excludes the `.hypernexus` runtime tree whose Edge CDP profile consumed 499 of the 500 file slots), and pass 2 only parses pass-1-indexed files; Regression tests `TestRepoGraphBuildSkipsExcludedDirsInParsePass` and `TestRepoGraphBuildIndexesBeyondOldFileCap` added. File cap raised 500 -> 2500 (measured ~1600 real source files workspace-wide) and `deploy-artifacts` (623 generated files) excluded, so `go/` and `packages/` are now indexed.
+- **Docs sweep**: VISION.md, MEMORY.md, and IDEAS.md refreshed for the systray GUID fix, hybrid retrieval caches, and dashboard consolidation.
+
+---
+
 ## [1.0.53] - 2026-11-13
 
 ### Added

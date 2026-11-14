@@ -2,6 +2,7 @@ package repograph
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -435,5 +436,68 @@ func TestRepoGraphExternalImportCategorization(t *testing.T) {
 		if result != tt.expected {
 			t.Errorf("categorizeExternalImport(%q) = %q, want %q", tt.importPath, result, tt.expected)
 		}
+	}
+}
+
+func TestRepoGraphBuildSkipsExcludedDirsInParsePass(t *testing.T) {
+	tempDir := t.TempDir()
+
+	rootFile := filepath.Join(tempDir, "main.go")
+	rootContent := "package main\nfunc RootSymbol() {}\n"
+	if err := os.WriteFile(rootFile, []byte(rootContent), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	excludedDir := filepath.Join(tempDir, "node_modules", "dep")
+	if err := os.MkdirAll(excludedDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	excludedFile := filepath.Join(excludedDir, "dep.go")
+	excludedContent := "package dep\nfunc ExcludedSymbol() {}\n"
+	if err := os.WriteFile(excludedFile, []byte(excludedContent), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	runtimeDir := filepath.Join(tempDir, ".hypernexus", "edge-cdp-profile")
+	if err := os.MkdirAll(runtimeDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	runtimeFile := filepath.Join(runtimeDir, "ext.js")
+	runtimeContent := "function HiddenSymbol() {}\n"
+	if err := os.WriteFile(runtimeFile, []byte(runtimeContent), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	rgs := NewRepoGraphService(tempDir)
+	if _, err := rgs.Build(context.Background()); err != nil {
+		t.Fatalf("Build failed: %v", err)
+	}
+
+	if defs := rgs.FindDefinitions("HiddenSymbol"); len(defs) != 0 {
+		t.Errorf("expected HiddenSymbol from .hypernexus runtime state to be skipped, got %d definitions", len(defs))
+	}
+	if defs := rgs.FindDefinitions("RootSymbol"); len(defs) != 1 {
+		t.Errorf("expected RootSymbol to be indexed, got %d definitions", len(defs))
+	}
+	if defs := rgs.FindDefinitions("ExcludedSymbol"); len(defs) != 0 {
+		t.Errorf("expected ExcludedSymbol from node_modules to be skipped, got %d definitions", len(defs))
+	}
+}
+func TestRepoGraphBuildIndexesBeyondOldFileCap(t *testing.T) {
+	tempDir := t.TempDir()
+	for i := 0; i < 600; i++ {
+		f := filepath.Join(tempDir, fmt.Sprintf("gen%03d.go", i))
+		content := fmt.Sprintf("package gen\nfunc Gen%03d() {}\n", i)
+		if err := os.WriteFile(f, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rgs := NewRepoGraphService(tempDir)
+	graph, err := rgs.Build(context.Background())
+	if err != nil {
+		t.Fatalf("Build failed: %v", err)
+	}
+	if graph.Stats.TotalFiles != 600 {
+		t.Errorf("expected 600 files indexed (old cap was 500), got %d", graph.Stats.TotalFiles)
 	}
 }
