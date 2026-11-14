@@ -11,7 +11,27 @@ const log = (m) => console.log(`${TAG} ${m}`);
 const read = (p) => { try { return fs.readFileSync(p, "utf8"); } catch { return null; } };
 const write = (f, c) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, c, "utf8"); };
 const appdata = process.env.APPDATA || path.join(HOME, "AppData", "Roaming");
+const localappdata = process.env.LOCALAPPDATA || path.join(HOME, "AppData", "Local");
 const MAKI_HOME = path.join(appdata, "maki");
+const PROVIDERS_TOML = path.join(MAKI_HOME, "providers.toml");
+const META_PROVIDER_BLOCK = [
+  "# hypernexus:begin:meta",
+  "[meta]",
+  'display_name = "Meta (Muse via HyperNexus Kernel)"',
+  'protocol = "openai-responses"',
+  'base_url = "http://127.0.0.1:7778/v1"',
+  'api_key = "hn-kernel-auto"',
+  'default_model = "muse-spark-1.3-contributor"',
+  "models = [",
+  '  { id = "muse-spark-1.3-contributor", name = "Muse Spark 1.3 Contributor" },',
+  '  { id = "muse-wonder-1.0-contributor", name = "Muse Wonder 1.0 Contributor" },',
+  "]",
+  "# hypernexus:end:meta",
+].join("\n");
+const MAKI_BIN = (() => {
+  const localExe = path.join(localappdata, "maki", process.platform === "win32" ? "maki.exe" : "maki");
+  return fs.existsSync(localExe) ? localExe : "maki";
+})();
 // NOTE: providers.toml is maki-owned (it zeroes/migrates the file itself;
 // live config is in its internal store). This installer never writes it.
 const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\//, ""));
@@ -42,12 +62,29 @@ function syncTree(dst) {
   }
   return done;
 }
+function ensureProvidersToml() {
+  const existing = read(PROVIDERS_TOML) || "";
+  const begin = "# hypernexus:begin:meta";
+  const end = "# hypernexus:end:meta";
+  let next;
+  if (existing.includes(begin) && existing.includes(end)) {
+    const s = existing.indexOf(begin);
+    const e = existing.indexOf(end) + end.length;
+    next = existing.slice(0, s) + META_PROVIDER_BLOCK + existing.slice(e);
+  } else if (/^\s*\[meta\]\s*$/m.test(existing)) {
+    return; // user-managed [meta] section already present
+  } else {
+    next = (existing.trim() ? existing.trimEnd() + "\n\n" : "") + META_PROVIDER_BLOCK + "\n";
+  }
+  if (next !== existing) write(PROVIDERS_TOML, next);
+}
 function install() {
   // Sync the extension tree to the global maki home AND the project .maki
-  // scope (battery sections 2+3 verify both). providers.toml is untouched
-  // by design — maki manages it in its live store.
+  // scope (battery sections 2+3 verify both), and wire [meta] -> :7778/v1
+  // (non-secret sentinel; kernel auto-mints fresh Meta OAuth keys).
+  ensureProvidersToml();
   const global = syncTree(MAKI_HOME);
-  log(`synced ${global.length} entries -> ${MAKI_HOME}`);
+  log(`synced ${global.length} entries -> ${MAKI_HOME} (+ providers.toml [meta])`);
   const project = syncTree(path.join(ROOT, ".maki"));
   log(`synced ${project.length} entries -> ${path.join(ROOT, ".maki")} (needs /trust once in maki)`);
   return true;
@@ -72,7 +109,7 @@ function check() {
     // Note: 'maki auth status' also lists an OAuth 'Meta (Muse subscription)' variant that shows
     // unauthenticated even when the working API-key path is live (verified MAKI-META-OK/MAKI2).
     // Truth test = model catalog, which maki serves from its live store.
-    const models = execFileSync("maki", ["models"], { cwd: os.tmpdir(), encoding: "utf8", timeout: 180000 });
+    const models = execFileSync(MAKI_BIN, ["models"], { cwd: os.tmpdir(), encoding: "utf8", timeout: 180000 });
     if (!/muse-(spark-1\.3|wonder-1\.0)-contributor/.test(models)) gaps.push("maki models: no spark|wonder contributor");
   } catch (e) { gaps.push(`maki CLI not runnable (${(e.message || "").split("\n")[0]})`); }
   if (gaps.length) { console.log(`${TAG} CHECK FAILED:\n  - ${gaps.join("\n  - ")}`); process.exit(1); }

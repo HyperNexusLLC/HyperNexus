@@ -19,6 +19,10 @@ const DST_EXT = path.join(HOME, ".pi", "agent", "extensions", "hypernexus.ts");
 const MCP_FILE = path.join(HOME, ".pi", "agent", "mcp.json");
 const AUTH_FILE = path.join(HOME, ".pi", "agent", "auth.json");
 const SETTINGS_FILE = path.join(HOME, ".pi", "agent", "settings.json");
+const REPO_ROOT = path.resolve(HERE, "..", "..");
+const CANON_SKILLS = path.join(REPO_ROOT, ".agent", "skills");
+const DST_SKILLS = path.join(HOME, ".pi", "agent", "skills");
+const SKILL_NAMES = ["hypernexus", "hypernexus-ops", "hypernexus-workflows"];
 function snippetServer() {
   const raw = read(path.join(HERE, "mcp.pi.json"));
   return JSON.parse(raw).mcpServers.hypernexus;
@@ -30,13 +34,19 @@ function install() {
   if (dst !== null && dst !== src) write(DST_EXT + ".bak", dst);
   write(DST_EXT, src);
   let mcp = {};
+  let mcpParseOk = true;
   const raw = read(MCP_FILE);
-  if (raw) { try { mcp = JSON.parse(raw); } catch { log(`WARNING: cannot parse ${MCP_FILE}; leaving it untouched.`); } }
-  mcp.mcpServers = mcp.mcpServers && typeof mcp.mcpServers === "object" ? mcp.mcpServers : {};
-  mcp.mcpServers.hypernexus = snippetServer();
-  if (raw) write(MCP_FILE, JSON.stringify(mcp, null, 2) + "\n");
-  else log(`NOTE: ${MCP_FILE} does not exist; snippet lives in mcp.pi.json (pi creates mcp.json on first MCP use).`);
-  log(`extension installed -> ${DST_EXT} (+ MCP snippet merged where possible).`);
+  if (raw) { try { mcp = JSON.parse(raw); } catch { mcpParseOk = false; log(`WARNING: cannot parse ${MCP_FILE}; leaving it untouched.`); } }
+  if (mcpParseOk) {
+    mcp.mcpServers = mcp.mcpServers && typeof mcp.mcpServers === "object" ? mcp.mcpServers : {};
+    mcp.mcpServers.hypernexus = snippetServer();
+    write(MCP_FILE, JSON.stringify(mcp, null, 2) + "\n");
+  }
+  for (const s of SKILL_NAMES) {
+    const sSrc = read(path.join(CANON_SKILLS, s, "SKILL.md"));
+    if (sSrc) write(path.join(DST_SKILLS, s, "SKILL.md"), sSrc);
+  }
+  log(`extension installed -> ${DST_EXT} (+ MCP + ${SKILL_NAMES.length} skills synced).`);
   log(`Meta model is pi-native: defaultProvider meta / defaultModel ${META_MODEL} (see meta-model.pi.md). META_MODEL env selects spark (default) or wonder (opt-in).`);
   return true;
 }

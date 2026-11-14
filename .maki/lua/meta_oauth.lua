@@ -77,7 +77,7 @@ local function err_of(res, prefix)
   return (prefix or "request failed") .. " (status " .. tostring(res and res.status) .. ")" .. detail
 end
 
--- Read pi's stored Meta OAuth (same source the kernel uses). Secrets stay
+-- Read pi's stored Meta OAuth (or muse CLI auth.json fallback). Secrets stay
 -- in memory; only key names / lengths are ever logged.
 local function pi_meta_creds()
   local home = maki.uv.os_homedir()
@@ -86,18 +86,27 @@ local function pi_meta_creds()
   end
   local path = home .. "/.pi/agent/auth.json"
   local text, rerr = maki.fs.read(path)
-  if rerr or not text then
-    return nil
+  if not rerr and text then
+    local ok, auth = pcall(maki.json.decode, text)
+    if ok and type(auth) == "table" and type(auth["meta"]) == "table" then
+      local m = auth["meta"]
+      if (type(m.refresh) == "string" and m.refresh ~= "") or (type(m.access) == "string" and m.access ~= "") then
+        return { access = m.access, refresh = m.refresh, expires = m.expires }
+      end
+    end
   end
-  local ok, auth = pcall(maki.json.decode, text)
-  if not ok or type(auth) ~= "table" then
-    return nil
+  local mpath = home .. "/.config/muse/auth.json"
+  local mtext, mrerr = maki.fs.read(mpath)
+  if not mrerr and mtext then
+    local mok, mauth = pcall(maki.json.decode, mtext)
+    if mok and type(mauth) == "table" and type(mauth["providers"]) == "table" and type(mauth["providers"]["meta"]) == "table" then
+      local tok = mauth["providers"]["meta"]["access_token"]
+      if type(tok) == "string" and tok ~= "" then
+        return { access = nil, refresh = tok, expires = 0 }
+      end
+    end
   end
-  local m = auth["meta"]
-  if type(m) ~= "table" then
-    return nil
-  end
-  return { access = m.access, refresh = m.refresh, expires = m.expires }
+  return nil
 end
 
 -- Mint a 24h Muse API key from an identity token. Returns {access, expires}.
@@ -190,6 +199,8 @@ local function list_models(ctx)
   return {
     { id = "muse-spark-1.3-contributor", tier = "strong", context_window = 1048576,
       max_output_tokens = 131072, supports_thinking = true, supports_vision = true },
+    { id = "muse-wonder-1.0-contributor", tier = "strong", context_window = 1048576,
+      max_output_tokens = 131072, supports_thinking = true, supports_vision = true },
     { id = "muse-spark-1.3", tier = "strong", context_window = 1048576,
       max_output_tokens = 131072, supports_thinking = true, supports_vision = true },
     { id = "muse-spark-1.2-contributor", tier = "strong", context_window = 1048576,
@@ -266,7 +277,7 @@ local ok_reg, err_reg = pcall(function() return maki.provider.register({
   context_window = 1048576,
   max_output_tokens = 131072,
   models = {
-    { prefixes = { "muse-spark" }, tier = "strong", context_window = 1048576, max_output_tokens = 131072 },
+    { prefixes = { "muse-spark", "muse-wonder" }, tier = "strong", context_window = 1048576, max_output_tokens = 131072 },
   },
   auth = auth_hook,
   list_models = list_models,

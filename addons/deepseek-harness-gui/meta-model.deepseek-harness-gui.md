@@ -44,3 +44,7 @@ additionally strips risky tools on a 403 retry as backstop.
 - `auth.json` is read at call time, every time; pi rotation is automatic.
 - Kernel proxy inference verified: no-tools `PONG` round-trip 200 via
   `POST /v1/chat/completions` on `meta/muse-spark-1.3-contributor`.
+
+## Dual-model (`meta/muse-spark-1.3-contributor` + `meta/muse-wonder-1.0-contributor`)
+
+`connection.json` configures `model: "meta/muse-spark-1.3-contributor"` and `altModel: "meta/muse-wonder-1.0-contributor"` against `http://127.0.0.1:7778/v1`.

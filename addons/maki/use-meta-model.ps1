@@ -1,4 +1,4 @@
-# use-meta-model.ps1 — launch Maki on Meta muse-spark-1.3-contributor.
+﻿# use-meta-model.ps1 — launch Maki on Meta muse-spark-1.3-contributor.
 # MINTER PATTERN (per-invocation live mint — never snapshot a key).
 # This script mints a FRESH Meta Model API key on every run from pi's
 # auth.json identity (pi owns OAuth refresh), uses it for this process only,
@@ -28,12 +28,14 @@ if ([string]::IsNullOrWhiteSpace($fresh)) {
 $env:META_MUSE_API_KEY = $fresh.Trim()
 Write-Host ('[hypernexus] minted fresh META_MUSE_API_KEY for this run only (value hidden, never stored). Starting maki with meta/' + $Model + ' ...')
 
+$MakiBin = if (Get-Command maki -ErrorAction SilentlyContinue) { 'maki' } elseif ($env:LOCALAPPDATA -and (Test-Path (Join-Path $env:LOCALAPPDATA 'maki\maki.exe'))) { Join-Path $env:LOCALAPPDATA 'maki\maki.exe' } else { 'maki' }
+
 if ($Prompt -and $Prompt.Count -gt 0) {
   # Options precede the positional prompt (maki rejects options after it);
   # --disallowed-tools Bash keeps subscription-key requests off Meta's
   # client-attestation deny-list (403 otherwise).
-  & maki -p -m ('meta/' + $Model) --disallowed-tools Bash -- $Prompt
+  & $MakiBin -p -m ('meta/' + $Model) --disallowed-tools Bash -- $Prompt
 } else {
-  & maki
+  & $MakiBin
 }
 # Key dies with this process env. Next run mints fresh again.

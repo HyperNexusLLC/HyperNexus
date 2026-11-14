@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.73] - 2026-11-14
+
+### Added
+- **Unified 33-harness × 2-model fleet controller & matrix battery**: added `addons/shared/fleet-ctl.mjs` (`matrix`, `doctor`, `register`, `sessions`, `assign`, `broadcast`, `inbox`, `report`, `collect`, `self-test`) and `addons/shared/bin/test-33-harnesses.mjs` (`100` hermetic + `6` live checks) covering all 18 CLI/TUI harnesses and 15 GUI harnesses across both `meta/muse-wonder-1.0-contributor` and `meta/muse-spark-1.3-contributor`.
+- **`pi-cli` & `antigravity-gui` full surface parity**: added `hypernexus_session_bus` tool + `/tn-swarm` & `/tn-report` commands + `swarm-prompt-block.md` + `bin/meta-muse-key.mjs` shim to `addons/pi/`, and upgraded `addons/antigravity-gui/install.mjs` to wire Antigravity's real `.agents/mcp_config.json`, `.agents/rules/hypernexus-parity.md`, and `.agents/hooks/{hooks.json,hn-hook.mjs}` (plus `~/.gemini/config/mcp_config.json` on `--global`).
+- **Complete 39-addon `/api/harness/doctor` coverage (`partial: 0`)**: added `install.mjs` wrappers for `mimo` and `prime-agent`, portable `mcp.json` references for `opencode`, `hax`, and `reasonix`, `meta-model.copilot.md`, `swarm-prompt-block.md` across CLI addons, dual-model documentation across all 39 harness addons, and `matrix33` summary reporting in `GET /api/harness/doctor`.
+
+### Fixed
+- **24-hour Meta OAuth `401`/`403` cliff across all harnesses & Go kernel shims**: upgraded `addons/shared/bin/meta-muse-key.mjs` and `go/internal/httpapi/anthropic_compat.go` (`resolveMetaAccessToken`) to gather OAuth identities across `~/.pi/agent/auth.json`, `~/.config/muse/auth.json`, `~/.prime/agent/auth.json`, and `~/.jcode/muse_subscription.json`, auto-mint fresh ~24h Model API keys via `POST https://api.meta.ai/muse-code/key` when `.meta.access` expires or upstream returns `401`, and atomically self-heal `~/.pi/agent/auth.json` (preserving sibling keys).
+- **Anthropic `/v1/messages` & OpenAI `/v1/*` compatibility shims**: `handleAnthropicMessages` now strips `meta/`/`openai/`/`anthropic/` model prefixes (`normalizeMetaModel`), sends `User-Agent`, maps `read_file`/`write_file`/`edit_file` in `metaDeniedTools`, and retries once on `401` (token refresh) and `403 client_attestation_denied` (`retryBodyForDenied`); `openai_compat.go` also auto-refreshes and retries once on `401`.
+- **`maki 0.5.6` dual-model `providers.toml [meta]` & `droid` `customModels` parity**: updated `addons/maki/install.mjs` and `extensions/maki-hypernexus/lua/meta_oauth.lua` to register `[meta]` (`openai-responses` -> `:7778/v1` kernel auto-mint, zero stored secrets) with both `muse-spark-1.3-contributor` and `muse-wonder-1.0-contributor` and resolve `%LOCALAPPDATA%\maki\maki.exe`; updated `addons/droid/install.mjs` to pin `Meta-Muse-Spark` / `Meta-Muse-Wonder` cleanly.
+- **Manifest version drift**: added `addons/copilot/plugin/hypernexus/plugin.json` and `addons/shared/hypernexus.manifest.json` to `scripts/sync-versions.mjs` (`37` synced targets).
+
+---
+
 ## [1.0.72] - 2026-11-14
 
 ### Added

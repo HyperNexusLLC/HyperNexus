@@ -48,3 +48,7 @@ Env overrides: `META_AUTH_PATH`, `META_KEY_MINT_URL` (see `--help`).
 node addons/agy/install.mjs --check
 node addons/agy/bin/test-agy-ext.mjs
 ```
+
+## Dual-model (`meta/muse-spark-1.3-contributor` + `meta/muse-wonder-1.0-contributor`)
+
+`META_MODEL` selects between `meta/muse-spark-1.3-contributor` (default) and `meta/muse-wonder-1.0-contributor` (opt-in); both share the live-minted `META_API_KEY` and route shell/code/memory tasks through HyperNexus MCP parity tools.

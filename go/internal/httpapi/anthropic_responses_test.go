@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -170,9 +172,154 @@ func TestAnthropicModelsAdvertisesPrefixedAliases(t *testing.T) {
 			ids[id] = true
 		}
 	}
-	for _, want := range []string{"muse-spark-1.3-contributor", "meta/muse-spark-1.3-contributor"} {
+	for _, want := range []string{
+		"muse-wonder-1.0-contributor",
+		"meta/muse-wonder-1.0-contributor",
+		"muse-spark-1.3-contributor",
+		"meta/muse-spark-1.3-contributor",
+	} {
 		if !ids[want] {
 			t.Fatalf("models list must contain %q, got %v", want, ids)
 		}
+	}
+}
+
+func TestMetaAccessTokenAutoMintFallbackAndPiHeal(t *testing.T) {
+	t.Setenv("META_MUSE_API_KEY", "")
+	tmpHome := t.TempDir()
+	origHome := metaHomeDirFunc
+	origMint := metaKeyMintURL
+	t.Cleanup(func() {
+		metaHomeDirFunc = origHome
+		metaKeyMintURL = origMint
+		invalidateMetaAccessToken()
+	})
+	metaHomeDirFunc = func() (string, error) { return tmpHome, nil }
+	invalidateMetaAccessToken()
+
+	// Write an expired pi auth.json with sibling provider key that must be preserved,
+	// plus a live muse auth.json.
+	piDir := filepath.Join(tmpHome, ".pi", "agent")
+	if err := os.MkdirAll(piDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(piDir, "auth.json"), []byte(`{
+  "other": {"key": "keep-me"},
+  "meta": {"type": "oauth", "refresh": "dead-pi-id", "access": "expired-key", "expires": 1000}
+}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	museDir := filepath.Join(tmpHome, ".config", "muse")
+	if err := os.MkdirAll(museDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(museDir, "auth.json"), []byte(`{
+  "providers": {"meta": {"access_token": "live-muse-id"}}
+}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	mintCalls := 0
+	mintSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mintCalls++
+		switch r.Header.Get("Authorization") {
+		case "Bearer dead-pi-id":
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":"expired"}`))
+		case "Bearer live-muse-id":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"api_key":"minted-test-key-1"}`))
+		default:
+			w.WriteHeader(http.StatusForbidden)
+		}
+	}))
+	defer mintSrv.Close()
+	metaKeyMintURL = mintSrv.URL
+
+	got := metaAccessToken()
+	if got != "minted-test-key-1" {
+		t.Fatalf("metaAccessToken() = %q, want minted-test-key-1", got)
+	}
+	if mintCalls != 2 {
+		t.Fatalf("mintCalls = %d, want 2 (dead pi -> live muse)", mintCalls)
+	}
+	// Second call hits in-memory cache without network round-trip.
+	if got2 := metaAccessToken(); got2 != "minted-test-key-1" || mintCalls != 2 {
+		t.Fatalf("cached metaAccessToken() = %q, mintCalls = %d", got2, mintCalls)
+	}
+	// Verify ~/.pi/agent/auth.json was healed and sibling key preserved.
+	healedRaw, err := os.ReadFile(filepath.Join(piDir, "auth.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(healedRaw), `"keep-me"`) ||
+		!strings.Contains(string(healedRaw), `"live-muse-id"`) ||
+		!strings.Contains(string(healedRaw), `"minted-test-key-1"`) {
+		t.Fatalf("pi auth.json not healed cleanly: %s", string(healedRaw))
+	}
+}
+
+func TestHandleAnthropicMessagesNormalizesModelAndRefreshes401(t *testing.T) {
+	t.Setenv("META_MUSE_API_KEY", "")
+	tmpHome := t.TempDir()
+	origHome := metaHomeDirFunc
+	origMint := metaKeyMintURL
+	origResp := metaResponsesURL
+	t.Cleanup(func() {
+		metaHomeDirFunc = origHome
+		metaKeyMintURL = origMint
+		metaResponsesURL = origResp
+		invalidateMetaAccessToken()
+	})
+	metaHomeDirFunc = func() (string, error) { return tmpHome, nil }
+	invalidateMetaAccessToken()
+
+	museDir := filepath.Join(tmpHome, ".config", "muse")
+	_ = os.MkdirAll(museDir, 0o755)
+	_ = os.WriteFile(filepath.Join(museDir, "auth.json"), []byte(`{"providers":{"meta":{"access_token":"live-id"}}}`), 0o600)
+
+	mintSeq := 0
+	mintSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mintSeq++
+		w.Header().Set("Content-Type", "application/json")
+		if mintSeq == 1 {
+			_, _ = w.Write([]byte(`{"api_key":"stale-minted-key"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"api_key":"fresh-minted-key"}`))
+	}))
+	defer mintSrv.Close()
+	metaKeyMintURL = mintSrv.URL
+
+	var seenModels []string
+	respSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		if m, ok := payload["model"].(string); ok {
+			seenModels = append(seenModels, m)
+		}
+		if r.Header.Get("Authorization") == "Bearer stale-minted-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":"token expired"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"pong"}]}],"usage":{"input_tokens":5,"output_tokens":2}}`))
+	}))
+	defer respSrv.Close()
+	metaResponsesURL = respSrv.URL
+
+	server := New(config.Default(), stubDetector{})
+	reqBody := `{"model":"meta/muse-wonder-1.0-contributor","max_tokens":64,"messages":[{"role":"user","content":"ping"}],"tools":[{"name":"read_file","description":"read","input_schema":{"type":"object"}}]}`
+	rec := httptest.NewRecorder()
+	server.handleAnthropicMessages(rec, httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(reqBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("handleAnthropicMessages got %d: %s", rec.Code, rec.Body.String())
+	}
+	if len(seenModels) != 2 || seenModels[0] != "muse-wonder-1.0-contributor" || seenModels[1] != "muse-wonder-1.0-contributor" {
+		t.Fatalf("seenModels = %v, want [muse-wonder-1.0-contributor muse-wonder-1.0-contributor]", seenModels)
+	}
+	if !strings.Contains(rec.Body.String(), `"pong"`) {
+		t.Fatalf("expected pong in Anthropic response: %s", rec.Body.String())
 	}
 }

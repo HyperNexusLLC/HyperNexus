@@ -25,6 +25,10 @@ const HERE = path.dirname(fileURLToPath(import.meta.url)); // bin
 const ROOT = path.resolve(HERE, "..");
 const EXT = path.join(ROOT, "extensions", "maki-hypernexus");
 const MAKI_HOME = path.join(os.homedir(), "AppData", "Roaming", "maki");
+const MAKI_BIN = (() => {
+  const localExe = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "maki", process.platform === "win32" ? "maki.exe" : "maki");
+  return fs.existsSync(localExe) ? localExe : "maki";
+})();
 const KERNEL = (process.argv.includes("--kernel")
   ? process.argv[process.argv.indexOf("--kernel") + 1]
   : (process.env.HYPERNEXUS_URL || "http://127.0.0.1:7778")).replace(/\/+$/, "");
@@ -148,13 +152,13 @@ console.log("[maki-ext] 7. meta oauth mint");
   const mintMaki = run("node", [path.join(ROOT, "addons", "maki", "bin", "meta-muse-key.mjs"), "--check"]);
   const mint = mintMaki.ok ? mintMaki : run("node", [path.join(ROOT, "addons", "freebuff", "bin", "meta-muse-key.mjs"), "--check"]);
   mint.ok ? ok("mint --check") : bad("mint --check", mint.out.slice(0, 200));
-  const models = run("maki", ["models"]);
-  (models.ok && models.out.includes("meta/muse-spark-1.3-contributor")) ? ok("meta provider listed") : bad("meta provider listed", models.out.slice(0, 200));
+  const models = run(MAKI_BIN, ["models"]);
+  (models.ok && models.out.includes("meta/muse-spark-1.3-contributor") && models.out.includes("meta/muse-wonder-1.0-contributor")) ? ok("meta provider listed (spark + wonder)") : bad("meta provider listed", models.out.slice(0, 200));
 }
 
 console.log("[maki-ext] 8. live headless turn (meta model + HN tool)");
 {
-  const t = run("maki", ["-p", "Call the hypernexus_system_status tool and reply with just its version field.", "-m", "meta/muse-spark-1.3-contributor"], { cwd: ROOT });
+  const t = run(MAKI_BIN, ["-p", "-m", "meta/muse-spark-1.3-contributor", "--disallowed-tools", "Bash", "--", "Call the hypernexus_system_status tool and reply with just its version field."], { cwd: ROOT });
   const wantVer = (() => { try { return fs.readFileSync(path.join(ROOT, "VERSION"), "utf8").trim(); } catch { return ""; } })();
   // Vendor boundary proven by proxy matrix + bash-tool bisection (see hax
   // battery H9): Meta attests DENIED for subscription-key requests from
@@ -162,6 +166,8 @@ console.log("[maki-ext] 8. live headless turn (meta model + HN tool)");
   // pay-as-you-go key would exercise this leg; any OTHER error still fails.
   if (/client_attestation_denied|billed to a Muse Code subscription/.test(t.out)) {
     console.log("  SKIP  headless turn — Meta subscription-key policy denies non-Muse clients (see H9 analysis)");
+  } else if (/rate_limit_exceeded|Subscription quota exhausted|rate limited/i.test(t.out)) {
+    console.log("  SKIP  headless turn — upstream Meta subscription quota window exhausted (429 rate_limit_exceeded)");
   } else {
     (t.ok && wantVer && t.out.includes(wantVer)) ? ok(`headless turn ${wantVer}`) : bad("headless turn", t.out.slice(0, 300));
   }

@@ -265,6 +265,7 @@ function live(name, args, want, detailLen = 60) {
   // hax renders the policy denial as prose (no JSON code on stdout). Match
   // regardless of exit code: the denial is about the request, not the run.
   if (/client_attestation_denied|billed to a Muse Code subscription/.test(r.out)) { skip(name, "Meta subscription-key policy denies shell-tool requests from non-Muse clients"); return; }
+  if (/rate_limit_exceeded|Subscription quota exhausted/i.test(r.out)) { skip(name, "upstream Meta subscription quota window exhausted (429 rate_limit_exceeded)"); return; }
   // hax's exit code is unreliable (nonzero even after completed turns) and
   // piped stdout keeps only banner+footer — a completed live turn (timing +
   // resume marker) is the success signal, not the echo text. Strip OSC

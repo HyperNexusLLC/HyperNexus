@@ -34,11 +34,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const AUTH_PATH =
-  process.env.META_AUTH_PATH || path.join(os.homedir(), ".pi", "agent", "auth.json");
+const EXPLICIT_AUTH_PATH = process.env.META_AUTH_PATH || "";
+const PI_AUTH_PATH = path.join(os.homedir(), ".pi", "agent", "auth.json");
+const AUTH_PATH = EXPLICIT_AUTH_PATH || PI_AUTH_PATH;
 const MINT_URL = process.env.META_KEY_MINT_URL || "https://api.meta.ai/muse-code/key";
 const REAUTH_HINT = process.env.META_REAUTH_HINT || "";
 const TIMEOUT_MS = 30_000;
+const KEY_TTL_MS = 23 * 60 * 60 * 1000;
 
 class ReauthNeeded extends Error {}
 
@@ -47,30 +49,129 @@ function fail(msg) {
   process.exit(1);
 }
 
-function readIdentityToken() {
-  let raw;
-  try {
-    raw = fs.readFileSync(AUTH_PATH, "utf8");
-  } catch (e) {
+function extractTokenFromStore(data) {
+  if (!data || typeof data !== "object") return null;
+  const piMeta = data.meta;
+  if (piMeta && typeof piMeta === "object") {
+    if (typeof piMeta.refresh === "string" && piMeta.refresh.trim()) return piMeta.refresh.trim();
+    if (typeof piMeta.access_token === "string" && piMeta.access_token.trim()) return piMeta.access_token.trim();
+  }
+  const museMeta = data?.providers?.meta;
+  if (museMeta && typeof museMeta === "object") {
+    if (typeof museMeta.access_token === "string" && museMeta.access_token.trim()) return museMeta.access_token.trim();
+    if (typeof museMeta.refresh === "string" && museMeta.refresh.trim()) return museMeta.refresh.trim();
+  }
+  for (const k of ["identity_token", "access_token", "refresh_token", "refresh", "token"]) {
+    if (typeof data[k] === "string" && data[k].trim()) return data[k].trim();
+  }
+  return null;
+}
+
+function readIdentityCandidates() {
+  if (EXPLICIT_AUTH_PATH) {
+    let raw;
+    try {
+      raw = fs.readFileSync(AUTH_PATH, "utf8");
+    } catch (e) {
+      throw new ReauthNeeded(
+        `cannot read auth file ${AUTH_PATH}: ${e.message}. Run /login meta in pi first.${REAUTH_HINT}`
+      );
+    }
+    let data;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      throw new ReauthNeeded(`auth file ${AUTH_PATH} is not valid JSON.${REAUTH_HINT}`);
+    }
+    const token = extractTokenFromStore(data);
+    if (!token) {
+      throw new ReauthNeeded(
+        `no Meta OAuth credential in ${AUTH_PATH} (expected .meta.refresh or .providers.meta.access_token). Run /login meta in pi to sign in.${REAUTH_HINT}`
+      );
+    }
+    return [{ source: "explicit", file: AUTH_PATH, token }];
+  }
+
+  const home = os.homedir();
+  const stores = [
+    { source: "pi", file: PI_AUTH_PATH },
+    { source: "muse", file: path.join(home, ".config", "muse", "auth.json") },
+    { source: "prime", file: path.join(home, ".prime", "agent", "auth.json") },
+    { source: "jcode", file: path.join(home, ".jcode", "muse_subscription.json") },
+  ];
+
+  const candidates = [];
+  const seen = new Set();
+  const errors = [];
+  for (const st of stores) {
+    let raw;
+    try {
+      raw = fs.readFileSync(st.file, "utf8");
+    } catch {
+      continue;
+    }
+    let data;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      errors.push(`${st.source} (${st.file}): invalid JSON`);
+      continue;
+    }
+    const token = extractTokenFromStore(data);
+    if (token && !seen.has(token)) {
+      seen.add(token);
+      candidates.push({ source: st.source, file: st.file, token });
+    }
+  }
+
+  if (candidates.length === 0) {
+    const suffix = errors.length ? ` (${errors.join("; ")})` : "";
     throw new ReauthNeeded(
-      `cannot read auth file ${AUTH_PATH}: ${e.message}. Run /login meta in pi first.${REAUTH_HINT}`
+      `no Meta OAuth credential found across ~/.pi/agent/auth.json or ~/.config/muse/auth.json${suffix}. Run /login meta in pi or muse auth login first.${REAUTH_HINT}`
     );
   }
-  let data;
+  return candidates;
+}
+
+function syncPiAuthStore(identityToken, mintedKey, needIdentityHeal) {
+  if (EXPLICIT_AUTH_PATH) return;
   try {
-    data = JSON.parse(raw);
+    let existing = {};
+    if (fs.existsSync(PI_AUTH_PATH)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(PI_AUTH_PATH, "utf8"));
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          existing = parsed;
+        }
+      } catch {
+        // Do not clobber an unparseable user auth.json
+        return;
+      }
+    }
+    const cur = existing.meta && typeof existing.meta === "object" ? existing.meta : {};
+    const now = Date.now();
+    const accessFresh =
+      typeof cur.access === "string" &&
+      cur.access.length > 0 &&
+      typeof cur.expires === "number" &&
+      cur.expires > now + 60 * 60 * 1000;
+    if (!needIdentityHeal && cur.refresh === identityToken && accessFresh) {
+      return;
+    }
+    existing.meta = {
+      ...cur,
+      type: "oauth",
+      refresh: identityToken,
+      access: mintedKey,
+      expires: now + KEY_TTL_MS,
+    };
+    fs.mkdirSync(path.dirname(PI_AUTH_PATH), { recursive: true });
+    const tmp = `${PI_AUTH_PATH}.tmp.${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify(existing, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(tmp, PI_AUTH_PATH);
   } catch {
-    throw new ReauthNeeded(
-      `auth file ${AUTH_PATH} is not valid JSON.${REAUTH_HINT}`
-    );
+    // Non-fatal: minting itself succeeded even if pi cache write is read-only.
   }
-  const cred = data?.meta;
-  if (!cred || cred.type !== "oauth" || typeof cred.refresh !== "string" || !cred.refresh) {
-    throw new ReauthNeeded(
-      `no Meta OAuth credential in ${AUTH_PATH} (expected .meta.refresh). Run /login meta in pi to sign in.${REAUTH_HINT}`
-    );
-  }
-  return cred.refresh;
 }
 
 async function mintApiKey(identityToken, signal) {
@@ -124,13 +225,33 @@ async function mintApiKey(identityToken, signal) {
   return apiKey;
 }
 
+async function mintFromCandidates(candidates) {
+  let lastReauth = null;
+  let piFailedOrMissing = !candidates.some((c) => c.source === "pi");
+  for (const cand of candidates) {
+    try {
+      const apiKey = await mintApiKey(cand.token, AbortSignal.timeout(TIMEOUT_MS));
+      syncPiAuthStore(cand.token, apiKey, piFailedOrMissing || cand.source !== "pi");
+      return { apiKey, source: cand.source };
+    } catch (e) {
+      if (e instanceof ReauthNeeded) {
+        if (cand.source === "pi") piFailedOrMissing = true;
+        lastReauth = e;
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw lastReauth || new ReauthNeeded(`Meta session expired across all local OAuth stores.${REAUTH_HINT}`);
+}
+
 function reauthAction() {
-  return `action: run /login meta in pi to reauth, then mint a new key: node addons/shared/bin/meta-muse-key.mjs --check`;
+  return `action: run /login meta in pi (or muse auth login) to reauth, then mint a new key: node addons/shared/bin/meta-muse-key.mjs --check`;
 }
 
 if (process.argv.includes("--help")) {
   process.stdout.write(
-    `meta-muse-key: mint a Meta Model API key from the pi OAuth session.\n` +
+    `meta-muse-key: mint a Meta Model API key from the local Meta OAuth session (pi / muse / prime / jcode).\n` +
     `  (default)   print minted key to stdout (apiKeyHelper use)\n` +
     `  --check     exit 0 if mint works, 1 otherwise (key hidden)\n` +
     `  --doctor    diagnose: exit 0 healthy, 2 reauth needed, 1 other error\n` +
@@ -140,16 +261,16 @@ if (process.argv.includes("--help")) {
 }
 
 if (process.argv.includes("--doctor")) {
-  let identity;
+  let candidates;
   try {
-    identity = readIdentityToken();
+    candidates = readIdentityCandidates();
   } catch (e) {
     process.stderr.write(`[meta-muse-key] REAUTH: ${e.message}\n[meta-muse-key] ${reauthAction()}\n`);
     process.exit(2);
   }
   try {
-    await mintApiKey(identity, AbortSignal.timeout(TIMEOUT_MS));
-    process.stderr.write("[meta-muse-key] OK: mint works (key hidden).\n");
+    const { source } = await mintFromCandidates(candidates);
+    process.stderr.write(`[meta-muse-key] OK: mint works via ${source} (key hidden).\n`);
   } catch (e) {
     if (e instanceof ReauthNeeded) {
       process.stderr.write(`[meta-muse-key] REAUTH: ${e.message}\n[meta-muse-key] ${reauthAction()}\n`);
@@ -163,18 +284,18 @@ if (process.argv.includes("--doctor")) {
 }
 
 const checkOnly = process.argv.includes("--check");
-let identity;
+let candidates;
 try {
-  identity = readIdentityToken();
+  candidates = readIdentityCandidates();
 } catch (e) {
   fail(e instanceof ReauthNeeded ? e.message : e.message || String(e));
 }
 try {
-  const key = await mintApiKey(identity, AbortSignal.timeout(TIMEOUT_MS));
+  const { apiKey } = await mintFromCandidates(candidates);
   if (checkOnly) {
     process.stderr.write("[meta-muse-key] mint OK (key hidden)\n");
   } else {
-    process.stdout.write(key);
+    process.stdout.write(apiKey);
   }
 } catch (e) {
   if (e instanceof ReauthNeeded) fail(e.message);

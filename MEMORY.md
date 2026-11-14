@@ -1,6 +1,11 @@
 # MEMORY.md â€” Multi-Agent Insights
 
 ## Critical Architecture Lessons
+### 24-hour Meta OAuth cliff & multi-store auto-mint (`2026-11-14, v1.0.73`)
+
+- **Why harnesses failed with `401`/`403` after 24 hours**: Meta Model API keys minted from `POST https://api.meta.ai/muse-code/key` (`.meta.access` / `api_key`) expire after ~24h, AND `~/.pi/agent/auth.json` can hold a stale identity token while `~/.config/muse/auth.json` (`providers.meta.access_token`) holds a live OAuth login. Both `addons/shared/bin/meta-muse-key.mjs` and the Go kernel (`resolveMetaAccessToken` in `go/internal/httpapi/anthropic_compat.go`) now cascade across `pi`, `muse`, `prime`, and `jcode` OAuth stores, mint fresh ~24h keys dynamically (with 1x automatic refresh-and-retry on upstream `401` in both `/v1/messages` and `/v1/chat/completions` + `/v1/responses`), and atomically heal `~/.pi/agent/auth.json` while preserving all sibling keys.
+- **Anthropic shim prefix & attestation parity**: `handleAnthropicMessages` must call `normalizeMetaModel(model)` (stripping `meta/`, `openai/`, `anthropic/`) and include `read_file`/`write_file`/`edit_file` in `metaDeniedTools` + `retryBodyForDenied` on `403 client_attestation_denied`.
+
 ### Tray ghost icons: shared GUID identity (2026-11-14, v1.0.70)
 
 - **Force-killed kernels leak tray icons**: a guideless `NIM_ADD` icon keyed by (HWND, UID) is never `NIM_DELETE`d when the kernel is killed, so Explorer keeps one dead icon per dead kernel. Fix in `go/internal/systray/systray_windows.go`: fixed `trayIconGUID` + `NIF_GUID` on ADD/MODIFY and a startup `NIM_DELETE` of any stale GUID icon, so all kernels share one slot and a replacement cleans up its predecessor. Pre-existing guideless ghosts clear only on tray hover, Explorer restart, or sign-out. MCP stdio processes never create tray icons.
