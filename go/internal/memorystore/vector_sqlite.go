@@ -393,7 +393,7 @@ func (s *VectorStore) evictColdestL1Locked() {
 // detectConflicts finds existing memories that are near-duplicates or clear contradictions.
 // Only high-confidence conflicts are returned so distinct facts are never superseded.
 func (s *VectorStore) detectConflicts(ctx context.Context, entry controlplane.L2VaultRecord) ([]controlplane.L2VaultRecord, error) {
-	results, err := s.semanticSearchLocked(ctx, entry.Content, 5)
+	results, _, err := s.semanticSearchLocked(ctx, entry.Content, 5)
 	if err != nil {
 		return nil, err
 	}
@@ -701,6 +701,16 @@ func (s *VectorStore) cacheTopIDs(ctx context.Context, queryVec []float32, filte
 	return ids, true
 }
 
+// VecCacheStats reports readiness and size of the in-memory L2 vector matrix.
+func (s *VectorStore) VecCacheStats() (loaded bool, count int, loadedAt time.Time) {
+	s.vecMu.RLock()
+	defer s.vecMu.RUnlock()
+	if s.vecCache == nil {
+		return false, 0, time.Time{}
+	}
+	return true, len(s.vecCache), s.vecLoadedAt
+}
+
 func (s *VectorStore) SemanticSearch(ctx context.Context, query string, limit int) ([]controlplane.L2VaultRecord, error) {
 	// Pre-embed plain-text queries BEFORE taking the store mutex: ONNX
 	// inference under s.mu serialized every concurrent search/write behind
@@ -713,8 +723,14 @@ func (s *VectorStore) SemanticSearch(ctx context.Context, query string, limit in
 		cancel()
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.semanticSearchLocked(ctx, query, limit)
+	results, heatIDs, err := s.semanticSearchLocked(ctx, query, limit)
+	s.mu.Unlock()
+	// Batch heat increments AFTER releasing s.mu so read queries never hold
+	// the store mutex across SQLite write transactions.
+	if err == nil && len(heatIDs) > 0 {
+		s.incrementHeatBatch(ctx, heatIDs)
+	}
+	return results, err
 }
 
 // ListVault returns L2 vault records directly from SQLite without touching the
@@ -833,7 +849,7 @@ func (s *VectorStore) boostWithRelationsLocked(ctx context.Context, candidates [
 	return candidates
 }
 
-func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, limit int) ([]controlplane.L2VaultRecord, error) {
+func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, limit int) ([]controlplane.L2VaultRecord, []string, error) {
 
 	// Try parsing structured query payload or direct JSON float array
 	var queryPayload QueryPayload
@@ -930,7 +946,7 @@ func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, li
 
 		rows, err := s.db.QueryContext(ctx, sqlQuery, args...)
 		if err != nil {
-			return nil, fmt.Errorf("memorystore vector search: %w", err)
+			return nil, nil, fmt.Errorf("memorystore vector search: %w", err)
 		}
 		defer rows.Close()
 
@@ -941,7 +957,7 @@ func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, li
 			var blob []byte
 			var mType string
 			if err := rows.Scan(&r.ID, &blob, &r.SessionID, &mType, &r.Kind, &r.Category, &r.Tags, &r.SourceURL, &r.Content, &r.Importance, &r.HeatScore, &r.LastAccessedAt, &r.CreatedAt); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			r.Type = controlplane.MemoryType(mType)
 
@@ -972,14 +988,15 @@ func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, li
 		}
 
 		results := make([]controlplane.L2VaultRecord, len(candidates))
+		heatIDs := make([]string, len(candidates))
 		for i, c := range candidates {
 			results[i] = c.record
-			s.incrementHeatLocked(ctx, c.record.ID)
+			heatIDs[i] = c.record.ID
 		}
 
 		if len(results) > 0 {
 			results, err = s.fallbackL3Search(ctx, results, queryText, limit)
-			return results, err
+			return results, heatIDs, err
 		}
 		// Vector search returned 0 results — fall through to keyword search below
 		// This handles dimension mismatches (old 384-dim vs new 768-dim embeddings)
@@ -1009,7 +1026,7 @@ func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, li
 			if len(l1Results) > limit {
 				l1Results = l1Results[:limit]
 			}
-			return l1Results, nil
+			return l1Results, nil, nil
 		}
 	}
 
@@ -1044,23 +1061,22 @@ func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, li
 				defer rows.Close()
 				useFTS = true
 				var results []controlplane.L2VaultRecord
+				var heatIDs []string
 				for rows.Next() {
 					var r controlplane.L2VaultRecord
 					var mType string
 					if err := rows.Scan(&r.ID, &r.SessionID, &mType, &r.Kind, &r.Category, &r.Tags, &r.SourceURL, &r.Content, &r.Importance, &r.HeatScore, &r.LastAccessedAt, &r.CreatedAt); err != nil {
-						return nil, err
+						return nil, nil, err
 					}
 					r.Type = controlplane.MemoryType(mType)
 					results = append(results, r)
-				}
-				for _, r := range results {
-					s.incrementHeatLocked(ctx, r.ID)
+					heatIDs = append(heatIDs, r.ID)
 				}
 				if len(results) == 0 {
 					results, err = s.fallbackL3Search(ctx, results, queryText, limit)
-					return results, err
+					return results, nil, err
 				}
-				return results, nil
+				return results, heatIDs, nil
 			}
 		}
 	}
@@ -1084,30 +1100,29 @@ func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, li
 
 		rows, err := s.db.QueryContext(ctx, sqlQuery, args...)
 		if err != nil {
-			return nil, fmt.Errorf("memorystore search: %w", err)
+			return nil, nil, fmt.Errorf("memorystore search: %w", err)
 		}
 		defer rows.Close()
 
 		var results []controlplane.L2VaultRecord
+		var heatIDs []string
 		for rows.Next() {
 			var r controlplane.L2VaultRecord
 			var mType string
 			if err := rows.Scan(&r.ID, &r.SessionID, &mType, &r.Kind, &r.Category, &r.Tags, &r.SourceURL, &r.Content, &r.Importance, &r.HeatScore, &r.LastAccessedAt, &r.CreatedAt); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			r.Type = controlplane.MemoryType(mType)
 			results = append(results, r)
+			heatIDs = append(heatIDs, r.ID)
 		}
 
-		for _, r := range results {
-			s.incrementHeatLocked(ctx, r.ID)
-		}
 		results, err = s.fallbackL3Search(ctx, results, queryText, limit)
-		return results, err
+		return results, heatIDs, err
 	}
 
 	results, err := s.fallbackL3Search(ctx, nil, queryText, limit)
-	return results, err
+	return results, nil, err
 }
 
 func (s *VectorStore) fallbackL3Search(ctx context.Context, results []controlplane.L2VaultRecord, queryText string, limit int) ([]controlplane.L2VaultRecord, error) {
@@ -1189,13 +1204,33 @@ func (s *VectorStore) GetVaultRecordCount(ctx context.Context) (int, error) {
 	return count, nil
 }
 
-func (s *VectorStore) incrementHeatLocked(ctx context.Context, id string) {
-	_, _ = s.db.ExecContext(ctx, `
-		UPDATE l2_vault
-		SET heat_score = MIN(100.0, heat_score + 10.0),
-		    last_accessed_at = CURRENT_TIMESTAMP
-		WHERE id = ?
-	`, id)
+// incrementHeatBatch updates heat_score and last_accessed_at in a single SQL
+// statement outside s.mu. Combined with column-scoped FTS AFTER UPDATE triggers
+// (which do not fire on heat_score/last_accessed_at changes), this eliminates
+// N-per-search write transactions and FTS5 re-tokenization on recall queries.
+func (s *VectorStore) incrementHeatBatch(ctx context.Context, ids []string) {
+	if len(ids) == 0 || s.db == nil {
+		return
+	}
+	const chunkSize = 400
+	for start := 0; start < len(ids); start += chunkSize {
+		end := start + chunkSize
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := ids[start:end]
+		ph := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		_, _ = s.db.ExecContext(ctx, `
+			UPDATE l2_vault
+			SET heat_score = MIN(100.0, heat_score + 10.0),
+			    last_accessed_at = CURRENT_TIMESTAMP
+			WHERE id IN (`+ph+`)
+		`, args...)
+	}
 }
 
 func (s *VectorStore) ApplyDecay(ctx context.Context) error {
@@ -1233,6 +1268,12 @@ func (s *VectorStore) ApplyDecay(ctx context.Context) error {
 }
 
 func (s *VectorStore) GetAllVaultRecords(ctx context.Context, limit int) ([]controlplane.L2VaultRecord, error) {
+	if s.db == nil {
+		return nil, fmt.Errorf("vector store db uninitialized")
+	}
+	if limit <= 0 {
+		limit = 1000
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -1241,7 +1282,7 @@ func (s *VectorStore) GetAllVaultRecords(ctx context.Context, limit int) ([]cont
 		FROM l2_vault
 		ORDER BY created_at DESC
 		LIMIT ?
-	`)
+	`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("GetAllVaultRecords: %w", err)
 	}
@@ -1258,12 +1299,7 @@ func (s *VectorStore) GetAllVaultRecords(ctx context.Context, limit int) ([]cont
 		results = append(results, r)
 	}
 
-	// Update heat and last_accessed_at for hits
-	for _, r := range results {
-		s.incrementHeatLocked(ctx, r.ID)
-	}
-
-	return results, nil
+	return results, rows.Err()
 }
 
 // Helpers for Vector Encoding and Cosine Similarity

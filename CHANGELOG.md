@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.72] - 2026-11-14
+
+### Added
+- **RepoGraph lightweight stats & definitions endpoints**: added `GET /api/repograph/stats` (`repograph.GraphSummary` readiness, timestamp, and file/function/type/import/edge counts without serializing the multi-megabyte full graph) and `GET /api/repograph/definitions` (`?symbol=` / `?name=` / `?q=`), plus `VectorStore.VecCacheStats()`.
+
+### Fixed
+- **L2 `SemanticSearch` mutex contention & FTS5 write-amplification**: `SemanticSearch` now releases `s.mu` before executing a single batched `UPDATE l2_vault ... WHERE id IN (...)` (`incrementHeatBatch`) instead of running per-hit SQLite write transactions under `s.mu`. Scoped both `l2_vault_fts_au` (`foundation.go`) and `l2_vault_au` (`fts_search.go`) to `AFTER UPDATE OF <indexed-columns>` (with `DROP TRIGGER IF EXISTS` upgrade-in-place) so `heat_score`, `importance`, `last_accessed_at`, and `ApplyDecay` updates no longer delete and re-tokenize full documents across both FTS5 virtual tables.
+- **`VectorStore.GetAllVaultRecords` SQL bug**: fixed missing `limit` argument on `LIMIT ?` query (which previously failed with `sql: expected 1 arguments, got 0`) and removed per-row heat inflation on administrative vault listings/exports.
+- **RepoGraph deterministic symbol ranking & `?query=` alias**: `SearchSymbols` now ranks exact matches ahead of prefix and substring matches deterministically (fixing Go map-iteration randomness hiding exact definitions under small `limit`s), and `GET /api/repograph/search` accepts both `?q=` and `?query=`.
+- **Roadmap & stray artifact cleanup**: refreshed `ROADMAP.md` from `v1.0.52` through `v1.0.72`, committed & pushed `v1.0.71` (`c11dac85f3`), and removed stray 0-byte `go/HANDOFF.md`.
+
+---
+
 ## [1.0.71] - 2026-11-14
 
 ### Fixed

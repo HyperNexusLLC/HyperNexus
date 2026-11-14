@@ -1,68 +1,55 @@
 # HyperNexus — ROADMAP (structural, long-term)
 
-> Version source of truth: `VERSION`. Every milestone bump commits + pushes with the version in the message.
+> Version source of truth: `VERSION` (`1.0.72`). Every milestone bump commits + pushes with the exact version in the message.
 
-## Current State Snapshot (2026-10-21)
+## Current State Snapshot (2026-11-14, v1.0.72)
 
-> SYNC4 (2026-11-11, v1.0.32): all feature branches merged or retained-as-archive; deepseek-harness at v0.2.2-rc.2; live kernel is the installed v1.0.0-b1 build (drift from repo version — see TODO). v1.0.33: dashboard startup-blocking helpers extracted to `dashboard-startup-blocking.ts`; v1.0.34: overview model extracted to `dashboard-overview-model.ts`; v1.0.35: dashboard test suite repaired (97/97 green) + research/manual totals crash fix; v1.0.36: final legacy dashboard pages retired to redirects; v1.0.37: embedding cache for semantic search; v1.0.38: mission-control header extracted to its own component; v1.0.39: integrations section extracted; v1.0.43: docs governance refresh + kernel swap to repo build; v1.0.44: `#research-workflows` section extracted to `dashboard-research-workflows-section.tsx` (home view 2451→2267 lines); v1.0.45: governance/security section + logic extracted to `dashboard-governance-security-section.tsx` (2267→1883 lines); v1.0.47: decomposition completed (760-line home view, 107/107 tests); v1.0.48: systray polish (version header, API-index item, CIM cleanup) + kernel swap to repo build; v1.0.49: harness-matrix fix pass (facts/add hang, attestation strip coverage, wonder in /v1/models, 10 new harness batteries, session-bus swarm floor); v1.0.50: dashboard below-fold sections lazy-loaded via `next/dynamic` (107/107 tests); v1.0.51: GUI kernel-path live smoke 30/30 across all 15 GUI pins; v1.0.52: harness-doctor endpoint (`/api/harness/doctor`, 37 ok / 3 partial of 40 addons).
+> **Recent milestones (v1.0.46 -> v1.0.72)**:
+> - **v1.0.46–v1.0.47**: Repo sync `SYNC5`; `dashboard-home-view.tsx` decomposition completed (`4,958` -> `760` lines across modular section components; `15/15` Vitest files / `107/107` tests green; `122/122` Next.js standalone pages built).
+> - **v1.0.48–v1.0.55**: Systray menu polish + exact-PID swap protocol (never `POST /api/shutdown`); async bounded `facts/add` L2 dual-write; attestation strip regression coverage; `next/dynamic` lazy loading across 8 below-fold dashboard sections; GUI live smoke (`30/30`); `/api/harness/doctor` (`40` addons); cross-driver bus interop (`7/7`); Mimo battery (`7/7`).
+> - **v1.0.56–v1.0.65**: CDP bridge Enter-key fallback + 3-way web-lane sync (`muse.ai`, `gemini`, `chatgpt`); `.gitattributes` LFS prep for `>50 MB` DBs; `pi` `code_search` mode alignment (`symbols|definitions|references`); mtime-cached `memories.json` + in-memory L2 vector matrix + pre-embed outside `s.mu`; Go-native `/api/agent/orchestrate` verified live; `DEPLOY.md` ops hardening.
+> - **v1.0.66–v1.0.70**: **Nexus Mailroom** Zero-Exposure Key Vault scoped in `IDEAS.md` (gated **POST-PAYMENT** on Invoice #001); `scripts/sync-skills.ps1` (`16` skills x `2` user roots); `.gitlab-ci.yml` cloud healthcheck fix; shared `trayIconGUID` + `NIF_GUID` + startup `NIM_DELETE` eliminating ghost tray icons across kernel swaps.
+> - **v1.0.71–v1.0.72**: RepoGraph full-workspace indexing (`2,500`-file cap, shared `isExcludedDir`, `1,605` real source files / `5,607` functions / `904` types indexed in ~39s), deterministic exact-first symbol ranking, `/api/repograph/stats` + `/api/repograph/definitions` + `?q=`/`?query=` search parity; `%LOCALAPPDATA%\HyperNexus\hypernexus.exe` refreshed; L2 `SemanticSearch` heat updates batched outside `s.mu` + SQLite FTS5 `AFTER UPDATE OF ...` column-scoped triggers (eliminating FTS re-tokenization on heat/decay writes) + `GetAllVaultRecords` SQL limit-binding fix.
 
 | Layer | Status |
 |---|---|
-| Go kernel (:7778) | ✅ running, 49+ tools, systray (fixed ghost + TaskbarCreated) |
-| Dashboard (:7779) | ✅ running (Next.js standalone) — **60 legacy page dirs / 4631-line home view (decomposition started v1.0.29: consolidated sections extracted)** |
-| MCP server (stdio) | ✅ 58 tools, exposure:direct in pi/mimo |
-| pi extension | ✅ 22 tools + 7 commands + 17 hooks (robust, honest, fast) |
-| mimo plugin | ✅ 22 tools + 26 hooks (reliability + our features merged) |
-| Watchdog | ✅ active (stall-vs-death aware) |
-| Ollama | ⚠️ running but `llama-server` binary missing → native embeds dead (we use bundled MiniLM) |
-| Marketing agent (:8084) | ❌ not running |
+| Go kernel (`:7778`) | ✅ Running (`v1.0.72` repo build, `BelowNormal`), 49+ native tools, shared-GUID systray, native `/api/agent/orchestrate` |
+| Dashboard (`:7779`) | ✅ Running (Next.js standalone, `BelowNormal`) — decomposed `760`-line home view + 8 `next/dynamic` lazy sections, legacy routes deep-linked, `107/107` tests green |
+| RepoGraph | ✅ Full workspace indexed (`1,605` files, `5,607` functions, `904` types), deterministic ranked search, `/api/repograph/stats` & `/api/repograph/definitions` |
+| L2 / L3 Memory | ✅ In-memory vector matrix + mtime-cached `memories.json` + column-scoped FTS5 triggers + lock-free batched heat updates |
+| MCP server (stdio) | ✅ 58 merged tools (`exposure:direct` in pi/mimo), shell-tool attestation guard active |
+| Harness ecosystem | ✅ 40 addons audited (`/api/harness/doctor`), pi (34 tools / 12 cmds), opencode (37 tools), mimo (33 tools), codewhale (85/85), cross-session bus + CDP 9222 bridge |
+| Watchdog | ✅ Active (`HyperNexus-KernelWatchdog` scheduled task, stall-vs-death aware) |
+| Optional local daemons | ℹ️ Ollama (`:11434`), Gossip (`:7878`), Marketing (`:8084`) audited optional locally (bundled MiniLM handles local embeddings; marketing runs on VPS) |
 
 ---
 
-## Milestone 1 — Dashboard Consolidation (mostly DONE — polish remains)
+## Milestone 1 — Dashboard Consolidation & Lazy Decomposition (✅ COMPLETED v1.0.43–v1.0.53)
+- Consolidated single-page Mission Control architecture (`nav-config.ts` -> 7 value-ordered sections with descriptive native tooltips).
+- Decomposed `dashboard-home-view.tsx` (`4,958` -> `760` lines) into dedicated section modules lazy-loaded via `next/dynamic`.
+- Retired all generic legacy `dashboard/*` JSON viewer pages into `RedirectPage` deep-links; `15/15` Vitest files (`107/107` tests) and `122/122` Next.js standalone pages green.
 
-**Actual state (verified 2026-10-21):** The dashboard navigation is **already
-consolidated** into the single-page model. `nav-config.ts` has 7 value-ordered
-sections (Core/Agents/Tools/Knowledge/Infra/Data/Admin), every nav item has a
-tooltip, and all hrefs point to `dashboard-home-view.tsx` section anchors
-(`#mission-control`, `#memory-graphrag`, `#mcp-registry`, …) — not to the 99
-standalone pages. Those 99 `dashboard/*` pages are **legacy/dead** (not linked
-from the nav).
+## Milestone 2 — Kernel Resilience, Retrieval Speed & Observability (✅ MOSTLY DONE — telemetry polish open)
+- [x] In-memory L2 vector matrix (`vecCache`) + `memories.json` mtime snapshot cache (`v1.0.61`) + query pre-embed outside `s.mu` (`v1.0.62`).
+- [x] Batched heat updates outside `s.mu` + column-scoped SQLite FTS5 `AFTER UPDATE OF ...` triggers (`v1.0.72`).
+- [x] Full-workspace RepoGraph build within 2m budget (`v1.0.71`) + deterministic exact-first symbol ranking & lightweight `/api/repograph/stats` (`v1.0.72`).
+- [x] Shared-GUID Windows systray icon preventing ghost icons on force-killed swaps (`v1.0.70`) + `HyperNexus-KernelWatchdog` scheduled task.
+- [ ] Per-endpoint latency histogram + `vecCache` / `memories.json` hit-counter telemetry in `/api/agent-memory/stats` (tracked in `IDEAS.md`).
 
-`dashboard-home-view.tsx` (4958 lines) has 10 sections; 7 are substantive
-(research-workflows 42KB, mcp-registry 18KB, governance-billing 18KB,
-memory-graphrag 15KB, healer-cognition 10KB, integrations 8KB, mission-control
-7KB) but **3 are thin stubs**:
-- `health-metrics` (~676 chars)
-- `skills-workflows` (~562 chars)
-- `security-audit` (~550 chars)
+## Milestone 3 — Extension Ecosystem & Multi-Agent Bus Parity (✅ COMPLETED v1.0.49–v1.0.68)
+- [x] Ported `workflow`, `orchestrate`, and `browser` tools across `pi`, `opencode`, and `mimo` (batteries green).
+- [x] Go-native `POST /api/agent/orchestrate` (`RECALL -> DISCOVER -> PERSIST`) verified live (`v1.0.64`).
+- [x] Cross-session scratchpad bus (`addons/shared/session-bus.mjs`, `12/12`) + `swarm.mjs` interop (`7/7`) + Edge CDP `9222` web-thread bridge (`muse`, `gemini`, `chatgpt`).
+- [x] Workspace-to-user skill synchronization (`scripts/sync-skills.ps1`, `v1.0.68`).
 
-**Remaining work (narrowed):**
-1. Flesh out the 3 thin sections (health-metrics, skills-workflows, security-audit)
-   with real content, forms, and tooltips.
-2. Decompose `dashboard-home-view.tsx` (4958 lines) → one lazy component per
-   section for maintainability.
-3. Retire the 99 legacy `dashboard/*` pages (redirect to their home anchors) to
-   remove dead weight and stop them reappearing in future navigation work.
+## Milestone 4 — Data Integrity & Git LFS Quiesced Snapshot (⏳ OWNER-WINDOW GATED)
+- [x] Active vs `archive` ranking semantics (`archiveRankPenalty = 0.55`) + L3 cold-archive auto-promotion verified in `memorystore` tests.
+- [x] `.gitattributes` LFS rules staged (`v1.0.58`) for `data/tormentnexus.db` (210 MB), `data/catalog.db` (52 MB), and `.tormentnexus/skills.db` (49 MB).
+- [ ] Owner-timed quiesced window: stop kernel + sibling MCP stdio processes, run `PRAGMA wal_checkpoint(TRUNCATE)`, stage LFS pointers, push, and restart.
 
-## Milestone 2 — Kernel Resilience & Observability
-- Embedding cache (in-memory vector matrix) for sub-second semantic search under load.
-- Per-endpoint latency histogram exposed to the dashboard.
-- Watchdog as a **scheduled task** (survives reboot) — currently a background process only.
+## Milestone 5 — Production Hardening & Nexus Mailroom (⏳ POST-PAYMENT GATED)
+- [x] Exact-PID WMI kernel swap discipline (`DEPLOY.md`, `v1.0.65`) keeping `:7779` dashboard uninterrupted across deploys; cloud CI healthcheck fixed (`v1.0.69`).
+- [ ] **Nexus Mailroom (Zero-Exposure Key Vault — gated on Invoice #001 clearing)**: `POST /vault/one-time-link` + MCP proxy outbound header injection (`alias://...`), deterministic Ed25519/HMAC tenant routing in SQL (~half-day Go build once payment lands).
 
-## Milestone 3 — Extension Ecosystem Parity
-- Port pi's `tn-orchestrate` + `workflow` + `browser` tools to mimo/opencode.
-- Autonomous orchestration across harnesses via `addons/shared/hypernexus.manifest.json`.
-
-## Milestone 4 — Data Integrity
-- Memory `archive` vs `long_term` semantics — document + expose in UI (search now covers 100%, ranked).
-- Backup/restore story for `memory.db` (currently ad-hoc `.bak` binaries, now gitignored).
-
-## Milestone 5 — Production Hardening
-- Replace the per-restart kernel deploys with a graceful, zero-downtime reload where possible.
-- Full `DEPLOY.md` parity for Hetzner + local.
-
-## Milestone 6 - Repository Consolidation (v1.0.28, 2026-11-05; re-verified v1.0.30, 2026-11-07)
-- Single-line `main` reconciled across GitHub + GitLab (258-commit fast-forward); all feature branches audited - the one divergent branch (`feature/cloud-dashboard-mcp-sse-*`) is an unrelated-history archive, retained unmerged. Re-audit 2026-11-07: 0 unique commits on all active branches; all 4 fast-forwarded to `main` (v1.0.30).
-- Submodules pinned to latest upstream (`vendor/deepseek-harness` dsh 0.2.2-rc.1); structural map in `docs/SUBMODULES.md`.
-- Memory/session state tracked in git (`.hypernexus/`, `.tormentnexus/` state, `.memory/branches/`); runtime DBs pending a Git LFS decision (see TODO.md). Live-kernel DB/archive churn left unstaged until a quiesced snapshot (SYNC3).
+## Milestone 6 — Repository Consolidation (✅ COMPLETED & MAINTAINED THROUGH v1.0.72)
+- Single-line `main` kept synchronized with `clean-main`, `feat/mimo-plugin-max-surface`, `fix/functionality-hardening`, and `fix/test-local-embed` on `gitlab`; divergent `feature/cloud-dashboard-mcp-sse-*` retained unmerged as historical archive; stale remote refs pruned (`v1.0.63`).

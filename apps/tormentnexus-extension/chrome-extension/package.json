@@ -1,6 +1,6 @@
 {
   "name": "chrome-extension",
-  "version": "1.0.71",
+  "version": "1.0.72",
   "description": "chrome extension - core settings",
   "type": "module",
   "private": true,

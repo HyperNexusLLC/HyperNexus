@@ -38,7 +38,8 @@ CREATE TRIGGER IF NOT EXISTS l2_vault_ad AFTER DELETE ON l2_vault BEGIN
     DELETE FROM l2_memory_fts WHERE memory_id = old.id;
 END;
 
-CREATE TRIGGER IF NOT EXISTS l2_vault_au AFTER UPDATE ON l2_vault BEGIN
+DROP TRIGGER IF EXISTS l2_vault_au;
+CREATE TRIGGER IF NOT EXISTS l2_vault_au AFTER UPDATE OF id, content, tags, memory_kind, category, source_url ON l2_vault BEGIN
     DELETE FROM l2_memory_fts WHERE memory_id = old.id;
     INSERT INTO l2_memory_fts(memory_id, content, tags, kind, category, source_url)
     VALUES (new.id, new.content, new.tags, new.memory_kind, new.category, new.source_url);
