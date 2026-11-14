@@ -29,9 +29,9 @@
 ## 🟢 Low / cleanup
 
 - [x] **Script consolidation (bin/)** — done 2026-11-13: 14 `hypernexus*.exe.bak*` binaries (606 MB) archived non-destructively to `archive/bin-legacy-20261113/`; live exes untouched. Dashboard-death root cause also resolved v1.0.53 (`/api/shutdown` full-suite sweep; swaps use exact-pid stop only). Remaining script consolidation: — `bin/` has many one-off `hypernexus-*.exe.bak` binaries + old `serve-*.log`; archive (non-destructively) to an `archive/` dir. (binaries already `.gitignore`d.)
-- [ ] **`bin/_pitest*.txt` + `_mcpall*.txt`** test artifacts — deleted; add to `.gitignore`.
-- [ ] **Docs sweep** — refresh `VISION.md`, `MEMORY.md`, `DEPLOY.md`, `IDEAS.md`, `CHANGELOG.md` to reflect the systray fix, search-coverage fix, hybrid retrieval, and dashboard consolidation plan.
-- [ ] **Version bump** — bump `VERSION.md` + CHANGELOG for this batch of fixes.
+- [x] **`bin/_pitest*.txt` + `_mcpall*.txt`** test artifacts — deleted; added to `.gitignore` (2026-11-14).
+- [x] **Docs sweep** - VISION/MEMORY/IDEAS refreshed for systray GUID fix, hybrid retrieval caches, dashboard consolidation (DEPLOY already covered swap/tray discipline) (2026-11-14, v1.0.71 batch).
+- [x] **Version bump** - VERSION 1.0.71 + CHANGELOG entry for this batch (2026-11-14).
 
 ## ✅ Done this session
 - [x] Merged `clean-main` into `feat/mimo-plugin-max-surface` (resolved 6 conflicts, kept both reliability + features).
@@ -59,7 +59,7 @@
 ## Harness Rollout (2026-11-05, v1.0.28)
 
 - [x] **`/login meta` in pi** - done 2026-11-05; spark+wonder live in pi/codex/muse-cli, 403 bisection reproduced and strip-list fixed (`apply_patch`/`update_plan`). Remaining: spot-check other harnesses' `--live` batteries opportunistically.
-- [ ] Replace `%LOCALAPPDATA%\HyperNexus\hypernexus.exe` with the v1.0.28 build once the pre-existing `hypernexus.exe mcp` process (pid 26812) ends; running kernel is workspace `bin\hypernexus.exe` (pid 28660).
+- [x] Replace `%LOCALAPPDATA%\HyperNexus\hypernexus.exe` - **done 2026-11-14**: pid 26812 ended and no live process used the installed exe (all MCP processes run workspace `bin\hypernexus.exe`); installed exe replaced with the v1.0.71 build (SHA256 verified, old exe backed up as `hypernexus.exe.bak-20261114`).
 - [ ] Install missing GUI apps or accept staged configs: juggler, openchamber, paseo, paradev, omnigent, t3code, conductor, openwebui; retarget antigravity-gui installer at the real Antigravity `mcp.json`.
 - [x] Native cross-session execution: `POST /api/agent/orchestrate` implemented natively in Go (`orchestrate_handlers.go`, merged v1.0.29 via Session XB; live after next kernel swap) + cross-session bus (`addons/shared/session-bus.mjs`, scratchpad transport, battery 12/12) + CDP bridge for web threads.
 - [ ] Rotate the pre-existing plaintext provider apiKey in `~/.config/mimocode/mimocode.jsonc` to an env ref.
