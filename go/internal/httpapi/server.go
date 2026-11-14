@@ -1953,6 +1953,8 @@ func (s *Server) registerRoutes() {
 	// --- Repograph Routes ---
 	s.mux.HandleFunc("/api/repograph/build", s.handleRepoGraphBuild)
 	s.mux.HandleFunc("/api/repograph/graph", s.handleRepoGraphGet)
+	s.mux.HandleFunc("/api/repograph/stats", s.handleRepoGraphStats)
+	s.mux.HandleFunc("/api/repograph/definitions", s.handleRepoGraphDefinitions)
 	s.mux.HandleFunc("/api/repograph/references", s.handleRepoGraphReferences)
 	s.mux.HandleFunc("/api/repograph/dependents", s.handleRepoGraphDependents)
 	s.mux.HandleFunc("/api/repograph/search", s.handleRepoGraphSearch)
@@ -20713,8 +20715,41 @@ func (s *Server) handleRepoGraphGet(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": graph})
 }
 
+func (s *Server) handleRepoGraphStats(w http.ResponseWriter, _ *http.Request) {
+	if s.repoGraph == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": repograph.GraphSummary{Ready: false}})
+		return
+	}
+	summary := s.repoGraph.GetSummary()
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": summary})
+}
+
+func (s *Server) handleRepoGraphDefinitions(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	symbol := strings.TrimSpace(q.Get("symbol"))
+	if symbol == "" {
+		symbol = strings.TrimSpace(q.Get("name"))
+	}
+	if symbol == "" {
+		symbol = strings.TrimSpace(q.Get("q"))
+	}
+	if symbol == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "missing symbol parameter"})
+		return
+	}
+	defs := s.repoGraph.FindDefinitions(symbol)
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "symbol": symbol, "count": len(defs), "data": defs})
+}
+
 func (s *Server) handleRepoGraphReferences(w http.ResponseWriter, r *http.Request) {
-	symbol := r.URL.Query().Get("symbol")
+	q := r.URL.Query()
+	symbol := strings.TrimSpace(q.Get("symbol"))
+	if symbol == "" {
+		symbol = strings.TrimSpace(q.Get("name"))
+	}
+	if symbol == "" {
+		symbol = strings.TrimSpace(q.Get("q"))
+	}
 	if symbol == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "missing symbol parameter"})
 		return
@@ -20724,7 +20759,7 @@ func (s *Server) handleRepoGraphReferences(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleRepoGraphDependents(w http.ResponseWriter, r *http.Request) {
-	path := r.URL.Query().Get("path")
+	path := strings.TrimSpace(r.URL.Query().Get("path"))
 	if path == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "missing path parameter"})
 		return
@@ -20734,17 +20769,24 @@ func (s *Server) handleRepoGraphDependents(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleRepoGraphSearch(w http.ResponseWriter, r *http.Request) {
-	query := r.URL.Query().Get("q")
-	limitStr := r.URL.Query().Get("limit")
+	q := r.URL.Query()
+	query := strings.TrimSpace(q.Get("q"))
+	if query == "" {
+		query = strings.TrimSpace(q.Get("query"))
+	}
+	limitStr := q.Get("limit")
 	limit := 50
 	if limitStr != "" {
-		if l, err := strconv.Atoi(limitStr); err == nil {
+		if l, err := strconv.Atoi(limitStr); err == nil && l > 0 {
 			limit = l
 		}
 	}
+	if limit > 500 {
+		limit = 500
+	}
 
 	results := s.repoGraph.SearchSymbols(query, limit)
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": results})
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "query": query, "count": len(results), "data": results})
 }
 
 func (s *Server) handleFleetStatus(w http.ResponseWriter, r *http.Request) {

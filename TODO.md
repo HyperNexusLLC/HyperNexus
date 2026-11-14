@@ -20,7 +20,7 @@
 
 ## 🟡 Medium
 
-- [x] ~~**Embedding cache**~~ **done v1.0.61**: in-memory vector matrix + mtime-keyed memories.json cache; search ~2.8s->~1.1s, recent 1161->165ms. Residual: store-mutex contention under write load (heat writes under `s.mu`).
+- [x] ~~**Embedding cache**~~ **done v1.0.61 + v1.0.72**: in-memory vector matrix + mtime-keyed memories.json cache (`v1.0.61`), pre-embed outside `s.mu` (`v1.0.62`), and batched heat updates outside `s.mu` + column-scoped FTS5 `AFTER UPDATE OF` triggers eliminating FTS re-tokenization on heat/decay writes (`v1.0.72`).
 - [x] ~~**Ollama install**~~ **audited v1.0.60**: optional - embeddings use bundled MiniLM; Ollama (:11434) not required locally.
 - [x] ~~**Port pi tools** to mimo + opencode~~ **done (opencode v1.0.43-era, mimo verified v1.0.55, 33 tools + battery 7/7)**.
 - [x] ~~**`codebase_search` docs**~~ **done v1.0.59**: pi tool now advertises `symbols|definitions|references` (default symbols); battery-guarded.
@@ -30,8 +30,9 @@
 
 - [x] **Script consolidation (bin/)** — done 2026-11-13: 14 `hypernexus*.exe.bak*` binaries (606 MB) archived non-destructively to `archive/bin-legacy-20261113/`; live exes untouched. Dashboard-death root cause also resolved v1.0.53 (`/api/shutdown` full-suite sweep; swaps use exact-pid stop only). Remaining script consolidation: — `bin/` has many one-off `hypernexus-*.exe.bak` binaries + old `serve-*.log`; archive (non-destructively) to an `archive/` dir. (binaries already `.gitignore`d.)
 - [x] **`bin/_pitest*.txt` + `_mcpall*.txt`** test artifacts — deleted; added to `.gitignore` (2026-11-14).
-- [x] **Docs sweep** - VISION/MEMORY/IDEAS refreshed for systray GUID fix, hybrid retrieval caches, dashboard consolidation (DEPLOY already covered swap/tray discipline) (2026-11-14, v1.0.71 batch).
-- [x] **Version bump** - VERSION 1.0.71 + CHANGELOG entry for this batch (2026-11-14).
+- [x] **Docs sweep** - VISION/MEMORY/IDEAS refreshed (`v1.0.71`) and `ROADMAP.md` refreshed from `v1.0.52` through `v1.0.72` (2026-11-14).
+- [x] **RepoGraph API & Memory SQL hardening** - `/api/repograph/search` accepts `?q=` and `?query=` with deterministic exact-first symbol ranking; `/api/repograph/stats` + `/api/repograph/definitions` added; `GetAllVaultRecords` missing `LIMIT ?` bind fixed (`v1.0.72`, 2026-11-14).
+- [x] **Version bump** - VERSION 1.0.72 + CHANGELOG entry for this batch (2026-11-14).
 
 ## ✅ Done this session
 - [x] Merged `clean-main` into `feat/mimo-plugin-max-surface` (resolved 6 conflicts, kept both reliability + features).

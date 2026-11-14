@@ -160,7 +160,8 @@ CREATE TRIGGER IF NOT EXISTS l2_vault_fts_ad AFTER DELETE ON l2_vault BEGIN
     DELETE FROM l2_vault_fts WHERE id = old.id;
 END;
 
-CREATE TRIGGER IF NOT EXISTS l2_vault_fts_au AFTER UPDATE ON l2_vault BEGIN
+DROP TRIGGER IF EXISTS l2_vault_fts_au;
+CREATE TRIGGER IF NOT EXISTS l2_vault_fts_au AFTER UPDATE OF id, content ON l2_vault BEGIN
     DELETE FROM l2_vault_fts WHERE id = old.id;
     INSERT INTO l2_vault_fts(id, content) VALUES (new.id, new.content);
 END;

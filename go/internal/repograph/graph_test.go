@@ -501,3 +501,43 @@ func TestRepoGraphBuildIndexesBeyondOldFileCap(t *testing.T) {
 		t.Errorf("expected 600 files indexed (old cap was 500), got %d", graph.Stats.TotalFiles)
 	}
 }
+
+func TestRepoGraphSearchRankingAndSummary(t *testing.T) {
+	tempDir := t.TempDir()
+	src := `package demo
+func zzzServerHelper() {}
+func handleServerRoute() {}
+func Server() {}
+func ServerInit() {}
+`
+	if err := os.WriteFile(filepath.Join(tempDir, "demo.go"), []byte(src), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	rgs := NewRepoGraphService(tempDir)
+	before := rgs.GetSummary()
+	if before.Ready {
+		t.Fatalf("expected Ready=false before Build, got %+v", before)
+	}
+
+	if _, err := rgs.Build(context.Background()); err != nil {
+		t.Fatalf("Build failed: %v", err)
+	}
+
+	after := rgs.GetSummary()
+	if !after.Ready || after.BuiltAt == nil || after.Stats.TotalFiles != 1 || after.Stats.TotalFunctions != 4 {
+		t.Fatalf("unexpected summary after Build: %+v", after)
+	}
+
+	// Exact match ("Server") must rank #1 even when limit=1, ahead of prefix
+	// ("ServerInit") and substring ("handleServerRoute", "zzzServerHelper").
+	top1 := rgs.SearchSymbols("Server", 1)
+	if len(top1) != 1 || top1[0].Name != "Server" {
+		t.Fatalf("expected exact match 'Server' at rank 1, got %+v", top1)
+	}
+
+	top2 := rgs.SearchSymbols("server", 2)
+	if len(top2) != 2 || top2[0].Name != "Server" || top2[1].Name != "ServerInit" {
+		t.Fatalf("expected ['Server', 'ServerInit'] ranking, got %+v", top2)
+	}
+}

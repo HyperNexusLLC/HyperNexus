@@ -245,6 +245,15 @@ func (rgs *RepoGraphService) GetNodeByID(id string) *Node {
 	return rgs.graph.Nodes[id]
 }
 
+// GraphSummary describes RepoGraph readiness and aggregate counts without
+// serializing the full multi-megabyte node/edge payload.
+type GraphSummary struct {
+	Ready    bool       `json:"ready"`
+	RootPath string     `json:"rootPath"`
+	BuiltAt  *time.Time `json:"builtAt,omitempty"`
+	Stats    GraphStats `json:"stats"`
+}
+
 func (rgs *RepoGraphService) GetStats() GraphStats {
 	rgs.mu.RLock()
 	defer rgs.mu.RUnlock()
@@ -252,6 +261,24 @@ func (rgs *RepoGraphService) GetStats() GraphStats {
 		return GraphStats{}
 	}
 	return rgs.graph.Stats
+}
+
+func (rgs *RepoGraphService) GetSummary() GraphSummary {
+	rgs.mu.RLock()
+	defer rgs.mu.RUnlock()
+	if rgs.graph == nil {
+		return GraphSummary{
+			Ready:    false,
+			RootPath: rgs.root,
+		}
+	}
+	builtAt := rgs.graph.BuiltAt
+	return GraphSummary{
+		Ready:    true,
+		RootPath: rgs.graph.RootPath,
+		BuiltAt:  &builtAt,
+		Stats:    rgs.graph.Stats,
+	}
 }
 
 func (rgs *RepoGraphService) FindDefinitions(symbolName string) []*Node {
@@ -450,7 +477,9 @@ func (rgs *RepoGraphService) FindDependents(filePath string) []string {
 	return dependents
 }
 
-// SearchSymbols finds symbols matching a query.
+// SearchSymbols finds symbols matching a query, ranking exact matches ahead of
+// prefix matches and substring matches so Go map iteration order never hides
+// an exact definition under a small limit.
 func (rgs *RepoGraphService) SearchSymbols(query string, limit int) []*Node {
 	rgs.mu.RLock()
 	defer rgs.mu.RUnlock()
@@ -458,22 +487,56 @@ func (rgs *RepoGraphService) SearchSymbols(query string, limit int) []*Node {
 	if rgs.graph == nil {
 		return nil
 	}
+	if limit <= 0 {
+		limit = 50
+	}
 
-	q := strings.ToLower(query)
-	var results []*Node
+	q := strings.ToLower(strings.TrimSpace(query))
+	type rankedNode struct {
+		node *Node
+		tier int
+	}
+	var matches []rankedNode
 
 	for _, node := range rgs.graph.Nodes {
 		if node.Type == NodeFile || node.Type == NodeImport {
 			continue
 		}
-		if strings.Contains(strings.ToLower(node.Name), q) {
-			results = append(results, node)
+		lowerName := strings.ToLower(node.Name)
+		if q == "" {
+			matches = append(matches, rankedNode{node: node, tier: 2})
+			continue
 		}
-		if len(results) >= limit {
-			break
+		switch {
+		case lowerName == q:
+			matches = append(matches, rankedNode{node: node, tier: 0})
+		case strings.HasPrefix(lowerName, q):
+			matches = append(matches, rankedNode{node: node, tier: 1})
+		case strings.Contains(lowerName, q):
+			matches = append(matches, rankedNode{node: node, tier: 2})
 		}
 	}
 
+	sort.Slice(matches, func(i, j int) bool {
+		if matches[i].tier != matches[j].tier {
+			return matches[i].tier < matches[j].tier
+		}
+		if matches[i].node.Name != matches[j].node.Name {
+			return matches[i].node.Name < matches[j].node.Name
+		}
+		if matches[i].node.Path != matches[j].node.Path {
+			return matches[i].node.Path < matches[j].node.Path
+		}
+		return matches[i].node.LineStart < matches[j].node.LineStart
+	})
+
+	if len(matches) > limit {
+		matches = matches[:limit]
+	}
+	results := make([]*Node, len(matches))
+	for i, m := range matches {
+		results[i] = m.node
+	}
 	return results
 }
 
