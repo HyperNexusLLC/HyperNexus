@@ -98,6 +98,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Hourly CI failures**: the scheduled `healthcheck` job checked the non-existent `cloud.hypernexus.site/api/cloud/health` (404), failing every hourly run and flooding the owner's inbox. It now checks the cloud site root (verified 200).
 
+## [1.0.70] - 2026-11-14
+
+### Fixed
+- **System tray ghosts**: every kernel instance registered its tray icon by (HWND, UID) with no GUID, and force-killed kernels (exact-PID swaps) never removed theirs — Explorer accumulated one ghost per dead kernel. All kernels now share one fixed GUID icon slot, and startup deletes any stale GUID icon before adding, so replacements clean up killed predecessors. Existing guideless ghosts clear on tray hover/Explorer restart.
+
 ## [Unreleased]
 
 ### Added

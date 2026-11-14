@@ -51,6 +51,15 @@ var (
 	pRegisterWindowMessage = user32.NewProc("RegisterWindowMessageW")
 )
 
+
+// trayIconGUID is the fixed notification-icon identity shared by every
+// kernel process. Without a GUID, Explorer keys icons by (HWND, UID), and
+// a force-killed kernel never runs NIM_DELETE - leaving one ghost icon
+// per dead process in the tray overflow until hover. With a shared GUID,
+// a replacement kernel reuses the same slot and can delete a dead
+// predecessor's icon at startup.
+var trayIconGUID = windows.GUID{Data1: 0x484E5859, Data2: 0x5452, Data3: 0x4159, Data4: [8]byte{0x4B, 0x45, 0x52, 0x4E, 0x45, 0x4C, 0x30, 0x31}}
+
 const (
 	NIM_ADD     = 0
 	NIM_MODIFY  = 1
@@ -58,6 +67,7 @@ const (
 	NIF_MESSAGE = 1
 	NIF_ICON    = 2
 	NIF_TIP     = 4
+	NIF_GUID    = 0x00000020
 
 	MF_STRING       = 0x00000000
 	MF_GRAYED       = 0x00000001
@@ -238,7 +248,8 @@ func updateTrayIcon(hIcon windows.Handle, tooltip string) {
 	nid.CbSize = uint32(unsafe.Sizeof(nid))
 	nid.HWnd = hHiddenWnd
 	nid.UID = 1
-	nid.UFlags = NIF_ICON | NIF_TIP
+	nid.UFlags = NIF_ICON | NIF_TIP | NIF_GUID
+	nid.GuidItem = trayIconGUID
 	nid.HIcon = hIcon
 
 	copy(nid.SzTip[:], syscall.StringToUTF16(tooltip))
@@ -286,12 +297,23 @@ func runMessageLoop() {
 	)
 	hHiddenWnd = windows.HWND(hHiddenWndRaw)
 
-	// 3. Register notification icon
+	// 3. Register notification icon. Delete any stale icon under our GUID
+	// first: a previous kernel that was force-killed (exact-PID swap) could
+	// not remove its own, and Explorer keeps it as a ghost.
+	stale := NOTIFYICONDATAW{}
+	stale.CbSize = uint32(unsafe.Sizeof(stale))
+	stale.HWnd = hHiddenWnd
+	stale.UID = 1
+	stale.UFlags = NIF_GUID
+	stale.GuidItem = trayIconGUID
+	pShellNotifyIcon.Call(NIM_DELETE, uintptr(unsafe.Pointer(&stale)))
+
 	var nid NOTIFYICONDATAW
 	nid.CbSize = uint32(unsafe.Sizeof(nid))
 	nid.HWnd = hHiddenWnd
 	nid.UID = 1
-	nid.UFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP
+	nid.UFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_GUID
+	nid.GuidItem = trayIconGUID
 	nid.UCallbackMessage = WM_TRAY
 	nid.HIcon = hNormalIcon
 	copy(nid.SzTip[:], syscall.StringToUTF16(branding.TrayTooltip))

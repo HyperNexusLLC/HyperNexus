@@ -1,3 +1,8 @@
+# HANDOFF - Tray ghost fix: shared GUID icon identity v1.0.70 (2026-11-14) [muse-wonder-1.0 in muse-code]
+- DIAGNOSIS (owner asked): 18 hypernexus processes alive - 1 kernel (61684, :7778 listener) + 17 `hypernexus.exe mcp` stdio servers from harness sessions (MCP mode does NOT start a tray). Ghosts came from KERNEL swaps: every `serve` process NIM_ADDs a tray icon keyed by (HWND, UID=1) with NO GUID, and our exact-PID swaps force-kill kernels, so NIM_DELETE (message-loop cleanup) never runs. Explorer keeps one dead icon per dead kernel (~15 swaps since v1.0.53, plus MCP auto-spawned kernels during swap windows). Existing ghosts clear on tray-overflow hover / Explorer restart / sign-out.
+- FIX (`systray_windows.go`): fixed `trayIconGUID` + `NIF_GUID` on ADD/MODIFY - all kernels now share ONE icon slot; startup NIM_DELETEs any stale GUID icon first, so a replacement kernel cleans up a killed predecessor. Prevents new ghosts and collapses future instances. `go vet` clean, systray+httpapi tests green.
+- Kernel redeployed v1.0.70 exact-pid; dashboard survives swaps.
+
 # HANDOFF - Hourly CI failure fixed (bad cloud health path) v1.0.69 (2026-11-13) [muse-wonder-1.0 in muse-code]
 - Owner reported 20+ daily GitLab failure emails. Root cause: hourly schedule's `healthcheck` job curled `https://cloud.hypernexus.site/api/cloud/health`, which 404s (verified: site root 200, no health API at any probed path). Fixed `.gitlab-ci.yml` to check the cloud root. Owner may still pause the schedule in GitLab UI if they prefer silence over signal, but failures should stop on the next scheduled run. CDP profile is not logged into GitLab and glab is absent, so schedule management stays owner-side.
 - Kernel redeployed v1.0.69 exact-pid; dashboard survives swaps.
