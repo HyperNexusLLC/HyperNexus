@@ -49,3 +49,7 @@ Env overrides: `META_AUTH_PATH`, `META_KEY_MINT_URL` (see `--help`).
 node addons/atom/install.mjs --check
 node addons/atom/bin/test-atom-ext.mjs
 ```
+
+## Dual-model (`meta/muse-spark-1.3-contributor` + `meta/muse-wonder-1.0-contributor`)
+
+`META_MODEL` selects between `meta/muse-spark-1.3-contributor` (default) and `meta/muse-wonder-1.0-contributor` (opt-in) against `http://127.0.0.1:7778/v1`.

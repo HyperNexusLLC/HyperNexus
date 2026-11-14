@@ -32,7 +32,8 @@
 - [x] **`bin/_pitest*.txt` + `_mcpall*.txt`** test artifacts — deleted; added to `.gitignore` (2026-11-14).
 - [x] **Docs sweep** - VISION/MEMORY/IDEAS refreshed (`v1.0.71`) and `ROADMAP.md` refreshed from `v1.0.52` through `v1.0.72` (2026-11-14).
 - [x] **RepoGraph API & Memory SQL hardening** - `/api/repograph/search` accepts `?q=` and `?query=` with deterministic exact-first symbol ranking; `/api/repograph/stats` + `/api/repograph/definitions` added; `GetAllVaultRecords` missing `LIMIT ?` bind fixed (`v1.0.72`, 2026-11-14).
-- [x] **Version bump** - VERSION 1.0.72 + CHANGELOG entry for this batch (2026-11-14).
+- [x] **33-harness × 2-model Meta OAuth auto-mint & fleet swarm control** - Multi-store OAuth cascade (`pi`/`muse`/`prime`/`jcode`) + kernel auto-mint/retry (`v1.0.73`), `antigravity-gui` wired to real `.agents/mcp_config.json` + rules + hooks, `/api/harness/doctor` `39/39 ok` (`partial: 0`, `matrix33: 33/33`), `fleet-ctl.mjs` + `test-33-harnesses.mjs` (`106/106` checks green, 2026-11-14).
+- [x] **Version bump** - VERSION 1.0.73 + CHANGELOG entry for this batch (2026-11-14).
 
 ## ✅ Done this session
 - [x] Merged `clean-main` into `feat/mimo-plugin-max-surface` (resolved 6 conflicts, kept both reliability + features).

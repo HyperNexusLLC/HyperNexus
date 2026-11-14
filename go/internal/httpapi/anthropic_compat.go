@@ -31,6 +31,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -68,46 +69,270 @@ type anthropicMessagesRequest struct {
 	Temperature *float64           `json:"temperature,omitempty"`
 }
 
-// ── Meta token ────────────────────────────────────────────────────────────
+// ── Meta token (auto-minting across pi / muse / prime / jcode OAuth stores) ──
 
-// metaAccessToken returns the Meta subscriber credential. Env override first,
-// then pi's OAuth store (re-read every request so pi-side refreshes flow
-// through without a kernel restart).
-func metaAccessToken() string {
-	if k := os.Getenv("META_MUSE_API_KEY"); k != "" {
-		return k
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	for _, rel := range []string{
-		filepath.Join(home, ".pi", "agent", "auth.json"),
-		filepath.Join(home, ".prime", "agent", "auth.json"),
+var (
+	metaKeyMintURL   = "https://api.meta.ai/muse-code/key"
+	metaResponsesURL = "https://api.meta.ai/v1/responses"
+	metaHomeDirFunc  = os.UserHomeDir
+
+	metaTokenMu       sync.Mutex
+	metaCachedToken   string
+	metaCachedExpires time.Time
+)
+
+func invalidateMetaAccessToken() {
+	metaTokenMu.Lock()
+	metaCachedToken = ""
+	metaCachedExpires = time.Time{}
+	metaTokenMu.Unlock()
+}
+
+type metaAuthCandidate struct {
+	source   string
+	identity string
+	access   string
+	expires  int64 // unix ms when > 0
+}
+
+func readMetaAuthCandidates(home string) []metaAuthCandidate {
+	var out []metaAuthCandidate
+	// 1. pi & prime stores: {"meta": {"type":"oauth","refresh":"...","access":"...","expires":176...}}
+	for _, item := range []struct {
+		source string
+		path   string
+	}{
+		{"pi", filepath.Join(home, ".pi", "agent", "auth.json")},
+		{"prime", filepath.Join(home, ".prime", "agent", "auth.json")},
 	} {
-		raw, err := os.ReadFile(rel)
+		raw, err := os.ReadFile(item.path)
 		if err != nil {
 			continue
 		}
-		var auth map[string]struct {
-			Type    string `json:"type"`
-			Key     string `json:"key"`
-			Access  string `json:"access"`
-			Refresh string `json:"refresh"`
+		var store map[string]struct {
+			Type        string `json:"type"`
+			Key         string `json:"key"`
+			Access      string `json:"access"`
+			AccessToken string `json:"access_token"`
+			Refresh     string `json:"refresh"`
+			Expires     int64  `json:"expires"`
 		}
-		if err := json.Unmarshal(raw, &auth); err != nil {
+		if err := json.Unmarshal(raw, &store); err != nil {
 			continue
 		}
-		if m, ok := auth["meta"]; ok {
-			if m.Access != "" {
-				return m.Access
+		if m, ok := store["meta"]; ok {
+			id := strings.TrimSpace(m.Refresh)
+			if id == "" {
+				id = strings.TrimSpace(m.AccessToken)
 			}
-			if m.Key != "" {
-				return m.Key
+			acc := strings.TrimSpace(m.Access)
+			if acc == "" {
+				acc = strings.TrimSpace(m.Key)
+			}
+			if id != "" || acc != "" {
+				out = append(out, metaAuthCandidate{
+					source:   item.source,
+					identity: id,
+					access:   acc,
+					expires:  m.Expires,
+				})
+			}
+		}
+	}
+
+	// 2. muse CLI store: ~/.config/muse/auth.json -> {"providers":{"meta":{"access_token":"...","api_key":"..."}}}
+	if raw, err := os.ReadFile(filepath.Join(home, ".config", "muse", "auth.json")); err == nil {
+		var museStore struct {
+			Providers map[string]struct {
+				AccessToken string `json:"access_token"`
+				Refresh     string `json:"refresh"`
+				APIKey      string `json:"api_key"`
+			} `json:"providers"`
+		}
+		if json.Unmarshal(raw, &museStore) == nil {
+			if m, ok := museStore.Providers["meta"]; ok {
+				id := strings.TrimSpace(m.AccessToken)
+				if id == "" {
+					id = strings.TrimSpace(m.Refresh)
+				}
+				acc := strings.TrimSpace(m.APIKey)
+				if id != "" || acc != "" {
+					out = append(out, metaAuthCandidate{
+						source:   "muse",
+						identity: id,
+						access:   acc,
+					})
+				}
+			}
+		}
+	}
+
+	// 3. jcode store: ~/.jcode/muse_subscription.json
+	if raw, err := os.ReadFile(filepath.Join(home, ".jcode", "muse_subscription.json")); err == nil {
+		var jStore map[string]any
+		if json.Unmarshal(raw, &jStore) == nil {
+			var id, acc string
+			for _, k := range []string{"identity_token", "access_token", "refresh_token", "refresh", "token"} {
+				if v, ok := jStore[k].(string); ok && strings.TrimSpace(v) != "" {
+					id = strings.TrimSpace(v)
+					break
+				}
+			}
+			for _, k := range []string{"api_key", "key", "access"} {
+				if v, ok := jStore[k].(string); ok && strings.TrimSpace(v) != "" {
+					acc = strings.TrimSpace(v)
+					break
+				}
+			}
+			if id != "" || acc != "" {
+				out = append(out, metaAuthCandidate{
+					source:   "jcode",
+					identity: id,
+					access:   acc,
+				})
+			}
+		}
+	}
+	return out
+}
+
+func mintMetaAPIKey(identity string) (string, int, error) {
+	req, err := http.NewRequest(http.MethodPost, metaKeyMintURL, bytes.NewReader([]byte("{}")))
+	if err != nil {
+		return "", 0, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", "Bearer "+identity)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-api-version", "1.0.0")
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		return "", 0, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return "", resp.StatusCode, fmt.Errorf("mint HTTP %d", resp.StatusCode)
+	}
+	var parsed struct {
+		APIKey string `json:"api_key"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil || strings.TrimSpace(parsed.APIKey) == "" {
+		return "", resp.StatusCode, fmt.Errorf("mint returned empty api_key")
+	}
+	return strings.TrimSpace(parsed.APIKey), http.StatusOK, nil
+}
+
+func healPiAuthFile(home, identity, mintedKey string, expiresMillis int64) {
+	piPath := filepath.Join(home, ".pi", "agent", "auth.json")
+	existing := map[string]any{}
+	if raw, err := os.ReadFile(piPath); err == nil {
+		if json.Unmarshal(raw, &existing) != nil {
+			return // never overwrite unparseable user auth.json
+		}
+	}
+	metaMap, _ := existing["meta"].(map[string]any)
+	if metaMap == nil {
+		metaMap = map[string]any{}
+	}
+	metaMap["type"] = "oauth"
+	metaMap["refresh"] = identity
+	metaMap["access"] = mintedKey
+	metaMap["expires"] = expiresMillis
+	existing["meta"] = metaMap
+	encoded, err := json.MarshalIndent(existing, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(piPath), 0o700)
+	tmp := fmt.Sprintf("%s.tmp.%d", piPath, os.Getpid())
+	if os.WriteFile(tmp, append(encoded, '\n'), 0o600) == nil {
+		_ = os.Rename(tmp, piPath)
+	}
+}
+
+// resolveMetaAccessToken returns a fresh Meta subscriber API key.
+// Priority:
+//  1. META_MUSE_API_KEY env override.
+//  2. In-memory minted key cache (up to 12h TTL) when !forceMint.
+//  3. Fresh stored .access token in ~/.pi/agent/auth.json or ~/.prime/agent/auth.json
+//     when its explicit expires timestamp is at least 30 minutes in the future.
+//  4. Live mint via POST https://api.meta.ai/muse-code/key across pi, muse, prime, and jcode
+//     OAuth identity tokens (healing ~/.pi/agent/auth.json on success so CLI harnesses stay fresh).
+//  5. Offline fallback to stored .access / .api_key when !forceMint and network mint fails.
+func resolveMetaAccessToken(forceMint bool) string {
+	if k := strings.TrimSpace(os.Getenv("META_MUSE_API_KEY")); k != "" {
+		return k
+	}
+	metaTokenMu.Lock()
+	defer metaTokenMu.Unlock()
+
+	now := time.Now()
+	if !forceMint && metaCachedToken != "" && now.Before(metaCachedExpires) {
+		return metaCachedToken
+	}
+
+	home, err := metaHomeDirFunc()
+	if err != nil || home == "" {
+		return ""
+	}
+	candidates := readMetaAuthCandidates(home)
+	if len(candidates) == 0 {
+		return ""
+	}
+
+	nowMillis := now.UnixMilli()
+	if !forceMint {
+		for _, c := range candidates {
+			if c.access != "" && c.expires > nowMillis+30*60*1000 {
+				ttl := time.Duration(c.expires-nowMillis)*time.Millisecond - 15*time.Minute
+				if ttl > 12*time.Hour {
+					ttl = 12 * time.Hour
+				}
+				if ttl < time.Minute {
+					ttl = time.Minute
+				}
+				metaCachedToken = c.access
+				metaCachedExpires = now.Add(ttl)
+				return c.access
+			}
+		}
+	}
+
+	seen := map[string]bool{}
+	anyAuthRejected := false
+	for _, c := range candidates {
+		if c.identity == "" || seen[c.identity] {
+			continue
+		}
+		seen[c.identity] = true
+		minted, status, mErr := mintMetaAPIKey(c.identity)
+		if mErr == nil && minted != "" {
+			expMillis := time.Now().Add(23 * time.Hour).UnixMilli()
+			metaCachedToken = minted
+			metaCachedExpires = time.Now().Add(12 * time.Hour)
+			healPiAuthFile(home, c.identity, minted, expMillis)
+			return minted
+		}
+		if status == http.StatusUnauthorized || status == http.StatusForbidden {
+			anyAuthRejected = true
+		}
+	}
+
+	// Offline / static-key fallback when !forceMint: if the store had a static key (no identity)
+	// or network was unreachable (not 401/403), return the stored access/api_key.
+	if !forceMint {
+		for _, c := range candidates {
+			if c.access != "" && (c.identity == "" || !anyAuthRejected) {
+				return c.access
 			}
 		}
 	}
 	return ""
+}
+
+func metaAccessToken() string {
+	return resolveMetaAccessToken(false)
 }
 
 // ── Anthropic -> Responses translation ──────────────────────────────────────
@@ -180,6 +405,9 @@ var metaDeniedTools = map[string]string{
 	"web_search":         "hypernexus_web_search",
 	"web_fetch":          "hypernexus_web_fetch",
 	"search":             "hypernexus_search",
+	"read_file":          "hypernexus_read_file",
+	"write_file":         "hypernexus_write_file",
+	"edit_file":          "hypernexus_edit_file",
 }
 
 var metaDeniedToolsReverse = func() map[string]string {
@@ -383,6 +611,8 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request)
 	model := req.Model
 	if model == "" {
 		model = "muse-spark-1.3-contributor"
+	} else {
+		model = normalizeMetaModel(model)
 	}
 	maxTokens := req.MaxTokens
 	if maxTokens <= 0 {
@@ -411,29 +641,60 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request)
 		body["tools"] = tools
 		body["tool_choice"] = "auto"
 	}
-	raw, _ := json.Marshal(body)
-	if os.Getenv("HN_DEBUG_ANTHROPIC") != "" {
-		os.WriteFile(os.ExpandEnv("$HOME\\hypernexus-anthropic-debug.json"), raw, 0600)
+	postAnthropicResponses := func(payload map[string]any, bearer string) (int, []byte, error) {
+		raw, _ := json.Marshal(payload)
+		if os.Getenv("HN_DEBUG_ANTHROPIC") != "" {
+			os.WriteFile(os.ExpandEnv("$HOME\\hypernexus-anthropic-debug.json"), raw, 0600)
+		}
+		httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost,
+			metaResponsesURL, bytes.NewReader(raw))
+		if err != nil {
+			return 0, nil, err
+		}
+		httpReq.Header.Set("Authorization", "Bearer "+bearer)
+		httpReq.Header.Set("Content-Type", "application/json")
+		httpReq.Header.Set("User-Agent", "pi/1.4.0 (hypernexus-anthropic-compat)")
+		resp, err := (&http.Client{Timeout: 600 * time.Second}).Do(httpReq)
+		if err != nil {
+			return 0, nil, err
+		}
+		defer resp.Body.Close()
+		respBody, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, respBody, nil
 	}
-	httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost,
-		"https://api.meta.ai/v1/responses", bytes.NewReader(raw))
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
-		return
-	}
-	httpReq.Header.Set("Authorization", "Bearer "+token)
-	httpReq.Header.Set("Content-Type", "application/json")
-	resp, err := (&http.Client{Timeout: 600 * time.Second}).Do(httpReq)
+	status, respBody, err := postAnthropicResponses(body, token)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "meta unreachable: " + err.Error()})
 		return
 	}
-	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
+	if status == http.StatusUnauthorized && strings.TrimSpace(os.Getenv("META_MUSE_API_KEY")) == "" {
+		invalidateMetaAccessToken()
+		if fresh := resolveMetaAccessToken(true); fresh != "" && fresh != token {
+			token = fresh
+			status, respBody, err = postAnthropicResponses(body, token)
+			if err != nil {
+				writeJSON(w, http.StatusBadGateway, map[string]any{"error": "meta unreachable: " + err.Error()})
+				return
+			}
+		}
+	}
+	if tools, ok := body["tools"].([]map[string]any); ok && len(tools) > 0 {
+		anyTools := make([]any, len(tools))
+		for i, t := range tools {
+			anyTools[i] = t
+		}
+		if retry := retryBodyForDenied(body, anyTools, status, respBody); retry != nil {
+			status, respBody, err = postAnthropicResponses(retry, token)
+			if err != nil {
+				writeJSON(w, http.StatusBadGateway, map[string]any{"error": "meta unreachable: " + err.Error()})
+				return
+			}
+		}
+	}
+	if status != http.StatusOK {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadGateway)
-		fmt.Fprintf(w, `{"error":"meta api %d: %s"}`, resp.StatusCode, truncateForError(respBody))
+		fmt.Fprintf(w, `{"error":"meta api %d: %s"}`, status, truncateForError(respBody))
 		return
 	}
 	// Responses non-streaming shape: {output:[{type,message|function_call|reasoning...}], usage:{...}}.

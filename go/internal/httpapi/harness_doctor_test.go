@@ -21,6 +21,10 @@ func TestScanHarnessAddons(t *testing.T) {
 	if err := os.MkdirAll(bare, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// shared/ is a library directory, never counted as a harness addon.
+	if err := os.MkdirAll(filepath.Join(root, "shared"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	reports := scanHarnessAddons(root)
 	if len(reports) != 2 {
 		t.Fatalf("reports = %d, want 2", len(reports))

@@ -77,3 +77,7 @@ in pi) — identity tokens are not renewable; pi owns the refresh.
 - This file and the installer NEVER write the token or key anywhere.
 - `auth.json` is read at call time, every time; pi rotation is picked up
   automatically. If the kernel proxy reports no credential, re-login in pi.
+
+## Dual-model (`meta/muse-spark-1.3-contributor` + `meta/muse-wonder-1.0-contributor`)
+
+Both `meta/muse-spark-1.3-contributor` and `meta/muse-wonder-1.0-contributor` are served by the kernel `/v1` proxy and authenticated by the same live-minted OAuth key (`META_MODEL` selects between them; native `bash`/`powershell` tools stay excluded in favor of HyperNexus parity tools).

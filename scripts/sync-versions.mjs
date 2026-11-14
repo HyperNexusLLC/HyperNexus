@@ -24,7 +24,7 @@ if (!existsSync(versionFile)) {
 }
 const version = readFileSync(versionFile, 'utf8').trim();
 
-// All package.json paths that should be synced
+// All package.json / manifest paths that should be synced
 const patterns = [
   'packages/*/package.json',
   'apps/web/package.json',
@@ -34,6 +34,8 @@ const patterns = [
   'apps/tormentnexus-extension/pages/*/package.json',
   'apps/tormentnexus-extension/chrome-extension/package.json',
   'cli/mcp-router-cli/package.json',
+  'addons/copilot/plugin/hypernexus/plugin.json',
+  'addons/shared/hypernexus.manifest.json',
 ];
 
 let updated = 0;

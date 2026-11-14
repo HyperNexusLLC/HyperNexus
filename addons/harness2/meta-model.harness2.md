@@ -53,3 +53,7 @@ short-lived token (minutes). Always mint via the shim above.
 node addons/harness2/install.mjs --check
 node addons/harness2/bin/test-harness2-ext.mjs
 ```
+
+## Dual-model (`meta/muse-spark-1.3-contributor` + `meta/muse-wonder-1.0-contributor`)
+
+`META_MODEL` selects between `meta/muse-spark-1.3-contributor` (default) and `meta/muse-wonder-1.0-contributor` (opt-in) across solver/improver/codex/judge model env pins.

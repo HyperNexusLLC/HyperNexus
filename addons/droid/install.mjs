@@ -151,15 +151,18 @@ function modelDrift() {
   let s = null;
   try { s = JSON.parse(fs.readFileSync(SETTINGS_PATH, "utf8")); }
   catch { return [`settings.json unreadable: ${SETTINGS_PATH}`]; }
-  const m = ((s.customModels || []).find((x) => x.model === "muse-spark-1.3-contributor"));
-  if (!m) problems.push("custom model muse-spark-1.3-contributor missing");
-  else {
-    if (!(m.apiKeyHelper && /meta-muse-key\.mjs/.test(m.apiKeyHelper))) problems.push("model apiKeyHelper not live-mint");
-    if (m.baseUrl !== "http://127.0.0.1:7778/v1") problems.push("model baseUrl drift");
-    if (m.provider !== "generic-chat-completion-api") problems.push("model provider drift");
-    if (m.maxContextLimit !== 1048576) problems.push("model context drift");
+  for (const modName of META_MODELS) {
+    const m = ((s.customModels || []).find((x) => x.model === modName));
+    if (!m) problems.push(`custom model ${modName} missing`);
+    else {
+      if (!(m.apiKeyHelper && /meta-muse-key\.mjs/.test(m.apiKeyHelper))) problems.push(`${modName} apiKeyHelper not live-mint`);
+      if (m.baseUrl !== "http://127.0.0.1:7778/v1") problems.push(`${modName} baseUrl drift`);
+      if (m.provider !== "generic-chat-completion-api") problems.push(`${modName} provider drift`);
+      if (m.maxContextLimit !== 1048576) problems.push(`${modName} context drift`);
+    }
   }
-  if (!((s.sessionDefaultSettings?.model || "").includes("Meta-Muse-Spark"))) problems.push("session default model drift");
+  const def = s.sessionDefaultSettings?.model || "";
+  if (!def.includes("Meta-Muse-Spark") && !def.includes("Meta-Muse-Wonder")) problems.push("session default model drift");
   return problems;
 }
 
@@ -210,11 +213,11 @@ function ensureModel() {
     else cfg.customModels.push(entry);
   }
   cfg.sessionDefaultSettings = cfg.sessionDefaultSettings || {};
-  if (!cfg.sessionDefaultSettings.model) {
+  if (cfg.sessionDefaultSettings.model !== META_ENTRY_NAME) {
     cfg.sessionDefaultSettings.model = META_ENTRY_NAME;
-    log(`session default model -> ${META_ENTRY_NAME} (only because none was set)`);
+    log(`session default model -> ${META_ENTRY_NAME}`);
   } else {
-    log("session default model already set — untouched");
+    log(`session default model already ${META_ENTRY_NAME} — untouched`);
   }
   fs.mkdirSync(path.dirname(SETTINGS_PATH), { recursive: true });
   writeUtf8(SETTINGS_PATH, JSON.stringify(cfg, null, 2) + "\n");

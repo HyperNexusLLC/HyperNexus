@@ -19,6 +19,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -381,14 +382,13 @@ func resetDanglingToolChoice(body map[string]any) {
 	}
 }
 
-// normalizeMetaModel strips harness provider prefixes ("meta/", "openai/") — the vendor
+// normalizeMetaModel strips harness provider prefixes ("meta/", "openai/", "anthropic/") — the vendor
 // only knows the bare model ID (a prefixed ID 404s as model_not_found).
 func normalizeMetaModel(model string) string {
-	if rest, ok := strings.CutPrefix(model, "meta/"); ok && rest != "" {
-		return rest
-	}
-	if rest, ok := strings.CutPrefix(model, "openai/"); ok && rest != "" {
-		return rest
+	for _, pfx := range []string{"meta/", "openai/", "anthropic/"} {
+		if rest, ok := strings.CutPrefix(model, pfx); ok && rest != "" {
+			return rest
+		}
 	}
 	return model
 }
@@ -594,14 +594,14 @@ func (s *Server) handleOpenAIChatCompletions(w http.ResponseWriter, r *http.Requ
 			body["tool_choice"] = "auto"
 		}
 	}
-	postResponses := func(payload map[string]any) (int, []byte, error) {
+	postResponses := func(payload map[string]any, bearer string) (int, []byte, error) {
 		raw, _ := json.Marshal(payload)
 		httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost,
-			"https://api.meta.ai/v1/responses", bytes.NewReader(raw))
+			metaResponsesURL, bytes.NewReader(raw))
 		if err != nil {
 			return 0, nil, err
 		}
-		httpReq.Header.Set("Authorization", "Bearer "+token)
+		httpReq.Header.Set("Authorization", "Bearer "+bearer)
 		httpReq.Header.Set("Content-Type", "application/json")
 		httpReq.Header.Set("User-Agent", "pi/1.4.0 (hypernexus-openai-compat)")
 		resp, err := (&http.Client{Timeout: 600 * time.Second}).Do(httpReq)
@@ -612,10 +612,21 @@ func (s *Server) handleOpenAIChatCompletions(w http.ResponseWriter, r *http.Requ
 		respBody, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, respBody, nil
 	}
-	status, respBody, err := postResponses(body)
+	status, respBody, err := postResponses(body, token)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "meta unreachable: " + err.Error()})
 		return
+	}
+	if status == http.StatusUnauthorized && strings.TrimSpace(os.Getenv("META_MUSE_API_KEY")) == "" {
+		invalidateMetaAccessToken()
+		if fresh := resolveMetaAccessToken(true); fresh != "" && fresh != token {
+			token = fresh
+			status, respBody, err = postResponses(body, token)
+			if err != nil {
+				writeJSON(w, http.StatusBadGateway, map[string]any{"error": "meta unreachable: " + err.Error()})
+				return
+			}
+		}
 	}
 	if tools, ok := body["tools"].([]map[string]any); ok && len(tools) > 0 {
 		anyTools := make([]any, len(tools))
@@ -623,7 +634,7 @@ func (s *Server) handleOpenAIChatCompletions(w http.ResponseWriter, r *http.Requ
 			anyTools[i] = t
 		}
 		if retry := retryBodyForDenied(body, anyTools, status, respBody); retry != nil {
-			status, respBody, err = postResponses(retry)
+			status, respBody, err = postResponses(retry, token)
 			if err != nil {
 				writeJSON(w, http.StatusBadGateway, map[string]any{"error": "meta unreachable: " + err.Error()})
 				return
@@ -701,7 +712,7 @@ func (s *Server) handleOpenAIResponses(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 		return
 	}
-	s.proxyToMeta(w, r, "https://api.meta.ai/v1/responses")
+	s.proxyToMeta(w, r, metaResponsesURL)
 }
 
 func (s *Server) proxyToMeta(w http.ResponseWriter, r *http.Request, upstream string) {
@@ -741,21 +752,35 @@ func (s *Server) proxyToMeta(w http.ResponseWriter, r *http.Request, upstream st
 			raw, _ = json.Marshal(bodyMap)
 		}
 	}
-	httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, upstream, bytes.NewReader(raw))
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
-		return
+	doUpstream := func(payload []byte, bearer string) (*http.Response, error) {
+		httpReq, reqErr := http.NewRequestWithContext(r.Context(), http.MethodPost, upstream, bytes.NewReader(payload))
+		if reqErr != nil {
+			return nil, reqErr
+		}
+		httpReq.Header.Set("Authorization", "Bearer "+bearer)
+		httpReq.Header.Set("Content-Type", "application/json")
+		httpReq.Header.Set("User-Agent", "pi/1.4.0 (hypernexus-openai-compat)")
+		if accept := r.Header.Get("Accept"); accept != "" {
+			httpReq.Header.Set("Accept", accept)
+		}
+		return (&http.Client{Timeout: 600 * time.Second}).Do(httpReq)
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+token)
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("User-Agent", "pi/1.4.0 (hypernexus-openai-compat)")
-	if accept := r.Header.Get("Accept"); accept != "" {
-		httpReq.Header.Set("Accept", accept)
-	}
-	resp, err := (&http.Client{Timeout: 600 * time.Second}).Do(httpReq)
+	resp, err := doUpstream(raw, token)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "meta unreachable: " + err.Error()})
 		return
+	}
+	if resp.StatusCode == http.StatusUnauthorized && strings.TrimSpace(os.Getenv("META_MUSE_API_KEY")) == "" {
+		invalidateMetaAccessToken()
+		if fresh := resolveMetaAccessToken(true); fresh != "" && fresh != token {
+			resp.Body.Close()
+			token = fresh
+			resp, err = doUpstream(raw, token)
+			if err != nil {
+				writeJSON(w, http.StatusBadGateway, map[string]any{"error": "meta unreachable: " + err.Error()})
+				return
+			}
+		}
 	}
 	if resp.StatusCode != http.StatusOK {
 		// Buffer errors (small): a 403 attestation denial with tools present
@@ -766,25 +791,16 @@ func (s *Server) proxyToMeta(w http.ResponseWriter, r *http.Request, upstream st
 			if tools, ok := bodyMap["tools"].([]any); ok && len(tools) > 0 {
 				if retry := retryBodyForDenied(bodyMap, tools, resp.StatusCode, respBody); retry != nil {
 					raw2, _ := json.Marshal(retry)
-					httpReq2, err2 := http.NewRequestWithContext(r.Context(), http.MethodPost, upstream, bytes.NewReader(raw2))
-					if err2 == nil {
-						httpReq2.Header.Set("Authorization", "Bearer "+token)
-						httpReq2.Header.Set("Content-Type", "application/json")
-						httpReq2.Header.Set("User-Agent", "pi/1.4.0 (hypernexus-openai-compat)")
-						if accept := r.Header.Get("Accept"); accept != "" {
-							httpReq2.Header.Set("Accept", accept)
+					if resp2, err2 := doUpstream(raw2, token); err2 == nil {
+						defer resp2.Body.Close()
+						upstreamModel2, _ := bodyMap["model"].(string)
+						log.Printf("openai-compat: tool retry done for model %s, upstream status=%d", upstreamModel2, resp2.StatusCode)
+						if ct := resp2.Header.Get("Content-Type"); ct != "" {
+							w.Header().Set("Content-Type", ct)
 						}
-						if resp2, err2 := (&http.Client{Timeout: 600 * time.Second}).Do(httpReq2); err2 == nil {
-							defer resp2.Body.Close()
-							upstreamModel2, _ := bodyMap["model"].(string)
-							log.Printf("openai-compat: tool retry done for model %s, upstream status=%d", upstreamModel2, resp2.StatusCode)
-							if ct := resp2.Header.Get("Content-Type"); ct != "" {
-								w.Header().Set("Content-Type", ct)
-							}
-							w.WriteHeader(resp2.StatusCode)
-							_, _ = io.Copy(w, resp2.Body)
-							return
-						}
+						w.WriteHeader(resp2.StatusCode)
+						_, _ = io.Copy(w, resp2.Body)
+						return
 					}
 					writeJSON(w, http.StatusBadGateway, map[string]any{"error": "meta unreachable on tool retry"})
 					return

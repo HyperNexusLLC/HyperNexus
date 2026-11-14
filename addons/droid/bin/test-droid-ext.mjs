@@ -179,8 +179,13 @@ try {
     m.baseUrl === "http://127.0.0.1:7778/v1" ? ok("model baseUrl kernel proxy") : bad("model baseUrl", m.baseUrl);
     m.provider === "generic-chat-completion-api" ? ok("model provider generic-chat-completion-api") : bad("model provider", m.provider);
     m.maxContextLimit === 1048576 ? ok("model context 1M") : bad("model context", String(m.maxContextLimit));
-    (s.sessionDefaultSettings?.model || "").includes("Meta-Muse-Spark")
-      ? ok("session default = Meta Muse Spark") : bad("session default model", s.sessionDefaultSettings?.model);
+    const mw = (s.customModels || []).find((x) => x.model === "muse-wonder-1.0-contributor");
+    mw && mw.apiKeyHelper && /meta-muse-key\.mjs/.test(mw.apiKeyHelper)
+      ? ok("custom model muse-wonder-1.0-contributor (auto-refresh)")
+      : bad("custom model muse-wonder-1.0-contributor", "missing or not live-mint");
+    const defMod = s.sessionDefaultSettings?.model || "";
+    defMod.includes("Meta-Muse-Spark") || defMod.includes("Meta-Muse-Wonder")
+      ? ok(`session default = ${defMod}`) : bad("session default model", defMod);
   }
 } catch (e) { bad("settings.json readable", e.message); }
 
