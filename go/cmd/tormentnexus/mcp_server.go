@@ -556,6 +556,46 @@ func (s *MCPServer) registerTools() {
 				},
 			},
 		},
+		{
+			Name:        "session_context",
+			Description: "Get L1/L2 session bootstrap context or set active goal and objective",
+			InputSchema: InputSchema{
+				Type: "object",
+				Properties: map[string]PropertySchema{
+					"action":    {Type: "string", Description: "get (default) | set"},
+					"goal":      {Type: "string", Description: "Active session goal (optional hint for get, saved on set)"},
+					"objective": {Type: "string", Description: "Current objective (optional hint for get, saved on set)"},
+				},
+			},
+		},
+		{
+			Name:        "tool_context",
+			Description: "Fetch JIT RepoGraph symbol paths and L2 usage context for a tool",
+			InputSchema: InputSchema{
+				Type: "object",
+				Properties: map[string]PropertySchema{
+					"toolName":      {Type: "string", Description: "Target tool or symbol name"},
+					"activeGoal":    {Type: "string", Description: "Optional active goal context"},
+					"lastObjective": {Type: "string", Description: "Optional last objective context"},
+				},
+				Required: []string{"toolName"},
+			},
+		},
+		{
+			Name:        "memory_maintenance",
+			Description: "Run lossless memory deduplication/compaction and L2/L3 consolidation",
+			InputSchema: InputSchema{
+				Type: "object",
+				Properties: map[string]PropertySchema{
+					"prune_noise": {Type: "boolean", Description: "Prune pure zero-info hook/telemetry noise (default true)"},
+				},
+			},
+		},
+		{
+			Name:        "observability_summary",
+			Description: "Return kernel health, memory/RepoGraph counts, cache hit-rates, and route latencies",
+			InputSchema: InputSchema{Type: "object", Properties: emptyProperties},
+		},
 	}
 
 	// ─── Root Go Accessory Tools (Always-On) ───
@@ -736,7 +776,8 @@ func (s *MCPServer) callTool(name string, args map[string]any) ToolResult {
 		return ToolResult{Content: []TextContent{{Type: "text", Text: string(data)}}}
 	case "memory_scratchpad_get", "memory_scratchpad_set", "memory_scratchpad_append", "memory_extract_relations",
 		"repograph_search", "repograph_find_references", "repograph_definitions", "repograph_stats",
-		"memory_fts_search", "session_bus", "harness_doctor":
+		"memory_fts_search", "session_bus", "harness_doctor",
+		"session_context", "tool_context", "memory_maintenance", "observability_summary":
 		return tnKernelCallNativeTool(s.tnKernelURL, name, args)
 	default:
 		// 1. Try root registry tools first

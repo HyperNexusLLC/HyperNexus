@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.81] - 2026-11-15
+
+### Added
+- **4 new first-class MCP stdio & native parity tools (`go/internal/tools/kernel_bridge.go`, `registry.go`, `tool_schemas.go`, `go/cmd/tormentnexus/mcp_server.go`, `mcp_server_test.go`, `go/internal/ai/predictive_injector.go`)**:
+  - Exposed `session_context` (`action="get"` returning Go-native L1/L2 session bootstrap + recommended tools or `action="set"` persisting `{goal, objective}` to L1 scratchpad), `tool_context` (JIT RepoGraph `matchedPaths` + L2 tool usage context), `memory_maintenance` (lossless `memories.json` compaction + L2/L3 consolidation/decay), and `observability_summary` (unified health, memory/RepoGraph counts, cache hit-rates, and per-route `p50`/`p95`/`p99` latencies) across both `bin\hypernexus.exe mcp` (default and `--parity-only` modes) and `POST /api/agent/tool`, and wired them into `LexicalPredictTools` intent clusters and `injectAlwaysOnStatus`.
+- **Richer `add_memory`, `search_memory`, and `harness_doctor` tool ergonomics (`go/internal/tools/supermemory_ai.go`, `kernel_bridge.go`, `v81_tools_test.go`)**:
+  - `add_memory` now accepts optional `title` and coerces `tags` passed as either comma-separated strings or JSON string arrays (`[]string` / `[]any`, fixing silent tag loss when MCP callers pass array tags).
+  - `unwrapMemoryDisplayContent` recursively unwraps nested JSON wrappers (`{"title","content"}`) so `search_memory` and `memory_fts_search` render crisp `title: content` text without raw JSON envelopes, and `loadLocalScriptMemories` merges both `.hypernexus/agent_memory/memories.json` and `.tormentnexus/agent_memory/memories.json` (mtime+size cached per file).
+  - `HandleHarnessDoctor` now matches `harness` filters against `aliases` and `matrix33.entries` (e.g. `antigravity-gui`, `pi-cli`, `muse-cli`) and populates `summary`/`counts`.
+
+### Fixed
+- **Eliminated per-request SQLite opens & `mcp_inventory_cache.json` disk rewrites in `LoadInventoryWithCache` + cached `/api/harness/doctor` (`go/internal/mcp/inventory.go`, `inventory_test.go`, `go/internal/httpapi/mcp_handlers.go`, `harness_doctor.go`, `server.go`)**:
+  - `mcp.LoadInventoryWithCache` previously opened `hypernexus.db` via `modernc.org/sqlite`, ran `PRAGMA journal_mode=WAL` + two table scans, and rewrote `mcp_inventory_cache.json` to disk on every `GET /api/mcp/tools`, `/api/mcp/servers`, `/api/mcp/status`, `/api/sessions/context`, and `/api/tools/context` request, followed immediately by `LoadInventoryCacheSnapshot` re-reading `mcp_inventory_cache.json` from disk.
+  - Added file-stat-fingerprinted (`mcp.jsonc`, `mcp.json`, `hypernexus.db`, `hypernexus.db-wal`, `cachePath`) RAM caches for `LoadInventoryWithCache` and `LoadInventoryCacheSnapshot`, guarded `loadLiveInventory` with `os.Stat(dbPath)` (`size > 0`), shared `roottools.NewRegistry()` via `sync.Once`, mtime-cached `always-on-tools.json`/`native-tools.json`, cached `/api/harness/doctor` for `10s` (`?fresh=1` bypass), and pre-warmed both in `PreWarmCaches()`.
+- **Muse Code `install.mjs --check` `meta/` model prefix normalization (`addons/muse-code/install.mjs`)**: normalized `String(o.model || "").replace(/^meta\//, "")` in `--check` so both bare and `meta/`-prefixed contributor model IDs validate cleanly.
+
+---
+
 ## [1.0.80] - 2026-11-15
 
 ### Added

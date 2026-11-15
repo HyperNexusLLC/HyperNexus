@@ -59,22 +59,33 @@ func TestMCPServerInitializeVersionAndParityMode(t *testing.T) {
 		"memory_fts_search",
 		"session_bus",
 		"harness_doctor",
+		"session_context",
+		"tool_context",
+		"memory_maintenance",
+		"observability_summary",
 	} {
 		if _, exists := seen[reqName]; !exists {
 			t.Fatalf("missing expected tool %q in default mode", reqName)
 		}
 	}
 
-	// Parity-only mode removes shell tools and compacts long descriptions
+	// Parity-only mode removes shell tools and compacts long descriptions, while keeping all read/memory/AST tools
 	paritySrv := NewMCPServer(ts.URL)
 	paritySrv.parityOnly = true
 	parityTools := paritySrv.getMergedTools()
+	paritySeen := map[string]bool{}
 	for _, td := range parityTools {
+		paritySeen[td.Name] = true
 		if td.Name == "bash" || td.Name == "run_shell_command" || td.Name == "powershell" {
 			t.Fatalf("parity-only mode leaked shell tool %q", td.Name)
 		}
 		if len(td.Description) > 120 {
 			t.Fatalf("parity-only mode did not compact description on %q (%d chars)", td.Name, len(td.Description))
+		}
+	}
+	for _, keepName := range []string{"session_context", "tool_context", "memory_maintenance", "observability_summary", "repograph_search", "memory_fts_search"} {
+		if !paritySeen[keepName] {
+			t.Fatalf("parity-only mode unexpectedly omitted %q", keepName)
 		}
 	}
 }

@@ -195,7 +195,8 @@ if (check) {
     try {
       const o = JSON.parse(raw);
       if (o.provider !== "meta") gaps.push("provider is not meta");
-      if (!META_MODELS.includes(o.model)) gaps.push("model is not spark|wonder contributor");
+      const normModel = String(o.model || "").replace(/^meta\//, "");
+      if (!META_MODELS.includes(normModel)) gaps.push("model is not spark|wonder contributor");
       if (!o.mcpServers?.hypernexus?.command) gaps.push("settings mcpServers.hypernexus missing");
     } catch { gaps.push(`${SETTINGS}: invalid JSON`); }
   }

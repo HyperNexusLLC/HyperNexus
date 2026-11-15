@@ -924,10 +924,14 @@ func (s *Server) PreWarmCaches() {
 		mcp.WarmOllamaEndpoint()
 	}()
 	go func() {
-		// Warm memories.json snapshot + catalog.db search entries + local DB tools so request #1 hits RAM caches.
+		// Warm memories.json snapshot + catalog.db search entries + local DB/MCP inventory + harness doctor so request #1 hits RAM caches.
 		_, _ = s.localAgentMemoriesView()
 		_, _ = loadCatalogSearchEntries(filepath.Join(s.cfg.WorkspaceRoot, "catalog.db"))
 		_, _ = s.localDBTools()
+		_, _ = s.localMCPInventoryView()
+		if s.cacheService != nil {
+			s.cacheService.SetTTL("harness:doctor", s.buildHarnessDoctorPayload(), 10000)
+		}
 	}()
 	go func() {
 		// Warm the startup status cache

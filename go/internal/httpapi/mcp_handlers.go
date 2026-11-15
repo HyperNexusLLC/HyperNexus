@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/cache"
@@ -882,17 +883,74 @@ type NativeConfig struct {
 	Tools map[string]bool `json:"tools"`
 }
 
-func (s *Server) loadAlwaysOnTools() map[string]bool {
-	path := filepath.Join(s.cfg.WorkspaceRoot, "data", "always-on-tools.json")
+type boolMapFileCacheEntry struct {
+	size  int64
+	mtime int64
+	tools map[string]bool
+}
+
+var (
+	toolConfigFileCacheMu sync.RWMutex
+	toolConfigFileCache   = map[string]boolMapFileCacheEntry{}
+
+	sharedRootRegistryOnce sync.Once
+	sharedRootRegistryVal  *roottools.Registry
+)
+
+func getSharedRootRegistry() *roottools.Registry {
+	sharedRootRegistryOnce.Do(func() {
+		sharedRootRegistryVal = roottools.NewRegistry()
+	})
+	return sharedRootRegistryVal
+}
+
+func cloneBoolMap(src map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(src))
+	for k, v := range src {
+		out[k] = v
+	}
+	return out
+}
+
+func loadCachedBoolMapConfig(path string) map[string]bool {
+	st, err := os.Stat(path)
+	if err != nil {
+		return map[string]bool{}
+	}
+	mtime := st.ModTime().UnixNano()
+	size := st.Size()
+
+	toolConfigFileCacheMu.RLock()
+	if hit, ok := toolConfigFileCache[path]; ok && hit.size == size && hit.mtime == mtime {
+		cloned := cloneBoolMap(hit.tools)
+		toolConfigFileCacheMu.RUnlock()
+		return cloned
+	}
+	toolConfigFileCacheMu.RUnlock()
+
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return map[string]bool{}
 	}
-	var config AlwaysOnConfig
-	if err := json.Unmarshal(data, &config); err != nil {
+	var config struct {
+		Tools map[string]bool `json:"tools"`
+	}
+	if err := json.Unmarshal(data, &config); err != nil || config.Tools == nil {
 		return map[string]bool{}
 	}
+
+	toolConfigFileCacheMu.Lock()
+	toolConfigFileCache[path] = boolMapFileCacheEntry{
+		size:  size,
+		mtime: mtime,
+		tools: cloneBoolMap(config.Tools),
+	}
+	toolConfigFileCacheMu.Unlock()
 	return config.Tools
+}
+
+func (s *Server) loadAlwaysOnTools() map[string]bool {
+	return loadCachedBoolMapConfig(filepath.Join(s.cfg.WorkspaceRoot, "data", "always-on-tools.json"))
 }
 
 func (s *Server) saveAlwaysOnTools(tools map[string]bool) error {
@@ -902,20 +960,17 @@ func (s *Server) saveAlwaysOnTools(tools map[string]bool) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0644)
+	if err := os.WriteFile(path, data, 0644); err != nil {
+		return err
+	}
+	toolConfigFileCacheMu.Lock()
+	delete(toolConfigFileCache, path)
+	toolConfigFileCacheMu.Unlock()
+	return nil
 }
 
 func (s *Server) loadNativeConfig() map[string]bool {
-	path := filepath.Join(s.cfg.WorkspaceRoot, "data", "native-tools.json")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return map[string]bool{}
-	}
-	var config NativeConfig
-	if err := json.Unmarshal(data, &config); err != nil {
-		return map[string]bool{}
-	}
-	return config.Tools
+	return loadCachedBoolMapConfig(filepath.Join(s.cfg.WorkspaceRoot, "data", "native-tools.json"))
 }
 
 func (s *Server) saveNativeConfig(tools map[string]bool) error {
@@ -925,7 +980,13 @@ func (s *Server) saveNativeConfig(tools map[string]bool) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0644)
+	if err := os.WriteFile(path, data, 0644); err != nil {
+		return err
+	}
+	toolConfigFileCacheMu.Lock()
+	delete(toolConfigFileCache, path)
+	toolConfigFileCacheMu.Unlock()
+	return nil
 }
 
 func (s *Server) injectAlwaysOnStatus(tools []map[string]any) []map[string]any {
@@ -934,21 +995,32 @@ func (s *Server) injectAlwaysOnStatus(tools []map[string]any) []map[string]any {
 
 	// List of high-value tools and tools native to other harnesses that must always be always-on by default
 	parityTools := map[string]bool{
-		// ── High-Value Chat Automation / Process Tools ──
-		"list_processes":       true,
-		"kill_process":         true,
-		"set_chat_input":       true,
-		"submit_chat_input":    true,
-		"click_chat_button":    true,
-		"advance_chat":         true,
-		"mcp_list_servers":     true,
-		"mcp_list_tools":       true,
-		"mcp_call_tool":        true,
-		"mcp_status":           true,
-		"mcp_server_test":      true,
-		"system_status":        true,
-		"billing_status":       true,
-		"list_accessory_tools": true,
+		// ── High-Value Chat Automation / Process / Control Plane Tools ──
+		"list_processes":            true,
+		"kill_process":              true,
+		"set_chat_input":            true,
+		"submit_chat_input":         true,
+		"click_chat_button":         true,
+		"advance_chat":              true,
+		"mcp_list_servers":          true,
+		"mcp_list_tools":            true,
+		"mcp_call_tool":             true,
+		"mcp_status":                true,
+		"mcp_server_test":           true,
+		"system_status":             true,
+		"billing_status":            true,
+		"list_accessory_tools":      true,
+		"repograph_search":          true,
+		"repograph_find_references": true,
+		"repograph_definitions":     true,
+		"repograph_stats":           true,
+		"memory_fts_search":         true,
+		"session_bus":               true,
+		"harness_doctor":            true,
+		"session_context":           true,
+		"tool_context":              true,
+		"memory_maintenance":        true,
+		"observability_summary":     true,
 
 		// ── Tools Native to Other Harnesses (Pi, Aider, Confluence, etc.) ──
 		"read":                     true,
@@ -1058,8 +1130,8 @@ func (s *Server) mergeAccessoryTools(toolsList []map[string]any) []map[string]an
 	}
 	toolsList = uniqueTools
 
-	// 1. Merge accessory tools from the root registry
-	registry := roottools.NewRegistry()
+	// 1. Merge accessory tools from the shared root registry
+	registry := getSharedRootRegistry()
 	if registry != nil {
 		for _, t := range registry.Tools {
 			if seen[t.Name] {

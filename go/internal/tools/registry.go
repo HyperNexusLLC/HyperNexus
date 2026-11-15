@@ -139,6 +139,10 @@ func NewRegistry() *Registry {
 	r.Register("inspect_window_ui", HandleInspectWindowUI)
 	r.Register("session_bus", HandleSessionBus)
 	r.Register("harness_doctor", HandleHarnessDoctor)
+	r.Register("session_context", HandleSessionContext)
+	r.Register("tool_context", HandleToolContext)
+	r.Register("memory_maintenance", HandleMemoryMaintenance)
+	r.Register("observability_summary", HandleObservabilitySummary)
 	// Stdio↔router parity for the remaining console/autopilot tools.
 	r.Register("billing_status", HandleBillingStatus)
 	r.Register("system_status", HandleSystemStatus)

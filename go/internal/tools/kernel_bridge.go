@@ -212,21 +212,129 @@ func HandleHarnessDoctor(ctx context.Context, args map[string]interface{}) (Tool
 	}
 	matched := make([]any, 0)
 	for _, h := range harnesses {
-		if hm, ok := h.(map[string]any); ok {
-			id, _ := hm["id"].(string)
-			name, _ := hm["name"].(string)
-			if strings.Contains(strings.ToLower(id), filter) || strings.Contains(strings.ToLower(name), filter) {
-				matched = append(matched, hm)
+		hm, ok := h.(map[string]any)
+		if !ok {
+			continue
+		}
+		id, _ := hm["id"].(string)
+		name, _ := hm["name"].(string)
+		hit := strings.Contains(strings.ToLower(id), filter) || strings.Contains(strings.ToLower(name), filter)
+		if !hit {
+			if aliases, ok := hm["aliases"].([]any); ok {
+				for _, al := range aliases {
+					if as, ok := al.(string); ok && strings.Contains(strings.ToLower(as), filter) {
+						hit = true
+						break
+					}
+				}
+			}
+		}
+		if hit {
+			matched = append(matched, hm)
+		}
+	}
+	summary := data["counts"]
+	if summary == nil {
+		summary = data["summary"]
+	}
+	matchedMatrix := make([]any, 0)
+	if m33, ok := data["matrix33"].(map[string]any); ok {
+		if entries, ok := m33["entries"].([]any); ok {
+			for _, ent := range entries {
+				if em, ok := ent.(map[string]any); ok {
+					hid, _ := em["harness"].(string)
+					addon, _ := em["addon"].(string)
+					if strings.Contains(strings.ToLower(hid), filter) || strings.Contains(strings.ToLower(addon), filter) {
+						matchedMatrix = append(matchedMatrix, em)
+					}
+				}
 			}
 		}
 	}
 	raw, _ := json.Marshal(map[string]any{
-		"filter":    filter,
-		"count":     len(matched),
-		"harnesses": matched,
-		"summary":   data["summary"],
-		"matrix33":  data["matrix33"],
+		"filter":        filter,
+		"count":         len(matched),
+		"harnesses":     matched,
+		"matrixMatches": matchedMatrix,
+		"counts":        summary,
+		"summary":       summary,
+		"matrix33":      data["matrix33"],
 	})
 	return ok(string(raw))
+}
+
+// HandleSessionContext — session_context: get L1/L2 session bootstrap or set active goal/objective.
+func HandleSessionContext(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	action := strings.ToLower(strings.TrimSpace(strArg(args, "action")))
+	goal := strings.TrimSpace(strArg(args, "goal", "activeGoal"))
+	objective := strings.TrimSpace(strArg(args, "objective", "lastObjective"))
+	if action == "" {
+		if goal != "" || objective != "" {
+			// Default to get with optional query hints unless explicitly action=set/save
+			action = "get"
+		} else {
+			action = "get"
+		}
+	}
+	switch action {
+	case "get", "read", "bootstrap":
+		q := url.Values{}
+		if goal != "" {
+			q.Set("activeGoal", goal)
+		}
+		if objective != "" {
+			q.Set("lastObjective", objective)
+		}
+		path := "/api/sessions/context"
+		if enc := q.Encode(); enc != "" {
+			path += "?" + enc
+		}
+		return kernelGet(path)
+	case "set", "save", "update":
+		if goal == "" && objective == "" {
+			return err("goal or objective is required when action=set")
+		}
+		payload := map[string]any{}
+		if goal != "" {
+			payload["goal"] = goal
+		}
+		if objective != "" {
+			payload["objective"] = objective
+		}
+		return kernelPost("/api/memory/context/save", payload, 10*time.Second)
+	default:
+		return err("invalid action; expected get or set")
+	}
+}
+
+// HandleToolContext — tool_context: JIT RepoGraph symbol paths + L2 tool usage context.
+func HandleToolContext(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	toolName := strings.TrimSpace(strArg(args, "toolName", "tool", "name"))
+	if toolName == "" {
+		return err("toolName is required")
+	}
+	q := url.Values{}
+	q.Set("toolName", toolName)
+	if g := strings.TrimSpace(strArg(args, "activeGoal", "goal")); g != "" {
+		q.Set("activeGoal", g)
+	}
+	if o := strings.TrimSpace(strArg(args, "lastObjective", "objective")); o != "" {
+		q.Set("lastObjective", o)
+	}
+	return kernelGet("/api/tools/context?" + q.Encode())
+}
+
+// HandleMemoryMaintenance — memory_maintenance: lossless memories.json compaction + L2/L3 consolidation/decay.
+func HandleMemoryMaintenance(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	payload := map[string]any{}
+	if prune, has := getBool(args, "prune_noise"); has {
+		payload["pruneNoise"] = prune
+	}
+	return kernelPost("/api/memory/maintenance", payload, 30*time.Second)
+}
+
+// HandleObservabilitySummary — observability_summary: unified health, cache hit-rates, RepoGraph counts, and route latencies.
+func HandleObservabilitySummary(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	return kernelGet("/api/observability/summary")
 }
 

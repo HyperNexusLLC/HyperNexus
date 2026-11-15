@@ -31,13 +31,55 @@ type localScriptMemoryEntry struct {
 	} `json:"metadata"`
 }
 
+type localScriptMemCacheSlot struct {
+	mtime time.Time
+	size  int64
+	items []localScriptMemoryEntry
+}
+
 var (
 	localScriptMemMu    sync.Mutex
-	localScriptMemPath  string
-	localScriptMemMtime time.Time
-	localScriptMemSize  int64
-	localScriptMemItems []localScriptMemoryEntry
+	localScriptMemSlots = map[string]localScriptMemCacheSlot{}
 )
+
+func loadSingleLocalMemoriesFile(p string) []localScriptMemoryEntry {
+	st, statErr := os.Stat(p)
+	if statErr != nil || st.Size() > 16*1024*1024 {
+		return nil
+	}
+
+	localScriptMemMu.Lock()
+	if slot, ok := localScriptMemSlots[p]; ok && st.Size() == slot.size && st.ModTime().Equal(slot.mtime) && slot.items != nil {
+		out := make([]localScriptMemoryEntry, len(slot.items))
+		copy(out, slot.items)
+		localScriptMemMu.Unlock()
+		return out
+	}
+	localScriptMemMu.Unlock()
+
+	raw, readErr := os.ReadFile(p)
+	if readErr != nil {
+		return nil
+	}
+	var snap struct {
+		Memories []localScriptMemoryEntry `json:"memories"`
+	}
+	if json.Unmarshal(raw, &snap) != nil {
+		return nil
+	}
+
+	localScriptMemMu.Lock()
+	localScriptMemSlots[p] = localScriptMemCacheSlot{
+		mtime: st.ModTime(),
+		size:  st.Size(),
+		items: snap.Memories,
+	}
+	localScriptMemMu.Unlock()
+
+	out := make([]localScriptMemoryEntry, len(snap.Memories))
+	copy(out, snap.Memories)
+	return out
+}
 
 func loadLocalScriptMemories() []localScriptMemoryEntry {
 	root := strings.TrimSpace(os.Getenv("HYPERNEXUS_WORKSPACE_ROOT"))
@@ -52,44 +94,45 @@ func loadLocalScriptMemories() []localScriptMemoryEntry {
 	if root == "" {
 		return nil
 	}
-	p := filepath.Join(root, ".tormentnexus", "agent_memory", "memories.json")
-	st, statErr := os.Stat(p)
-	if statErr != nil || st.Size() > 8*1024*1024 {
-		return nil
+	primary := loadSingleLocalMemoriesFile(filepath.Join(root, ".hypernexus", "agent_memory", "memories.json"))
+	legacy := loadSingleLocalMemoriesFile(filepath.Join(root, ".tormentnexus", "agent_memory", "memories.json"))
+	if len(primary) == 0 {
+		return legacy
 	}
-
-	localScriptMemMu.Lock()
-	defer localScriptMemMu.Unlock()
-	if p == localScriptMemPath && st.Size() == localScriptMemSize && st.ModTime().Equal(localScriptMemMtime) && localScriptMemItems != nil {
-		out := make([]localScriptMemoryEntry, len(localScriptMemItems))
-		copy(out, localScriptMemItems)
-		return out
+	if len(legacy) == 0 {
+		return primary
 	}
-	raw, readErr := os.ReadFile(p)
-	if readErr != nil {
-		return nil
-	}
-	var snap struct {
-		Memories []localScriptMemoryEntry `json:"memories"`
-	}
-	if json.Unmarshal(raw, &snap) != nil {
-		return nil
-	}
-	localScriptMemPath = p
-	localScriptMemMtime = st.ModTime()
-	localScriptMemSize = st.Size()
-	localScriptMemItems = snap.Memories
-	out := make([]localScriptMemoryEntry, len(snap.Memories))
-	copy(out, snap.Memories)
-	return out
+	merged := make([]localScriptMemoryEntry, 0, len(primary)+len(legacy))
+	merged = append(merged, primary...)
+	merged = append(merged, legacy...)
+	return merged
 }
 
 func unwrapMemoryDisplayContent(raw string) string {
-	var wrapped map[string]interface{}
-	if json.Unmarshal([]byte(raw), &wrapped) == nil {
-		if c, ok := wrapped["content"].(string); ok && c != "" {
-			return c
+	cur := strings.TrimSpace(raw)
+	var outerTitle string
+	for depth := 0; depth < 2; depth++ {
+		if !strings.HasPrefix(cur, "{") {
+			break
 		}
+		var wrapped map[string]interface{}
+		if json.Unmarshal([]byte(cur), &wrapped) != nil {
+			break
+		}
+		if t, ok := wrapped["title"].(string); ok && strings.TrimSpace(t) != "" && outerTitle == "" {
+			outerTitle = strings.TrimSpace(t)
+		}
+		c, ok := wrapped["content"].(string)
+		if !ok || strings.TrimSpace(c) == "" {
+			break
+		}
+		cur = strings.TrimSpace(c)
+	}
+	if outerTitle != "" && !strings.Contains(cur, outerTitle) {
+		return outerTitle + ": " + cur
+	}
+	if cur != "" {
+		return cur
 	}
 	return raw
 }
@@ -104,8 +147,35 @@ func truncatePreview(s string, maxChars int) string {
 	return s
 }
 
+func coerceTagsString(raw interface{}) string {
+	switch v := raw.(type) {
+	case string:
+		return strings.TrimSpace(v)
+	case []string:
+		parts := make([]string, 0, len(v))
+		for _, item := range v {
+			if s := strings.TrimSpace(item); s != "" {
+				parts = append(parts, s)
+			}
+		}
+		return strings.Join(parts, ",")
+	case []interface{}:
+		parts := make([]string, 0, len(v))
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				if trimmed := strings.TrimSpace(s); trimmed != "" {
+					parts = append(parts, trimmed)
+				}
+			}
+		}
+		return strings.Join(parts, ",")
+	default:
+		return ""
+	}
+}
+
 // HandleAddMemory stores a memory in the L2 vault with full structured fields.
-// Supports: content, tags, category, importance, session_id.
+// Supports: title, content, tags (CSV string or string array), category, importance, session_id.
 func HandleAddMemory(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
 	content, _ := getString(args, "content")
 	if content == "" {
@@ -116,7 +186,8 @@ func HandleAddMemory(ctx context.Context, args map[string]interface{}) (ToolResp
 		return err("vector store not initialized")
 	}
 
-	tags, _ := getString(args, "tags")
+	title, _ := getString(args, "title")
+	tags := coerceTagsString(args["tags"])
 	category, _ := getString(args, "category")
 	importance, _ := getFloat(args, "importance")
 	sessionID, _ := getString(args, "session_id")
@@ -136,6 +207,9 @@ func HandleAddMemory(ctx context.Context, args map[string]interface{}) (ToolResp
 		"tags":      parseTags(tags),
 		"category":  category,
 		"timestamp": time.Now().UTC().Format(time.RFC3339),
+	}
+	if strings.TrimSpace(title) != "" {
+		wrapped["title"] = strings.TrimSpace(title)
 	}
 	wrappedJSON, _ := json.Marshal(wrapped)
 
