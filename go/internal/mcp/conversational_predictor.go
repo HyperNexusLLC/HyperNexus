@@ -26,6 +26,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -205,12 +206,43 @@ type PredictorCatalogEntry struct {
 	Loaded      bool   `json:"loaded"`
 }
 
+var (
+	ollamaPredictClientOnce sync.Once
+	ollamaPredictHTTPClient *http.Client
+	ollamaUnreachableUntil  sync.Map // map[string]int64 (unix nano)
+)
+
+func getOllamaPredictClient() *http.Client {
+	ollamaPredictClientOnce.Do(func() {
+		dialer := &net.Dialer{
+			Timeout:   250 * time.Millisecond,
+			KeepAlive: 30 * time.Second,
+		}
+		ollamaPredictHTTPClient = &http.Client{
+			Transport: &http.Transport{
+				DialContext:         dialer.DialContext,
+				MaxIdleConns:        8,
+				MaxIdleConnsPerHost: 4,
+				IdleConnTimeout:     30 * time.Second,
+			},
+		}
+	})
+	return ollamaPredictHTTPClient
+}
+
 // callOllama sends a chat completion request to the local Ollama server.
-// Falls back to a zero-dependency heuristic on connection failure.
+// Falls back to a zero-dependency heuristic on connection failure, with a 60s
+// URL-keyed cooldown so absent Ollama never stalls turns.
 func (p *ConversationalPredictor) callOllama(ctx context.Context, system, user string) ([]string, error) {
-	ollamaURL := os.Getenv("HYPERNEXUS_OLLAMA_URL")
+	ollamaURL := strings.TrimSpace(os.Getenv("HYPERNEXUS_OLLAMA_URL"))
 	if ollamaURL == "" {
 		ollamaURL = "http://127.0.0.1:11434"
+	}
+	if v, ok := ollamaUnreachableUntil.Load(ollamaURL); ok {
+		if untilNano, ok := v.(int64); ok && time.Now().UnixNano() < untilNano {
+			return nil, fmt.Errorf("ollama unreachable (cooldown active for %s)", ollamaURL)
+		}
+		ollamaUnreachableUntil.Delete(ollamaURL)
 	}
 	model := os.Getenv("HYPERNEXUS_LOCAL_PREDICT_MODEL")
 	if model == "" {
@@ -246,9 +278,11 @@ func (p *ConversationalPredictor) callOllama(ctx context.Context, system, user s
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := getOllamaPredictClient().Do(req)
 	if err != nil {
+		if ctx.Err() == nil {
+			ollamaUnreachableUntil.Store(ollamaURL, time.Now().Add(60*time.Second).UnixNano())
+		}
 		return nil, fmt.Errorf("ollama unreachable: %w", err)
 	}
 	defer resp.Body.Close()
