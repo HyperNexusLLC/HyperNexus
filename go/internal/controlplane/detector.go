@@ -2,13 +2,33 @@ package controlplane
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
 )
+
+const (
+	detectorDiskCacheMaxAge = 24 * time.Hour
+	detectorMaxConcurrency  = 8
+)
+
+type persistedToolStatEntry struct {
+	Path            string `json:"path"`
+	Size            int64  `json:"size"`
+	ModTimeUnixNano int64  `json:"modTimeUnixNano"`
+	Version         string `json:"version"`
+	CheckedAtUnix   int64  `json:"checkedAtUnix"`
+}
+
+type persistedDetectorCacheFile struct {
+	UpdatedAtUnix int64                             `json:"updatedAtUnix"`
+	Entries       map[string]persistedToolStatEntry `json:"entries"`
+}
 
 type Tool struct {
 	Type         string   `json:"type"`
@@ -103,6 +123,73 @@ func NewDetector(timeout, ttl time.Duration) *Detector {
 	}
 }
 
+func detectorDiskCachePath() string {
+	if p := strings.TrimSpace(os.Getenv("HYPERNEXUS_DETECTOR_CACHE_PATH")); p != "" {
+		return p
+	}
+	root := strings.TrimSpace(os.Getenv("HYPERNEXUS_WORKSPACE_ROOT"))
+	if root == "" {
+		if wd, err := os.Getwd(); err == nil && wd != "" {
+			root = wd
+		}
+	}
+	if root == "" {
+		return ""
+	}
+	return filepath.Join(root, ".hypernexus", "cli_detector_cache.json")
+}
+
+func loadDetectorDiskCache(cachePath string) map[string]persistedToolStatEntry {
+	out := make(map[string]persistedToolStatEntry, 32)
+	if cachePath == "" {
+		return out
+	}
+	raw, err := os.ReadFile(cachePath)
+	if err != nil || len(raw) == 0 {
+		return out
+	}
+	var parsed persistedDetectorCacheFile
+	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Entries) == 0 {
+		return out
+	}
+	nowUnix := time.Now().Unix()
+	maxAgeSec := int64(detectorDiskCacheMaxAge / time.Second)
+	for k, entry := range parsed.Entries {
+		if entry.Version == "" || entry.Version == "timeout" {
+			continue
+		}
+		if entry.CheckedAtUnix > 0 && nowUnix-entry.CheckedAtUnix > maxAgeSec {
+			continue
+		}
+		out[k] = entry
+	}
+	return out
+}
+
+func saveDetectorDiskCache(cachePath string, entries map[string]persistedToolStatEntry) {
+	if cachePath == "" || len(entries) == 0 {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
+		return
+	}
+	payload, err := json.MarshalIndent(persistedDetectorCacheFile{
+		UpdatedAtUnix: time.Now().Unix(),
+		Entries:       entries,
+	}, "", "  ")
+	if err != nil {
+		return
+	}
+	tmpPath := cachePath + ".tmp"
+	if err := os.WriteFile(tmpPath, payload, 0o644); err == nil {
+		if os.Rename(tmpPath, cachePath) == nil {
+			return
+		}
+		_ = os.Remove(tmpPath)
+	}
+	_ = os.WriteFile(cachePath, payload, 0o644)
+}
+
 func (d *Detector) DetectAll(ctx context.Context) ([]Tool, error) {
 	d.mu.Lock()
 	if len(d.cached) > 0 && time.Since(d.cachedAt) < d.ttl {
@@ -129,16 +216,37 @@ func (d *Detector) DetectAll(ctx context.Context) ([]Tool, error) {
 	d.inflight = wait
 	d.mu.Unlock()
 
+	useDiskCache := d.ttl > 0
+	cachePath := ""
+	var diskCache map[string]persistedToolStatEntry
+	var diskCacheMu sync.Mutex
+	diskCacheDirty := false
+	if useDiskCache {
+		cachePath = detectorDiskCachePath()
+		diskCache = loadDetectorDiskCache(cachePath)
+	}
+
+	sem := make(chan struct{}, detectorMaxConcurrency)
 	tools := make([]Tool, len(d.definitions))
 	var wg sync.WaitGroup
 	for i, def := range d.definitions {
 		wg.Add(1)
 		go func(idx int, d2 definition) {
 			defer wg.Done()
-			tools[idx] = d.detectTool(ctx, d2)
+			tools[idx] = d.detectToolWithCache(ctx, d2, sem, useDiskCache, &diskCacheMu, diskCache, &diskCacheDirty)
 		}(i, def)
 	}
 	wg.Wait()
+
+	if useDiskCache && diskCacheDirty {
+		diskCacheMu.Lock()
+		snapshot := make(map[string]persistedToolStatEntry, len(diskCache))
+		for k, v := range diskCache {
+			snapshot[k] = v
+		}
+		diskCacheMu.Unlock()
+		saveDetectorDiskCache(cachePath, snapshot)
+	}
 
 	d.mu.Lock()
 	d.cached = append([]Tool(nil), tools...)
@@ -151,6 +259,18 @@ func (d *Detector) DetectAll(ctx context.Context) ([]Tool, error) {
 }
 
 func (d *Detector) detectTool(ctx context.Context, def definition) Tool {
+	return d.detectToolWithCache(ctx, def, nil, false, nil, nil, nil)
+}
+
+func (d *Detector) detectToolWithCache(
+	ctx context.Context,
+	def definition,
+	sem chan struct{},
+	useDiskCache bool,
+	cacheMu *sync.Mutex,
+	diskCache map[string]persistedToolStatEntry,
+	dirty *bool,
+) Tool {
 	tool := Tool{
 		Type:         def.Type,
 		Name:         def.Name,
@@ -173,6 +293,32 @@ func (d *Detector) detectTool(ctx context.Context, def definition) Tool {
 	tool.Available = true
 	tool.Path = executable
 
+	var statInfo os.FileInfo
+	var statErr error
+	cacheKey := def.Type + "|" + executable
+	if useDiskCache && cacheMu != nil && diskCache != nil {
+		statInfo, statErr = os.Stat(executable)
+		if statErr == nil {
+			cacheMu.Lock()
+			entry, ok := diskCache[cacheKey]
+			cacheMu.Unlock()
+			if ok && entry.Size == statInfo.Size() && entry.ModTimeUnixNano == statInfo.ModTime().UnixNano() && entry.Version != "" {
+				tool.Version = entry.Version
+				return tool
+			}
+		}
+	}
+
+	if sem != nil {
+		select {
+		case sem <- struct{}{}:
+			defer func() { <-sem }()
+		case <-ctx.Done():
+			tool.Version = "timeout"
+			return tool
+		}
+	}
+
 	commandCtx, cancel := context.WithTimeout(ctx, d.timeout)
 	defer cancel()
 
@@ -183,6 +329,20 @@ func (d *Detector) detectTool(ctx context.Context, def definition) Tool {
 	}
 
 	tool.Version = parseVersion(string(output))
+	if useDiskCache && statErr == nil && statInfo != nil && cacheMu != nil && diskCache != nil && tool.Version != "" && tool.Version != "timeout" {
+		cacheMu.Lock()
+		diskCache[cacheKey] = persistedToolStatEntry{
+			Path:            executable,
+			Size:            statInfo.Size(),
+			ModTimeUnixNano: statInfo.ModTime().UnixNano(),
+			Version:         tool.Version,
+			CheckedAtUnix:   time.Now().Unix(),
+		}
+		if dirty != nil {
+			*dirty = true
+		}
+		cacheMu.Unlock()
+	}
 	return tool
 }
 

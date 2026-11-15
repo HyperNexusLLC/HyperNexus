@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.82] - 2026-11-15
+
+### Added
+- **First-class `imported_sessions` MCP stdio & native parity tool + query/tool filtering on `GET /api/sessions/imported/list` (`go/internal/tools/kernel_bridge.go`, `registry.go`, `tool_schemas.go`, `go/cmd/tormentnexus/mcp_server.go`, `mcp_server_test.go`, `go/internal/httpapi/server.go`, `go/internal/ai/predictive_injector.go`)**:
+  - Added `imported_sessions` (`action`: `list` default | `get` | `stats` | `docs` | `scan`, with `id`, `query`, `source_tool`, and `limit`) across `bin\hypernexus.exe mcp` (`71` default tools / `69` `--parity-only` tools, `0` shell tools leaked), `POST /api/agent/tool`, `injectAlwaysOnStatus`, and `LexicalPredictTools` (`session`/`imported`/`resume`/`transcript` cluster).
+  - Upgraded `GET /api/sessions/imported/list` with case-insensitive `?query=` / `?q=` and `?sourceTool=` / `?source_tool=` filtering across `id`, `title`, `excerpt`, `sourceTool`, `sourcePath`, and `workingDirectory`, and added `pi` (`~/.pi/agent/sessions`), `codex` (`~/.codex/sessions`), and `muse-code` (`~/.muse-code`) discovery rules + `"muse"`/`"deepseek"`/`"qwen"`/`"llama"` model hints in `go/internal/sessionimport/`.
+- **Dual-envelope `/api/observability/latency` response (`go/internal/httpapi/latency_telemetry.go`)**:
+  - Exposed top-level `trackedRoutes`, `totalRequests`, `totalErrors`, `peakP95Ms`, `topRoutes`, and `routes` alongside `success: true` and `data: {...}`, matching `/api/observability/summary` so both direct JSON callers and `.data`-unwrapping clients read identical metrics.
+
+### Fixed
+- **Eliminated boot 52-subprocess CLI probe storm, full `.txt.gz` transcript decompression in RAM, and double home-dir import scans (`go/internal/controlplane/detector.go`, `detector_test.go`, `go/internal/httpapi/server.go`, `startup_handlers.go`, `go/internal/sessionimport/scanner.go`, `validator.go`)**:
+  - Added a persisted binary-stat-fingerprinted cache (`.hypernexus/cli_detector_cache.json`, keyed by `(type, executablePath, size, mtimeUnixNano)` with `24h` max age when `ttl > 0`) plus an 8-worker concurrency semaphore in `controlplane.Detector`, eliminating `20+` `--version` child processes on kernel restarts while invalidating immediately when any CLI binary updates.
+  - Made `loadArchivedImportedSessionRecords` metadata-only in RAM (`os.Stat` `.txt.gz` + `512B` prefix fallback only when `.meta.json.gz` lacks `excerpt`, guarded by `archiveLoadMu` singleflight, and pre-warmed in `PreWarmCaches()`), hydrating full `.txt.gz` transcripts lazily on demand in `GET /api/sessions/imported/get` (`v82_perf_test.go`).
+  - Added single-pass `Scanner.ScanWithCandidates()`, bounded `ValidateCandidate` to `256 KB` prefix sampling on `> 4 MB` session files, cached `localExecutionShells()` via `sync.Once`, and fixed Windows read-only `.git/objects` `t.TempDir()` cleanup in `TestGitStatusFallsBackLocally` / `TestGitLogFallsBackLocally`.
+
+---
+
 ## [1.0.81] - 2026-11-15
 
 ### Added

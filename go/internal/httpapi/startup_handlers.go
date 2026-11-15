@@ -258,25 +258,34 @@ func (s *Server) buildStartupStatus(ctx context.Context) (StartupStatus, error) 
 }
 
 func (s *Server) importedSessionMaintenanceStats(ctx context.Context) ImportedSessionMaintenanceStats {
-	// Fast path: use cached import scan results instead of calling TS core
-	candidates, cacheErr := s.scanValidatedImportSources()
-	if cacheErr == nil && len(candidates) > 0 {
-		// Check archive cache first (avoids re-reading 6000+ gzipped files)
+	// Fastest path: check archive cache first (0ms RAM hit once warm; avoids scanning filesystem)
+	if s.cacheService != nil {
 		if cached, ok := s.cacheService.Get("imported:archive:records"); ok {
 			if typed, ok := cached.([]ImportedSessionRecord); ok && len(typed) > 0 {
 				return archivedImportedSessionMaintenanceStats(typed)
 			}
 		}
+	}
+	// Fast path: use cached import scan results instead of calling TS core
+	candidates, cacheErr := s.scanValidatedImportSources()
+	if cacheErr == nil && len(candidates) > 0 {
+		if s.cacheService != nil {
+			if cached, ok := s.cacheService.Get("imported:archive:records"); ok {
+				if typed, ok := cached.([]ImportedSessionRecord); ok && len(typed) > 0 {
+					return archivedImportedSessionMaintenanceStats(typed)
+				}
+			}
+		}
 		// Return quick estimate from import cache while archive loads in background
 		stats := ImportedSessionMaintenanceStats{
-			TotalSessions: len(candidates),
-			InlineTranscriptCount: 0,
-			ArchivedTranscriptCount: 0,
+			TotalSessions:                len(candidates),
+			InlineTranscriptCount:        0,
+			ArchivedTranscriptCount:      0,
 			MissingRetentionSummaryCount: 0,
 		}
-		// Kick off background archive load to populate cache for next call
+		// Kick off singleflight background archive load to populate cache for next call
 		go func() {
-			s.loadArchivedImportedSessionRecords()
+			_, _ = s.loadArchivedImportedSessionRecords()
 		}()
 		return stats
 	}

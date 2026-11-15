@@ -596,6 +596,20 @@ func (s *MCPServer) registerTools() {
 			Description: "Return kernel health, memory/RepoGraph counts, cache hit-rates, and route latencies",
 			InputSchema: InputSchema{Type: "object", Properties: emptyProperties},
 		},
+		{
+			Name:        "imported_sessions",
+			Description: "List, search, inspect, or scan cross-harness imported sessions and transcripts",
+			InputSchema: InputSchema{
+				Type: "object",
+				Properties: map[string]PropertySchema{
+					"action":      {Type: "string", Description: "list (default) | get | stats | docs | scan"},
+					"id":          {Type: "string", Description: "Imported session ID (required for action=get)"},
+					"query":       {Type: "string", Description: "Optional search query filter (for action=list)"},
+					"source_tool": {Type: "string", Description: "Optional harness/tool filter, e.g. antigravity, claude-code, pi, codex"},
+					"limit":       {Type: "integer", Description: "Max sessions to return (default 20, for action=list)"},
+				},
+			},
+		},
 	}
 
 	// ─── Root Go Accessory Tools (Always-On) ───
@@ -777,7 +791,7 @@ func (s *MCPServer) callTool(name string, args map[string]any) ToolResult {
 	case "memory_scratchpad_get", "memory_scratchpad_set", "memory_scratchpad_append", "memory_extract_relations",
 		"repograph_search", "repograph_find_references", "repograph_definitions", "repograph_stats",
 		"memory_fts_search", "session_bus", "harness_doctor",
-		"session_context", "tool_context", "memory_maintenance", "observability_summary":
+		"session_context", "tool_context", "memory_maintenance", "observability_summary", "imported_sessions":
 		return tnKernelCallNativeTool(s.tnKernelURL, name, args)
 	default:
 		// 1. Try root registry tools first

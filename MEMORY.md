@@ -1,6 +1,11 @@
 # MEMORY.md â€” Multi-Agent Insights
 
 ## Critical Architecture Lessons
+### Persisted binary-stat CLI detector cache, lazy `.txt.gz` archive hydration & Windows `.git/objects` `TempDir` cleanup (`2026-11-15, v1.0.82`)
+
+- **Cache CLI `--version` probes by `(executablePath, size, mtimeUnixNano)` & bound subprocess concurrency (`go/internal/controlplane/detector.go`)**: Spawning 52 simultaneous `exec.CommandContext(..., "--version")` child processes on every kernel restart stalled cold `buildStartupStatus` / `GET /api/sessions/context` by `>500ms`. Persisting `.hypernexus/cli_detector_cache.json` (when `ttl > 0`) turns unchanged binary checks into `<0.05ms` `os.Stat` hits (`0` subprocesses spawned) while immediately re-probing updated binaries.
+- **Keep archived imported-session index metadata-only in RAM & sample `>4MB` files in `ValidateCandidate` (`go/internal/httpapi/server.go`, `go/internal/sessionimport/validator.go`)**: `loadArchivedImportedSessionRecords` only needs `.meta.json.gz` + `os.Stat(.txt.gz)` for list/stats/scan; hydrating full `.txt.gz` transcripts lazily inside `handleImportedSessionGet` eliminates multi-second gzip decompression storms and heap bloat across `6,000+` archives. Likewise, `ValidateCandidate` must sample a `256 KB` prefix on `>4 MB` `.jsonl`/`.db` artifacts rather than `os.ReadFile` + `strings.ToLower` over `50MB+` transcripts, and `git init` tests on Windows should `chmod 0o666` `.git/objects` in `t.Cleanup` before `t.TempDir()` `RemoveAll`.
+
 ### Fingerprinted `LoadInventoryWithCache` RAM cache, array `tags` in MCP `add_memory` & `T9b` schema parity (`2026-11-15, v1.0.81`)
 
 - **Never rewrite `mcp_inventory_cache.json` or reopen `hypernexus.db` on read-path hits (`go/internal/mcp/inventory.go`)**: `LoadInventoryWithCache` previously called `loadLiveInventory` (`database.Open("sqlite", "hypernexus.db")` + WAL pragma) and `saveInventoryCache` (`os.WriteFile`) on every read request (`/api/mcp/tools`, `/api/mcp/servers`, `/api/sessions/context`, `/api/tools/context`), followed immediately by `LoadInventoryCacheSnapshot` re-reading the file it just wrote. Fingerprinting `(exists, size, mtime)` of `mcp.jsonc`, `mcp.json`, `hypernexus.db`, `hypernexus.db-wal`, and `cachePath` makes steady-state inventory reads `0ms` in RAM while still invalidating immediately when any config/DB file mutates.

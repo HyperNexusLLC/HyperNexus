@@ -338,3 +338,46 @@ func HandleObservabilitySummary(ctx context.Context, args map[string]interface{}
 	return kernelGet("/api/observability/summary")
 }
 
+// HandleImportedSessions — imported_sessions: list/search, get full transcript, maintenance stats, or scan cross-harness sessions.
+func HandleImportedSessions(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	action := strings.ToLower(strings.TrimSpace(strArg(args, "action")))
+	id := strings.TrimSpace(strArg(args, "id", "session_id", "sessionId"))
+	if action == "" {
+		if id != "" {
+			action = "get"
+		} else {
+			action = "list"
+		}
+	}
+	switch action {
+	case "list", "search":
+		q := url.Values{}
+		limit := 20
+		if l, has := getInt(args, "limit"); has && l > 0 {
+			limit = l
+		}
+		q.Set("limit", fmt.Sprintf("%d", limit))
+		if query := strings.TrimSpace(strArg(args, "query", "q")); query != "" {
+			q.Set("query", query)
+		}
+		if st := strings.TrimSpace(strArg(args, "source_tool", "sourceTool")); st != "" {
+			q.Set("sourceTool", st)
+		}
+		return kernelGet("/api/sessions/imported/list?" + q.Encode())
+	case "get", "read":
+		if id == "" {
+			return err("id is required when action=get")
+		}
+		return kernelGet("/api/sessions/imported/get?id=" + url.QueryEscape(id))
+	case "stats", "maintenance":
+		return kernelGet("/api/sessions/imported/maintenance-stats")
+	case "docs", "instructions":
+		return kernelGet("/api/sessions/imported/instruction-docs")
+	case "scan":
+		return kernelPost("/api/sessions/imported/scan", map[string]any{}, 30*time.Second)
+	default:
+		return err("invalid action; expected list, get, stats, docs, or scan")
+	}
+}
+
+

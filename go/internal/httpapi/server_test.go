@@ -9438,8 +9438,22 @@ func TestToolsRuntimeDetectionFallsBackLocally(t *testing.T) {
 	}
 }
 
+func registerGitTempDirCleanup(t *testing.T, root string) {
+	t.Helper()
+	t.Cleanup(func() {
+		gitDir := filepath.Join(root, ".git")
+		_ = filepath.WalkDir(gitDir, func(path string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				_ = os.Chmod(path, 0o666)
+			}
+			return nil
+		})
+	})
+}
+
 func TestGitStatusFallsBackLocally(t *testing.T) {
 	workspaceRoot := t.TempDir()
+	registerGitTempDirCleanup(t, workspaceRoot)
 	initRepo := exec.Command("git", "init", "-b", "main")
 	initRepo.Dir = workspaceRoot
 	if output, err := initRepo.CombinedOutput(); err != nil {
@@ -9519,6 +9533,7 @@ func TestGitLogFallsBackLocally(t *testing.T) {
 	t.Setenv("GIT_COMMITTER_EMAIL", "test@hypernexus.local")
 
 	workspaceRoot := t.TempDir()
+	registerGitTempDirCleanup(t, workspaceRoot)
 	initRepo := exec.Command("git", "init", "-b", "main")
 	initRepo.Dir = workspaceRoot
 	if output, err := initRepo.CombinedOutput(); err != nil {

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,8 +12,23 @@ import (
 	"strings"
 )
 
+const (
+	maxFullValidateBytes = 4 * 1024 * 1024
+	largeSampleBytes     = 256 * 1024
+	maxJSONValidateBytes = 16 * 1024 * 1024
+)
+
 var knownModelHints = []string{
-	"gpt-4", "gpt-5", "claude", "gemini", "codex", "o1", "o3", "o4",
+	"gpt-4", "gpt-5", "claude", "gemini", "codex", "o1", "o3", "o4", "muse", "deepseek", "qwen", "llama",
+}
+
+func readFilePrefix(path string, maxBytes int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, maxBytes))
 }
 
 func ValidateCandidate(candidate Candidate) ValidationResult {
@@ -24,6 +40,70 @@ func ValidateCandidate(candidate Candidate) ValidationResult {
 		LastModifiedAt: candidate.LastModifiedAt,
 		EstimatedSize:  candidate.EstimatedSize,
 		DetectedModels: []string{},
+	}
+
+	info, statErr := os.Stat(candidate.SourcePath)
+	if statErr != nil {
+		result.Errors = append(result.Errors, statErr.Error())
+		return result
+	}
+	fileSize := info.Size()
+	if result.EstimatedSize == 0 && fileSize > 0 {
+		result.EstimatedSize = fileSize
+	}
+
+	if fileSize > maxFullValidateBytes {
+		sample, err := readFilePrefix(candidate.SourcePath, largeSampleBytes)
+		if err != nil {
+			result.Errors = append(result.Errors, err.Error())
+			return result
+		}
+		lowerSample := strings.ToLower(string(sample))
+		for _, hint := range knownModelHints {
+			if strings.Contains(lowerSample, hint) {
+				result.DetectedModels = append(result.DetectedModels, hint)
+			}
+		}
+		result.DetectedModels = dedupeStrings(result.DetectedModels)
+
+		switch candidate.SessionFormat {
+		case "jsonl":
+			// Trim trailing partial line at sample boundary before validating sampled JSONL lines.
+			trimmedSample := sample
+			if lastNL := bytes.LastIndexByte(sample, '\n'); lastNL > 0 {
+				trimmedSample = sample[:lastNL+1]
+			}
+			if err := validateJSONL(trimmedSample); err != nil {
+				result.Errors = append(result.Errors, err.Error())
+				return result
+			}
+		case "json":
+			if fileSize <= maxJSONValidateBytes {
+				fullJSON, readErr := os.ReadFile(candidate.SourcePath)
+				if readErr != nil {
+					result.Errors = append(result.Errors, readErr.Error())
+					return result
+				}
+				if !json.Valid(fullJSON) {
+					result.Errors = append(result.Errors, "invalid JSON document")
+					return result
+				}
+			} else {
+				trimmed := bytes.TrimSpace(sample)
+				if len(trimmed) == 0 || (trimmed[0] != '{' && trimmed[0] != '[') {
+					result.Errors = append(result.Errors, "invalid JSON document")
+					return result
+				}
+			}
+		default:
+			if len(bytes.TrimSpace(sample)) == 0 {
+				result.Errors = append(result.Errors, "empty session artifact")
+				return result
+			}
+		}
+
+		result.Valid = true
+		return result
 	}
 
 	content, err := os.ReadFile(candidate.SourcePath)

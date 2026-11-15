@@ -54,7 +54,7 @@ func (s *Server) buildMCPStatus(ctx context.Context) (map[string]any, error) {
 	// Use live tool count matching /api/mcp/tools (built-in registry + native tools + inventory)
 	toolCount := 0
 	seen := make(map[string]bool)
-	registry := roottools.NewRegistry()
+	registry := getSharedRootRegistry()
 	if registry != nil {
 		for _, t := range registry.Tools {
 			if !seen[t.Name] {
@@ -1021,6 +1021,7 @@ func (s *Server) injectAlwaysOnStatus(tools []map[string]any) []map[string]any {
 		"tool_context":              true,
 		"memory_maintenance":        true,
 		"observability_summary":     true,
+		"imported_sessions":         true,
 
 		// ── Tools Native to Other Harnesses (Pi, Aider, Confluence, etc.) ──
 		"read":                     true,
