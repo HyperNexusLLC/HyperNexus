@@ -32,6 +32,13 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 
+// Ensure loopback sidecars (:7778, :7779, :9222) bypass ambient HTTP_PROXY in sandboxed shells.
+for (const _k of ["NO_PROXY", "no_proxy"]) {
+  const _cur = process.env[_k] || "";
+  const _need = ["127.0.0.1", "localhost", "::1"].filter((h) => !_cur.includes(h));
+  if (_need.length) process.env[_k] = _cur ? `${_cur},${_need.join(",")}` : _need.join(",");
+}
+
 // Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ Identity & budgets Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
 
 export const PLUGIN_ID = "hypernexus";
@@ -1199,11 +1206,23 @@ const TOOLS = [
     },
     async run({ query, mode, limit }) {
       const m = String(mode || "symbols");
-      const res = await kernel(
-        `/api/mcp/native/search?query=${encodeURIComponent(`${m} ${clamp(String(query), 160)}`)}&limit=${Math.min(25, Number(limit) || 10)}`,
-        { budget: FAST_BUDGET }
-      );
-      return { content: JSON.stringify(unwrap(res) ?? res.error, null, 2) };
+      const q = clamp(String(query), 160);
+      const lim = Math.min(25, Number(limit) || 10);
+      if (m !== "files") {
+        const ep = m === "definitions" ? "/api/repograph/definitions" : m === "references" ? "/api/repograph/references" : "/api/repograph/search";
+        const param = m === "symbols" ? `q=${encodeURIComponent(q)}&limit=${lim}` : `symbol=${encodeURIComponent(q)}&limit=${lim}`;
+        const rg = await kernel(`${ep}?${param}`, { budget: FAST_BUDGET });
+        const rgData = unwrap(rg);
+        if (rg.ok && Array.isArray(rgData) && rgData.length > 0) {
+          return { content: JSON.stringify(rgData, null, 2) };
+        }
+      }
+      const fb = await kernel("/api/agent/tool", {
+        method: "POST",
+        body: { name: "codebase_search", args: { query: q } },
+        budget: FAST_BUDGET,
+      });
+      return { content: JSON.stringify(unwrap(fb) ?? fb.error, null, 2) };
     },
   },
   {
@@ -2666,12 +2685,13 @@ async function setup(ctx) {
               name: "HyperNexus code search",
               execute: async ({ query }, { signal }) => {
                 const res = await kernel(
-                  `/api/mcp/native/search?query=${encodeURIComponent(`symbols ${clamp(String(query || ""), 160)}`)}&limit=10`,
+                  `/api/repograph/search?q=${encodeURIComponent(clamp(String(query || ""), 160))}&limit=10`,
                   { budget: FAST_BUDGET, signal }
                 );
                 return asList(unwrap(res)).slice(0, 10).map((t) => {
                   const r = recOf(t) || {};
-                  return { url: "", title: String(r.name ?? r.id ?? "result"), content: clamp(String(r.description ?? ""), 400), time: {} };
+                  const loc = r.file ? `${r.file}${r.line ? `:${r.line}` : ""}` : "";
+                  return { url: "", title: String(r.name ?? r.id ?? "result"), content: clamp(String(r.signature ?? (loc || r.description || "")), 400), time: {} };
                 });
               },
             });

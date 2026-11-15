@@ -125,6 +125,14 @@ export const KERNEL = Object.freeze({
   billingFallback: "/api/billing/fallback-chain",
   billingDepleted: "/api/billing/depleted-models",
   memoryAddGeneric: "/api/memory/add",
+  memoryStats: "/api/memory/stats",
+  memoryUpdate: "/api/memory/update",
+  memoryDelete: "/api/memory/delete",
+  routes: "/api/routes",
+  observabilitySummary: "/api/observability/summary",
+  repographSearch: "/api/repograph/search",
+  repographDefinitions: "/api/repograph/definitions",
+  repographReferences: "/api/repograph/references",
 });
 
 /** Budget contract (ms) — mirrors addons/shared/hypernexus.manifest.json. */

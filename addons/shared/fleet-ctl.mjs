@@ -30,6 +30,13 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+// Ensure loopback sidecars (:7778, :7779, :9222) bypass ambient HTTP_PROXY in sandboxed shells.
+for (const _k of ["NO_PROXY", "no_proxy"]) {
+  const _cur = process.env[_k] || "";
+  const _need = ["127.0.0.1", "localhost", "::1"].filter((h) => !_cur.includes(h));
+  if (_need.length) process.env[_k] = _cur ? `${_cur},${_need.join(",")}` : _need.join(",");
+}
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, "..", "..");
 const ADDONS_DIR = path.join(REPO_ROOT, "addons");

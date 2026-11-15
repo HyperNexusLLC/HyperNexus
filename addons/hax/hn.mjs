@@ -41,6 +41,13 @@
  *   saturated hosts where the kernel answers slowly but correctly).
  */
 
+// Ensure loopback sidecars (:7778, :7779, :9222) bypass ambient HTTP_PROXY in sandboxed shells.
+for (const _k of ["NO_PROXY", "no_proxy"]) {
+  const _cur = process.env[_k] || "";
+  const _need = ["127.0.0.1", "localhost", "::1"].filter((h) => !_cur.includes(h));
+  if (_need.length) process.env[_k] = _cur ? `${_cur},${_need.join(",")}` : _need.join(",");
+}
+
 const BASE = process.env.HYPERNEXUS_URL || "http://127.0.0.1:7778";
 const TIMEOUT = parseInt(process.env.HN_TIMEOUT_MS || "25000", 10);
 const FAST = parseInt(process.env.HN_FAST_MS || "5000", 10);
@@ -94,11 +101,12 @@ const q = (s) => encodeURIComponent(s || "");
 
 switch (cmd) {
   case "status": {
-    const [h, m, mesh, cold] = await Promise.all([
+    const [h, m, mesh, cold, obs] = await Promise.all([
       get("/health", FAST), get("/api/memory/list?limit=1", FAST),
       get("/api/mesh/status", FAST), get("/api/memory/cold-archive/count", FAST),
+      get("/api/observability/summary", FAST),
     ]);
-    out({ ok: h.ok, kernel: h.data, memory: m.data, mesh: mesh.data, coldArchive: cold.data });
+    out({ ok: h.ok, kernel: h.data, summary: obs.ok ? obs.data : undefined, memory: m.data, mesh: mesh.data, coldArchive: cold.data });
     break;
   }
   case "search": {
@@ -132,7 +140,11 @@ switch (cmd) {
     break;
   }
   case "list": out(await get(`/api/memory/list?limit=${args[0] || 10}`)); break;
-  case "stats": out(await get("/api/agent-memory/stats", FAST)); break;
+  case "stats": {
+    const ms = await get("/api/memory/stats", FAST);
+    out(ms.ok ? ms : await get("/api/agent-memory/stats", FAST));
+    break;
+  }
   case "handoff": {
     // True paths: /api/agent-memory/handoff (POST artifact) for writes,
     // /api/agent-memory/pickup (POST) for reads. Older /api/memory/handoff
@@ -143,9 +155,9 @@ switch (cmd) {
     break;
   }
   case "update": {
-    // No published in-place update route on this kernel build: delete then
-    // re-store via the searchable facts/add path (mirrors pi tn-purge + store).
     if (!args[0] || !args[1]) return fail("usage: hn.mjs update <id> \"new content\" [\"new title\"]");
+    const inPlace = await post("/api/memory/update", { id: args[0], content: args[1], ...(args[2] ? { title: args[2] } : {}) });
+    if (inPlace.ok) { out(inPlace); break; }
     const del = await post("/api/agent/tool", { name: "delete_memory", args: { id: args[0] } });
     if (!del.ok) return fail(`update: could not remove ${args[0]} first`, { detail: del.data });
     out(await post("/api/memory/facts/add", { title: args[2] || `updated ${args[0]}`, content: args[1], tags: ["updated"], category: "general" }));
@@ -183,8 +195,9 @@ switch (cmd) {
     break;
   }
   case "routes": {
-    // NOTE: /api/routes is referenced by older clients but not published by
-    // this kernel build; fall back to the MCP tool inventory for discovery.
+    const qs = args[0] ? `?category=${q(args[0])}` : "";
+    const nr = await get(`/api/routes${qs}`, FAST);
+    if (nr.ok) { out(nr); break; }
     const r = await get("/api/mcp/tools?limit=200", FAST);
     if (r.ok) { out(r); break; }
     out(await get("/api/mcp/native/search?query=kernel+routes", FAST));

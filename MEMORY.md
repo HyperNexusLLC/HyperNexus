@@ -1,6 +1,12 @@
 # MEMORY.md â€” Multi-Agent Insights
 
 ## Critical Architecture Lessons
+### Extension-to-kernel route drift, `ListenAndServe` middleware parity & `NO_PROXY` loopback guard (`2026-11-15, v1.0.76`)
+
+- **Audit extension `/api/*` calls against `mux.HandleFunc` registrations (`compat_routes.go`)**: Extensions (`pi`, `maki`, `mimo`, `hax`, `codex`/`crush`/`freebuff`/`grok` skills) called `/api/routes`, `/api/memory/stats`, `/api/memory/update`, `/api/memory/delete`, `/api/memory/extract-relations`, `/api/memory/handoff`, `/api/code/symbols`, and `/api/code/repomap`, all of which previously returned `404`. All 8 compatibility routes + `/api/observability/summary` are now first-class Go kernel endpoints (`756` registered exact routes).
+- **Keep `Server.Handler()` and `Server.ListenAndServe()` middleware chains identical**: `httptest` exercises `Server.Handler()` while the live `:7778` process runs `Server.ListenAndServe()`. Always wrap new HTTP middleware (like `s.wrapLatencyHandler`) in both places and verify against the live `:7778` binary after swap.
+- **Guard loopback `fetch` against `HTTP_PROXY` hijacking**: Sandboxed shells and corporate environments often export `HTTP_PROXY` without `127.0.0.1,localhost,::1` in `NO_PROXY`, causing Node `fetch("http://127.0.0.1:7778/...")` or `:9222` CDP calls to fail with `400 Direct IP access not allowed`. Ensure `NO_PROXY` and `no_proxy` include `127.0.0.1,localhost,::1` at CLI/plugin startup.
+
 ### Ephemeral `/api/memory/add` trap, 44MB post-write cache thrash & `code_search` copy-paste bug (`2026-11-15, v1.0.75`)
 
 - **`POST /api/memory/add` now indexes into `l2_vault` + `FTS5`**: Historically `/api/memory/add` only appended to `memoryManager` (an in-memory gossip slice wiped on restart), even though `pi`'s `hypernexus_memory_store` and `/tn-store|plan|summary|remember` posted JSON-wrapped `{content, tags, category}` there. `handleMemoryAdd` now unwraps JSON payloads and commits to `VectorStore` (`l2_vault` + `FTS5`) while keeping `201 Created`.
