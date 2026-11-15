@@ -486,12 +486,25 @@ reg({
     type = "object",
     properties = {
       query = { type = "string", description = "Symbol or query" },
+      mode = { type = "string", description = "symbols | definitions | references (default symbols)" },
       limit = { type = "number", description = "Max results (default 10)" },
     },
     required = { "query" },
   },
   handler = function(input)
-    local body = M.hn_json("/api/mcp/native/search?query=" .. tostring(input.query):gsub(" ", "%%20"))
+    local q = tostring(input.query or ""):gsub(" ", "%%20")
+    local mode = tostring(input.mode or "symbols"):lower()
+    local lim = tostring(input.limit or 10)
+    local endpoint = "/api/repograph/search?q=" .. q .. "&limit=" .. lim
+    if mode == "definitions" or mode == "defs" then
+      endpoint = "/api/repograph/definitions?symbol=" .. q
+    elseif mode == "references" or mode == "refs" then
+      endpoint = "/api/repograph/references?symbol=" .. q
+    end
+    local body = M.hn_json(endpoint)
+    if body == nil then
+      body = M.hn_post("/api/agent/tool", { name = "codebase_search", args = { query = tostring(input.query or ""), mode = mode, limit = tonumber(lim) or 10 } })
+    end
     if body == nil then
       return { llm_output = "Code search unavailable.", is_error = true }
     end
@@ -784,7 +797,8 @@ reg({
     },
   },
   handler = function(input)
-    local body = M.hn_json("/api/mcp/native/search?query=repomap%20" .. tostring(input.path or ""):gsub(" ", "%%20"))
+    local res = M.hn_post("/api/agent/tool", { name = "repomap", arguments = { dir = tostring(input.path or "."), max_files = tonumber(input.limit) or 30 } })
+    local body = (res and res.status == 200 and res.body) or nil
     if body == nil then
       return { llm_output = "Repomap unavailable.", is_error = true }
     end

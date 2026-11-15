@@ -209,8 +209,62 @@ switch (cmd) {
     break;
   }
   case "code": {
-    if (!args[0]) return fail("usage: hn.mjs code \"query\" [mode]");
-    out(await get(`/api/mcp/native/search?query=${q(`${args[1] || "code"} ${args[0]}`)}`));
+    if (!args[0]) return fail("usage: hn.mjs code \"query\" [symbols|definitions|references|stats] [limit]");
+    const isNumArg1 = /^\d+$/.test(String(args[1] || ""));
+    const mode = isNumArg1 ? "symbols" : String(args[1] || "symbols").toLowerCase();
+    const limit = isNumArg1 ? args[1] : (args[2] || 20);
+    if (mode === "stats" || args[0] === "stats") {
+      out(await get("/api/repograph/stats", FAST));
+      break;
+    }
+    if (mode === "definitions" || mode === "defs") {
+      out(await get(`/api/repograph/definitions?symbol=${q(args[0])}`, FAST));
+      break;
+    }
+    if (mode === "references" || mode === "refs") {
+      out(await get(`/api/repograph/references?symbol=${q(args[0])}`));
+      break;
+    }
+    const rg = await get(`/api/repograph/search?q=${q(args[0])}&limit=${limit}`, FAST);
+    if (rg.ok) { out(rg); break; }
+    out(await post("/api/agent/tool", { name: "codebase_search", args: { query: args[0], mode: "symbols", limit: Number(limit) || 20 } }));
+    break;
+  }
+  case "bus": {
+    const sub = String(args[0] || "sessions").toLowerCase();
+    if (sub === "sessions") { out(await get("/api/sessions/bus/sessions", FAST)); break; }
+    if (sub === "inbox") {
+      if (!args[1]) return fail("usage: hn.mjs bus inbox <session>");
+      out(await get(`/api/sessions/bus/inbox?to=${q(args[1])}`, FAST));
+      break;
+    }
+    if (sub === "thread") {
+      out(await get(`/api/sessions/bus/thread?limit=${args[1] || 25}`, FAST));
+      break;
+    }
+    if (sub === "register") {
+      if (!args[1]) return fail("usage: hn.mjs bus register <session> [harness] [model]");
+      out(await post("/api/sessions/bus/register", { session: args[1], harness: args[2] || "hax-cli", model: args[3] || "" }));
+      break;
+    }
+    if (sub === "send") {
+      if (!args[1] || !args[2]) return fail("usage: hn.mjs bus send <to> \"text\" [from]");
+      out(await post("/api/sessions/bus/send", { from: args[3] || "hax-cli", to: args[1], text: args[2] }));
+      break;
+    }
+    if (sub === "reply") {
+      if (!args[1] || !args[2]) return fail("usage: hn.mjs bus reply <msgId> \"text\" [from]");
+      out(await post("/api/sessions/bus/reply", { from: args[3] || "hax-cli", id: args[1], text: args[2] }));
+      break;
+    }
+    return fail("usage: hn.mjs bus <sessions|inbox|thread|register|send|reply>");
+  }
+  case "doctor": {
+    out(await get(`/api/harness/doctor${args[0] ? `?harness=${q(args[0])}` : ""}`, FAST));
+    break;
+  }
+  case "latency": {
+    out(await get(`/api/observability/latency?limit=${args[0] || 30}`, FAST));
     break;
   }
   case "repomap": {

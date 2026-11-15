@@ -11,7 +11,10 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/memorystore"
 )
 
 const localAgentMemorySessionTTLMilliseconds = 30 * 60 * 1000
@@ -104,18 +107,46 @@ var agentMemoryCache struct {
 	size    int64
 	records []localAgentMemoryRecord
 }
+var (
+	agentMemCacheHits   atomic.Uint64
+	agentMemCacheMisses atomic.Uint64
+	agentMemCacheWrites atomic.Uint64
+)
+
+// AgentMemoryCacheStats reports hit/miss/write telemetry for the memories.json snapshot cache.
+func AgentMemoryCacheStats() map[string]any {
+	agentMemoryCacheMu.RLock()
+	entries := len(agentMemoryCache.records)
+	sizeBytes := agentMemoryCache.size
+	modTime := agentMemoryCache.modTime
+	agentMemoryCacheMu.RUnlock()
+	out := map[string]any{
+		"entries":   entries,
+		"sizeBytes": sizeBytes,
+		"hits":      agentMemCacheHits.Load(),
+		"misses":    agentMemCacheMisses.Load(),
+		"writes":    agentMemCacheWrites.Load(),
+	}
+	if !modTime.IsZero() {
+		out["modTime"] = modTime.UTC().Format(time.RFC3339)
+	}
+	return out
+}
 
 func cachedAgentMemories(path string) ([]localAgentMemoryRecord, bool) {
 	st, err := os.Stat(path)
 	if err != nil {
+		agentMemCacheMisses.Add(1)
 		return nil, false
 	}
 	agentMemoryCacheMu.RLock()
 	defer agentMemoryCacheMu.RUnlock()
 	c := agentMemoryCache
 	if c.path != path || c.size != st.Size() || !c.modTime.Equal(st.ModTime()) || c.records == nil {
+		agentMemCacheMisses.Add(1)
 		return nil, false
 	}
+	agentMemCacheHits.Add(1)
 	out := make([]localAgentMemoryRecord, len(c.records))
 	copy(out, c.records)
 	return out, true
@@ -134,6 +165,7 @@ func storeAgentMemoriesCache(path string, records []localAgentMemoryRecord) {
 	agentMemoryCache.size = st.Size()
 	agentMemoryCache.records = cp
 	agentMemoryCacheMu.Unlock()
+	agentMemCacheWrites.Add(1)
 }
 
 func (s *Server) localWriteAgentMemories(records []localAgentMemoryRecord) error {
@@ -165,6 +197,7 @@ func (s *Server) localWriteAgentMemories(records []localAgentMemoryRecord) error
 	var renameErr error
 	for i := 0; i < 10; i++ {
 		if renameErr = os.Rename(tmp, path); renameErr == nil {
+			storeAgentMemoriesCache(path, records)
 			return nil
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -494,11 +527,26 @@ func (s *Server) localAgentMemoryStatsCompact() (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	embEntries, embMax, embHits, embMisses := memorystore.EmbedCacheStats()
+	caches := map[string]any{
+		"memoriesJson": AgentMemoryCacheStats(),
+		"embedCache": map[string]any{
+			"entries":    embEntries,
+			"maxEntries": embMax,
+			"hits":       embHits,
+			"misses":     embMisses,
+		},
+	}
+	if s.memoryReactor != nil && s.memoryReactor.VectorStore() != nil {
+		caches["vecCache"] = s.memoryReactor.VectorStore().VecCacheTelemetry()
+	}
 	return map[string]any{
 		"session":  stats["session"],
 		"working":  stats["working"],
 		"longTerm": stats["long_term"],
 		"total":    stats["totalCount"],
+		"caches":   caches,
+		"latency":  s.latencySummary(10),
 	}, nil
 }
 

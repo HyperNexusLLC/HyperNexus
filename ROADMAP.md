@@ -1,23 +1,23 @@
 # HyperNexus — ROADMAP (structural, long-term)
 
-> Version source of truth: `VERSION` (`1.0.74`). Every milestone bump commits + pushes with the exact version in the message.
+> Version source of truth: `VERSION` (`1.0.75`). Every milestone bump commits + pushes with the exact version in the message.
 
-## Current State Snapshot (2026-11-14, v1.0.74)
+## Current State Snapshot (2026-11-15, v1.0.75)
 
-> **Recent milestones (v1.0.46 -> v1.0.74)**:
+> **Recent milestones (v1.0.46 -> v1.0.75)**:
 > - **v1.0.46–v1.0.47**: Repo sync `SYNC5`; `dashboard-home-view.tsx` decomposition completed (`4,958` -> `760` lines across modular section components; `15/15` Vitest files / `107/107` tests green; `122/122` Next.js standalone pages built).
 > - **v1.0.48–v1.0.55**: Systray menu polish + exact-PID swap protocol (never `POST /api/shutdown`); async bounded `facts/add` L2 dual-write; attestation strip regression coverage; `next/dynamic` lazy loading across 8 below-fold dashboard sections; GUI live smoke (`30/30`); `/api/harness/doctor` (`40` addons); cross-driver bus interop (`7/7`); Mimo battery (`7/7`).
 > - **v1.0.56–v1.0.65**: CDP bridge Enter-key fallback + 3-way web-lane sync (`muse.ai`, `gemini`, `chatgpt`); `.gitattributes` LFS prep for `>50 MB` DBs; `pi` `code_search` mode alignment (`symbols|definitions|references`); mtime-cached `memories.json` + in-memory L2 vector matrix + pre-embed outside `s.mu`; Go-native `/api/agent/orchestrate` verified live; `DEPLOY.md` ops hardening.
 > - **v1.0.66–v1.0.70**: **Nexus Mailroom** Zero-Exposure Key Vault scoped in `IDEAS.md` (gated **POST-PAYMENT** on Invoice #001); `scripts/sync-skills.ps1` (`16` skills x `2` user roots); `.gitlab-ci.yml` cloud healthcheck fix; shared `trayIconGUID` + `NIF_GUID` + startup `NIM_DELETE` eliminating ghost tray icons across kernel swaps.
-> - **v1.0.71–v1.0.74**: RepoGraph full-workspace indexing (`2,500`-file cap, `1,606` files / `5,618` functions / `906` types), deterministic symbol ranking, `/api/repograph/stats` & `/api/repograph/definitions`, and 4 dedicated `repograph_*` MCP tools; L2 `SemanticSearch` heat updates batched outside `s.mu` + column-scoped SQLite FTS5 triggers + `NormalizeFTS5Query` punctuation/identifier fix + unified synchronous bounded `facts/add` dual-write; native indexed `/api/sessions/bus/*` (`GetScratchpadPrefix`); 24-hour Meta OAuth cliff eliminated via multi-store auto-mint (`pi`/`muse`/`prime`/`jcode`); 33-harness × 2-model (`wonder` + `spark`) parity verified (`106/106` checks, `/api/harness/doctor` `39/39 ok`, `fleet-ctl.mjs` multi-session controller).
+> - **v1.0.71–v1.0.75**: RepoGraph full-workspace indexing (`2,500`-file cap, `1,609` files / `8,823` nodes), deterministic symbol ranking, real call-site `FindReferences`, `/api/repograph/*` & 4 `repograph_*` MCP tools, and real RepoGraph `code_search` wired across `pi`/`hax`/`maki`/`mimo`; L2 `NormalizeFTS5Query` identifier/BM25 search, post-write 44MB `memories.json` cache populate, durable `/api/memory/add` L2+FTS5 indexing, per-endpoint HTTP latency histogram (`/api/observability/latency`) & cache hit-counter telemetry (completing Milestone 2); native indexed `/api/sessions/bus/*`; multi-store Meta OAuth auto-mint (`pi`/`muse`/`prime`/`jcode`) & 33-harness × 2-model parity (`106/106`, `/api/harness/doctor` `39/39 ok`).
 
 | Layer | Status |
 |---|---|
-| Go kernel (`:7778`) | ✅ Running (`v1.0.74` repo build, `BelowNormal`), 56 native tools, indexed `/api/sessions/bus/*`, auto-minting Meta `/v1` shims, shared-GUID systray, native `/api/agent/orchestrate` |
+| Go kernel (`:7778`) | ✅ Running (`v1.0.75` repo build, `BelowNormal`), 56 native tools, `/api/observability/latency`, indexed `/api/sessions/bus/*`, auto-minting Meta `/v1` shims, shared-GUID systray |
 | Dashboard (`:7779`) | ✅ Running (Next.js standalone, `BelowNormal`) — decomposed `760`-line home view + 8 `next/dynamic` lazy sections, legacy routes deep-linked, `107/107` tests green |
-| RepoGraph | ✅ Full workspace indexed (`1,606` files, `5,618` functions, `906` types), deterministic ranked search, `/api/repograph/*` + `repograph_*` MCP tools |
-| L2 / L3 Memory | ✅ `NormalizeFTS5Query` identifier/BM25 search + in-memory vector matrix + mtime-cached `memories.json` + column-scoped FTS5 triggers + bounded sync dual-write |
-| MCP server (stdio) | ✅ 65 merged tools (56 built-in + 9 dynamic), 16MB frame buffer, `--parity-only` direct-Meta mode, `bin/hypernexus.exe` synced |
+| RepoGraph | ✅ Full workspace indexed (`1,609` files, `8,823` nodes), deterministic ranked search, lock-free call-site `FindReferences`, `/api/repograph/*` + `repograph_*` MCP tools |
+| L2 / L3 Memory | ✅ `NormalizeFTS5Query` + in-memory `vecCache` + post-write populated `memories.json` cache + `embedCache` + durable `/api/memory/add` & `facts/add` + hit-counter telemetry |
+| MCP server (stdio) | ✅ 66 merged tools (56 built-in + 10 dynamic), 16MB frame buffer, `--parity-only` direct-Meta mode, `bin/hypernexus.exe` synced |
 | Harness ecosystem | ✅ 39/39 addons `ok` (`partial: 0`), 33-harness × 2-model matrix (`106/106`), `fleet-ctl.mjs` + `session-bus.mjs` + CDP `9222` bridge |
 | Watchdog | ✅ Active (`HyperNexus-KernelWatchdog` scheduled task, stall-vs-death aware) |
 | Optional local daemons | ℹ️ Ollama (`:11434`), Gossip (`:7878`), Marketing (`:8084`) audited optional locally (bundled MiniLM handles local embeddings; marketing runs on VPS) |
@@ -29,12 +29,12 @@
 - Decomposed `dashboard-home-view.tsx` (`4,958` -> `760` lines) into dedicated section modules lazy-loaded via `next/dynamic`.
 - Retired all generic legacy `dashboard/*` JSON viewer pages into `RedirectPage` deep-links; `15/15` Vitest files (`107/107` tests) and `122/122` Next.js standalone pages green.
 
-## Milestone 2 — Kernel Resilience, Retrieval Speed & Observability (✅ MOSTLY DONE — telemetry polish open)
-- [x] In-memory L2 vector matrix (`vecCache`) + `memories.json` mtime snapshot cache (`v1.0.61`) + query pre-embed outside `s.mu` (`v1.0.62`).
-- [x] Batched heat updates outside `s.mu` + column-scoped SQLite FTS5 `AFTER UPDATE OF ...` triggers (`v1.0.72`).
-- [x] Full-workspace RepoGraph build within 2m budget (`v1.0.71`) + deterministic exact-first symbol ranking & lightweight `/api/repograph/stats` (`v1.0.72`).
+## Milestone 2 — Kernel Resilience, Retrieval Speed & Observability (✅ COMPLETED v1.0.61–v1.0.75)
+- [x] In-memory L2 vector matrix (`vecCache`) + `memories.json` mtime snapshot cache (`v1.0.61`) + query pre-embed outside `s.mu` (`v1.0.62`) + post-write cache populate (`v1.0.75`).
+- [x] Batched heat updates outside `s.mu` + column-scoped SQLite FTS5 `AFTER UPDATE OF ...` triggers (`v1.0.72`) + `NormalizeFTS5Query` identifier/BM25 search (`v1.0.74`–`v1.0.75`).
+- [x] Full-workspace RepoGraph build within 2m budget (`v1.0.71`), deterministic exact-first symbol ranking & `/api/repograph/stats` (`v1.0.72`), and real call-site `FindReferences` (`v1.0.74`).
 - [x] Shared-GUID Windows systray icon preventing ghost icons on force-killed swaps (`v1.0.70`) + `HyperNexus-KernelWatchdog` scheduled task.
-- [ ] Per-endpoint latency histogram + `vecCache` / `memories.json` hit-counter telemetry in `/api/agent-memory/stats` (tracked in `IDEAS.md`).
+- [x] Per-endpoint latency histogram (`/api/observability/latency`) + `vecCache` / `embedCache` / `memories.json` hit-counter telemetry in `/api/agent-memory/stats` (`v1.0.75`).
 
 ## Milestone 3 — Extension Ecosystem & Multi-Agent Bus Parity (✅ COMPLETED v1.0.49–v1.0.68)
 - [x] Ported `workflow`, `orchestrate`, and `browser` tools across `pi`, `opencode`, and `mimo` (batteries green).

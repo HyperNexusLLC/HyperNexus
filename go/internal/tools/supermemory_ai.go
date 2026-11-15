@@ -414,7 +414,13 @@ func HandleMemoryStats(ctx context.Context, args map[string]interface{}) (ToolRe
 	var scratchCount int
 	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM core_memory_scratchpad`).Scan(&scratchCount)
 
-	return ok(fmt.Sprintf("L2 Vault: %d | FTS indexed: %d | Scratchpad keys: %d | Spaced repetition: %d", vaultCount, ftsCount, scratchCount, srCount))
+	vcLoaded, vcRows, _ := GlobalVectorStore.VecCacheStats()
+	_, _, embHits, embMisses := memorystore.EmbedCacheStats()
+	vcTel := GlobalVectorStore.VecCacheTelemetry()
+	return ok(fmt.Sprintf(
+		"L2 Vault: %d | FTS indexed: %d | Scratchpad keys: %d | Spaced repetition: %d | VecCache: loaded=%v rows=%d hits=%v misses=%v | EmbedCache: hits=%d misses=%d",
+		vaultCount, ftsCount, scratchCount, srCount, vcLoaded, vcRows, vcTel["hits"], vcTel["misses"], embHits, embMisses,
+	))
 }
 
 func parseTags(tagsStr string) []string {

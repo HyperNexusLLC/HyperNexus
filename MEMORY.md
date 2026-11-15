@@ -1,6 +1,12 @@
 # MEMORY.md â€” Multi-Agent Insights
 
 ## Critical Architecture Lessons
+### Ephemeral `/api/memory/add` trap, 44MB post-write cache thrash & `code_search` copy-paste bug (`2026-11-15, v1.0.75`)
+
+- **`POST /api/memory/add` now indexes into `l2_vault` + `FTS5`**: Historically `/api/memory/add` only appended to `memoryManager` (an in-memory gossip slice wiped on restart), even though `pi`'s `hypernexus_memory_store` and `/tn-store|plan|summary|remember` posted JSON-wrapped `{content, tags, category}` there. `handleMemoryAdd` now unwraps JSON payloads and commits to `VectorStore` (`l2_vault` + `FTS5`) while keeping `201 Created`.
+- **Update `agentMemoryCache` inside `localWriteAgentMemories` after `os.Rename`**: `memories.json` is 44MB+; omitting `storeAgentMemoriesCache(path, records)` on write caused every mutation's mtime change to invalidate the cache and trigger a 1.5s 44MB JSON re-parse on the very next read.
+- **Verify endpoint targets in generated/ported extension tools**: `pi`, `hax`, `maki`, and `mimo` all had `code_search` copy-pasted from `tool_search` (`/api/mcp/native/search`); all four now route `symbols|definitions|references|stats` directly to `/api/repograph/*`.
+
 ### SQLite FTS5 punctuation trap, stale `bin/hypernexus.exe` & indexed session bus (`2026-11-14, v1.0.74`)
 
 - **SQLite FTS5 silent `0`-hit trap (`modernc.org/sqlite`)**: Unquoted `.`, `-`, `/`, `:`, `->`, and `?` in `MATCH ?` (`v1.0.73`, `session-bus`, `muse-spark`, `127.0.0.1:7778/v1`, `mcp_server.go`) raise FTS5 syntax errors during `sqlite3_step` (`rows.Next()`), NOT during `db.QueryContext`! Omitting `rows.Err()` caused every identifier/version/path query to silently return `total: 0`. Always sanitize via `NormalizeFTS5Query`, check `rows.Err()`, retry with `safeQuoteAllTokens`, and fall back to BM25 `OR` when strict multi-token `AND` returns 0 hits.
