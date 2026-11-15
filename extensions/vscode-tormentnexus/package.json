@@ -2,7 +2,7 @@
   "name": "tormentnexus",
   "displayName": "TormentNexus - Universal AI Control Plane",
   "description": "Persistent memory, MCP tool routing, and cross-client context sharing for all AI tools",
-  "version": "1.0.78",
+  "version": "1.0.79",
   "publisher": "tormentnexus",
   "repository": {
     "type": "git",

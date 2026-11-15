@@ -4,18 +4,24 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/cache"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/interop"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/memorystore"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/tools"
 )
 
 type SessionBootstrapPayload struct {
-	Goal                   string `json:"goal,omitempty"`
-	Objective              string `json:"objective,omitempty"`
-	SummaryCount           int    `json:"summaryCount"`
-	ObservationCount       int    `json:"observationCount"`
-	ToolAdvertisementCount int    `json:"toolAdvertisementCount"`
-	Prompt                 string `json:"prompt"`
+	Goal                   string           `json:"goal,omitempty"`
+	Objective              string           `json:"objective,omitempty"`
+	Handoff                string           `json:"handoff,omitempty"`
+	SummaryCount           int              `json:"summaryCount"`
+	ObservationCount       int              `json:"observationCount"`
+	ToolAdvertisementCount int              `json:"toolAdvertisementCount"`
+	Memories               []map[string]any `json:"memories,omitempty"`
+	Prompt                 string           `json:"prompt"`
 }
 
 type SessionContext struct {
@@ -28,6 +34,292 @@ type SessionContext struct {
 	Bridge           map[string]any          `json:"bridge"`
 }
 
+func (s *Server) activeVectorStore() *memorystore.VectorStore {
+	if s.memoryReactor != nil && s.memoryReactor.VectorStore() != nil {
+		return s.memoryReactor.VectorStore()
+	}
+	return tools.GlobalVectorStore
+}
+
+func (s *Server) cachedOrFreshStartupStatus(ctx context.Context) (StartupStatus, error) {
+	if strings.TrimSpace(os.Getenv("HYPERNEXUS_TRPC_UPSTREAM")) != "" || s.cacheService == nil {
+		return s.buildStartupStatus(ctx)
+	}
+	val, err := cache.Cached(s.cacheService, "startup:status", func() (interface{}, error) {
+		return s.buildStartupStatus(ctx)
+	}, 15000)
+	if err != nil {
+		return StartupStatus{}, err
+	}
+	if st, ok := val.(StartupStatus); ok {
+		return st, nil
+	}
+	return s.buildStartupStatus(ctx)
+}
+
+func compactPromptSnippet(raw string, maxRunes int) string {
+	collapsed := strings.Join(strings.Fields(strings.TrimSpace(raw)), " ")
+	if maxRunes <= 0 {
+		return collapsed
+	}
+	runes := []rune(collapsed)
+	if len(runes) <= maxRunes {
+		return collapsed
+	}
+	return string(runes[:maxRunes]) + "..."
+}
+
+func extractHandoffSummary(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if strings.HasPrefix(trimmed, "{") && strings.HasSuffix(trimmed, "}") {
+		var obj map[string]any
+		if err := json.Unmarshal([]byte(trimmed), &obj); err == nil {
+			parts := make([]string, 0, 3)
+			for _, key := range []string{"notes", "summary", "handoff", "goal", "nextSteps", "content"} {
+				if val := strings.TrimSpace(stringValue(obj[key])); val != "" {
+					parts = append(parts, val)
+				}
+			}
+			if len(parts) > 0 {
+				return strings.Join(parts, " | ")
+			}
+			// Handoff JSON artifact with empty notes and only stats metadata -> treat as empty
+			if _, hasStats := obj["stats"]; hasStats {
+				return ""
+			}
+		}
+	}
+	return trimmed
+}
+
+func unwrapStoredMemoryContent(rawContent, fallbackKind, fallbackCategory, rawTags string) (title, body, kindLabel string) {
+	trimmed := strings.TrimSpace(rawContent)
+	body = trimmed
+	if strings.HasPrefix(trimmed, "{") && strings.HasSuffix(trimmed, "}") {
+		var obj map[string]any
+		if err := json.Unmarshal([]byte(trimmed), &obj); err == nil {
+			title = strings.TrimSpace(stringValue(obj["title"]))
+			if c := strings.TrimSpace(stringValue(obj["content"])); c != "" {
+				body = c
+			} else if s := strings.TrimSpace(stringValue(obj["summary"])); s != "" {
+				body = s
+			} else if t := strings.TrimSpace(stringValue(obj["text"])); t != "" {
+				body = t
+			}
+			if k := strings.TrimSpace(stringValue(obj["kind"])); k != "" && fallbackKind == "" {
+				fallbackKind = k
+			}
+		}
+	}
+	kindLabel = strings.TrimSpace(fallbackKind)
+	if kindLabel == "" {
+		kindLabel = strings.TrimSpace(fallbackCategory)
+	}
+	if kindLabel == "" {
+		kindLabel = "fact"
+	}
+	_ = rawTags
+	return title, body, kindLabel
+}
+
+func isSummaryLikeMemory(kind, category, tags, title string) bool {
+	joined := strings.ToLower(strings.Join([]string{kind, category, tags, title}, " "))
+	return strings.Contains(joined, "summary") ||
+		strings.Contains(joined, "handoff") ||
+		strings.Contains(joined, "session") ||
+		strings.Contains(joined, "checkpoint")
+}
+
+func countRecommendedTools(v any) int {
+	switch items := v.(type) {
+	case []any:
+		return len(items)
+	case []map[string]any:
+		return len(items)
+	default:
+		if items == nil {
+			return 0
+		}
+		raw, err := json.Marshal(items)
+		if err != nil {
+			return 0
+		}
+		var arr []json.RawMessage
+		if json.Unmarshal(raw, &arr) == nil {
+			return len(arr)
+		}
+		return 0
+	}
+}
+
+func (s *Server) buildLocalSessionBootstrap(ctx context.Context, activeGoal, lastObjective string) SessionBootstrapPayload {
+	vs := s.activeVectorStore()
+	var scratchGoal, scratchObjective, scratchHandoff string
+	if vs != nil {
+		if g, err := vs.GetScratchpadValue(ctx, "goal"); err == nil {
+			scratchGoal = strings.TrimSpace(g)
+		}
+		if o, err := vs.GetScratchpadValue(ctx, "objective"); err == nil {
+			scratchObjective = strings.TrimSpace(o)
+		}
+		if h, err := vs.GetScratchpadValue(ctx, "handoff:latest"); err == nil && strings.TrimSpace(h) != "" {
+			scratchHandoff = extractHandoffSummary(h)
+		} else if h2, err2 := vs.GetScratchpadValue(ctx, "handoff"); err2 == nil {
+			scratchHandoff = extractHandoffSummary(h2)
+		}
+	}
+
+	resolvedGoal := strings.TrimSpace(activeGoal)
+	if resolvedGoal == "" && scratchGoal != "" {
+		resolvedGoal = scratchGoal
+	}
+	resolvedObjective := strings.TrimSpace(lastObjective)
+	if resolvedObjective == "" && scratchObjective != "" {
+		resolvedObjective = scratchObjective
+	}
+	searchQuery := strings.TrimSpace(strings.Join([]string{resolvedObjective, resolvedGoal}, " "))
+
+	const maxBootstrapMemories = 6
+	memories := make([]map[string]any, 0, maxBootstrapMemories)
+	seen := make(map[string]bool, maxBootstrapMemories*2)
+	summaryCount := 0
+	observationCount := 0
+
+	appendMemory := func(id, rawContent, kind, category, tags, source, explicitTitle string) {
+		if len(memories) >= maxBootstrapMemories {
+			return
+		}
+		id = strings.TrimSpace(id)
+		if id != "" && seen[id] {
+			return
+		}
+		title, body, kindLabel := unwrapStoredMemoryContent(rawContent, kind, category, tags)
+		if explicitTitle != "" && title == "" {
+			title = strings.TrimSpace(explicitTitle)
+		}
+		snippet := compactPromptSnippet(body, 220)
+		if snippet == "" {
+			return
+		}
+		if id != "" {
+			seen[id] = true
+		}
+		if isSummaryLikeMemory(kindLabel, category, tags, title) {
+			summaryCount++
+		} else {
+			observationCount++
+		}
+		entry := map[string]any{
+			"id":      id,
+			"kind":    kindLabel,
+			"content": snippet,
+			"source":  source,
+		}
+		if title != "" {
+			entry["title"] = compactPromptSnippet(title, 96)
+		}
+		if strings.TrimSpace(tags) != "" {
+			entry["tags"] = tags
+		}
+		memories = append(memories, entry)
+	}
+
+	if vs != nil && vs.DB() != nil {
+		if searchQuery != "" {
+			if fts, fErr := memorystore.NewFTSMemorySearch(vs.DB()); fErr == nil {
+				if resp, sErr := fts.Search(ctx, searchQuery, false, maxBootstrapMemories, 0); sErr == nil {
+					for _, hit := range resp.Results {
+						rec := hit.Record
+						appendMemory(rec.ID, rec.Content, rec.Kind, rec.Category, rec.Tags, "l2-fts", "")
+					}
+				}
+			}
+		}
+		if len(memories) < maxBootstrapMemories {
+			rows, qErr := vs.DB().QueryContext(ctx, `
+				SELECT id, memory_kind, category, tags, content
+				FROM l2_vault
+				ORDER BY rowid DESC
+				LIMIT ?
+			`, maxBootstrapMemories*2)
+			if qErr == nil {
+				for rows.Next() && len(memories) < maxBootstrapMemories {
+					var id, kind, category, tags, content string
+					if err := rows.Scan(&id, &kind, &category, &tags, &content); err == nil {
+						appendMemory(id, content, kind, category, tags, "l2-recent", "")
+					}
+				}
+				_ = rows.Close()
+			}
+		}
+	}
+
+	if len(memories) < 4 && searchQuery != "" {
+		if localItems, lErr := s.localMemoryQueryResults(searchQuery, 4); lErr == nil {
+			for _, item := range localItems {
+				meta, _ := item["metadata"].(map[string]any)
+				appendMemory(
+					stringValue(item["id"]),
+					stringValue(item["content"]),
+					stringValue(meta["memoryKind"]),
+					stringValue(meta["source"]),
+					"",
+					"agent-memory",
+					stringValue(item["title"]),
+				)
+			}
+		}
+	}
+
+	if scratchHandoff != "" && summaryCount == 0 {
+		summaryCount++
+	}
+	if scratchGoal != "" && len(memories) == 0 && observationCount == 0 {
+		observationCount++
+	}
+
+	promptParts := make([]string, 0, 5+len(memories))
+	promptParts = append(promptParts, "Memory bootstrap:")
+	if resolvedGoal != "" {
+		promptParts = append(promptParts, "Current goal: "+compactPromptSnippet(resolvedGoal, 320))
+	}
+	if resolvedObjective != "" {
+		promptParts = append(promptParts, "Last objective: "+compactPromptSnippet(resolvedObjective, 240))
+	}
+	if scratchHandoff != "" {
+		promptParts = append(promptParts, "Latest handoff: "+compactPromptSnippet(scratchHandoff, 320))
+	}
+	if len(memories) > 0 {
+		promptParts = append(promptParts, "Relevant prior memories:")
+		for _, m := range memories {
+			label := stringValue(m["kind"])
+			title := stringValue(m["title"])
+			snippet := stringValue(m["content"])
+			if title != "" && !strings.HasPrefix(strings.ToLower(snippet), strings.ToLower(title)) {
+				promptParts = append(promptParts, "- ["+label+"] "+title+": "+snippet)
+			} else {
+				promptParts = append(promptParts, "- ["+label+"] "+snippet)
+			}
+		}
+	} else if scratchGoal == "" && scratchHandoff == "" {
+		promptParts = append(promptParts, "No relevant prior memory was found.")
+	}
+
+	return SessionBootstrapPayload{
+		Goal:                   resolvedGoal,
+		Objective:              resolvedObjective,
+		Handoff:                compactPromptSnippet(scratchHandoff, 320),
+		SummaryCount:           summaryCount,
+		ObservationCount:       observationCount,
+		ToolAdvertisementCount: 0,
+		Memories:               memories,
+		Prompt:                 strings.Join(promptParts, "\n"),
+	}
+}
+
 func (s *Server) handleSessionContext(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
@@ -37,7 +329,7 @@ func (s *Server) handleSessionContext(w http.ResponseWriter, r *http.Request) {
 	activeGoal := strings.TrimSpace(r.URL.Query().Get("activeGoal"))
 	lastObjective := strings.TrimSpace(r.URL.Query().Get("lastObjective"))
 
-	startup, err := s.buildStartupStatus(r.Context())
+	startup, err := s.cachedOrFreshStartupStatus(r.Context())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
 		return
@@ -54,23 +346,7 @@ func (s *Server) handleSessionContext(w http.ResponseWriter, r *http.Request) {
 	var bootstrap SessionBootstrapPayload
 	bootstrapBase, err := s.callUpstreamJSON(r.Context(), "memory.getSessionBootstrap", bootstrapPayload, &bootstrap)
 	if err != nil {
-		promptParts := make([]string, 0, 3)
-		promptParts = append(promptParts, "Memory bootstrap:")
-		if strings.TrimSpace(activeGoal) != "" {
-			promptParts = append(promptParts, "Current goal: "+activeGoal)
-		}
-		if strings.TrimSpace(lastObjective) != "" {
-			promptParts = append(promptParts, "Last objective: "+lastObjective)
-		}
-		promptParts = append(promptParts, "No relevant prior memory was found.")
-		bootstrap = SessionBootstrapPayload{
-			Goal:                   activeGoal,
-			Objective:              lastObjective,
-			SummaryCount:           0,
-			ObservationCount:       0,
-			ToolAdvertisementCount: 0,
-			Prompt:                 strings.Join(promptParts, "\n"),
-		}
+		bootstrap = s.buildLocalSessionBootstrap(r.Context(), activeGoal, lastObjective)
 		bootstrapBase = ""
 	}
 
@@ -92,6 +368,12 @@ func (s *Server) handleSessionContext(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		searchResults := fallbackSearchMCPTools(summary.InstalledHarnesses, query)
+		adsBridgeMeta := map[string]any{
+			"fallback":  "go-local-mcp",
+			"procedure": "mcp.callTool",
+			"toolName":  "list_all_tools",
+			"reason":    err.Error(),
+		}
 		toolSuggestions = ToolSuggestionSnapshot{
 			RecommendedTools: searchResults,
 			RelatedTools: map[string]any{
@@ -113,30 +395,42 @@ func (s *Server) handleSessionContext(w http.ResponseWriter, r *http.Request) {
 					"procedure": "mcp.searchTools",
 					"reason":    err.Error(),
 				},
-				"toolAds": map[string]any{
-					"fallback":  "go-local-mcp",
-					"procedure": "mcp.callTool",
-					"toolName":  "list_all_tools",
-					"reason":    err.Error(),
-				},
+				"relatedTools": adsBridgeMeta,
+				"toolAds":      adsBridgeMeta,
 			},
 		}
+	}
+
+	if bootstrapBase == "" && bootstrap.ToolAdvertisementCount == 0 {
+		bootstrap.ToolAdvertisementCount = countRecommendedTools(toolSuggestions.RecommendedTools)
+	}
+	responseGoal := activeGoal
+	if responseGoal == "" && bootstrap.Goal != "" {
+		responseGoal = bootstrap.Goal
+	}
+	responseObjective := lastObjective
+	if responseObjective == "" && bootstrap.Objective != "" {
+		responseObjective = bootstrap.Objective
+	}
+	bootstrapBridge := map[string]any{
+		"upstreamBase": bootstrapBase,
+		"procedure":    "memory.getSessionBootstrap",
+	}
+	if bootstrapBase == "" {
+		bootstrapBridge["fallback"] = "go-native-l1-l2"
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data": SessionContext{
-			ActiveGoal:       activeGoal,
-			LastObjective:    lastObjective,
+			ActiveGoal:       responseGoal,
+			LastObjective:    responseObjective,
 			Startup:          startup,
 			Bootstrap:        bootstrap,
 			RecommendedTools: toolSuggestions.RecommendedTools,
 			ToolAds:          toolSuggestions.RelatedTools,
 			Bridge: map[string]any{
-				"bootstrap": map[string]any{
-					"upstreamBase": bootstrapBase,
-					"procedure":    "memory.getSessionBootstrap",
-				},
+				"bootstrap":        bootstrapBridge,
 				"recommendedTools": toolSuggestions.Bridge["recommendedTools"],
 				"toolAds":          toolSuggestions.Bridge["relatedTools"],
 			},

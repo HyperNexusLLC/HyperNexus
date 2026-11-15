@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -65,6 +67,14 @@ func (s *Server) buildToolSuggestionSnapshotWithLimit(r *http.Request, query str
 	}
 
 	normalizedQuery := strings.TrimSpace(query)
+	snapshotCacheKey := "tool:suggest:snapshot:" + strconv.Itoa(limit) + ":" + normalizedQuery
+	if strings.TrimSpace(os.Getenv("HYPERNEXUS_TRPC_UPSTREAM")) == "" && s.cacheService != nil {
+		if cached, ok := s.cacheService.Get(snapshotCacheKey); ok {
+			if snap, okCast := cached.(ToolSuggestionSnapshot); okCast {
+				return snap, nil
+			}
+		}
+	}
 
 	// Inject Predictive tool recommendations using local FreeLLM
 	var predicted []string
@@ -155,9 +165,13 @@ func (s *Server) buildToolSuggestionSnapshotWithLimit(r *http.Request, query str
 		bridgeInfo["predictiveError"] = predictErr.Error()
 	}
 
-	return ToolSuggestionSnapshot{
+	snap := ToolSuggestionSnapshot{
 		RecommendedTools: recommendedTools,
 		RelatedTools:     relatedTools,
 		Bridge:           bridgeInfo,
-	}, nil
+	}
+	if strings.TrimSpace(os.Getenv("HYPERNEXUS_TRPC_UPSTREAM")) == "" && s.cacheService != nil {
+		s.cacheService.SetTTL(snapshotCacheKey, snap, 20000)
+	}
+	return snap, nil
 }

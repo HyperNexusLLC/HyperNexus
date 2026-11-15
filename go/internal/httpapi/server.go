@@ -4438,6 +4438,16 @@ func (s *Server) handleMemoryContextSave(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
 		return
 	}
+	// Sync session goal/objective into L1 scratchpad when callers (pi, mimo, etc.)
+	// invoke POST /api/memory/context/save with {goal, objective}.
+	if vs := s.activeVectorStore(); vs != nil {
+		if g := strings.TrimSpace(stringValue(firstNonEmptyString(payload["goal"], payload["activeGoal"]))); g != "" {
+			_ = vs.SetScratchpadValue(r.Context(), "goal", g)
+		}
+		if o := strings.TrimSpace(stringValue(firstNonEmptyString(payload["objective"], payload["lastObjective"]))); o != "" {
+			_ = vs.SetScratchpadValue(r.Context(), "objective", o)
+		}
+	}
 	var result any
 	upstreamBase, err := s.callUpstreamJSON(r.Context(), "memory.saveContext", payload, &result)
 	if err == nil {
@@ -16253,7 +16263,18 @@ func scanLocalDBTool(scanner localDBToolScanner) (map[string]any, error) {
 }
 
 func (s *Server) localDBTools() ([]map[string]any, error) {
-	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
+	dbPath := s.localHyperNexusDBPath()
+	if info, statErr := os.Stat(dbPath); os.IsNotExist(statErr) || (statErr == nil && info.Size() == 0) {
+		return []map[string]any{}, nil
+	}
+	if s.cacheService != nil {
+		if cached, ok := s.cacheService.Get("db:local_tools:" + dbPath); ok {
+			if items, okCast := cached.([]map[string]any); okCast {
+				return items, nil
+			}
+		}
+	}
+	db, err := database.Open("sqlite", dbPath)
 	if err != nil {
 		return nil, err
 	}
@@ -16283,6 +16304,9 @@ func (s *Server) localDBTools() ([]map[string]any, error) {
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if s.cacheService != nil {
+		s.cacheService.SetTTL("db:local_tools:"+dbPath, tools, 30000)
 	}
 	return tools, nil
 }
@@ -16345,77 +16369,131 @@ func (s *Server) localDBToolSearch(query string, limit int) ([]map[string]any, e
 	return results, nil
 }
 
-// localCatalogSearch searches catalog.db published_mcp_servers and
-// published_skills — the "massive library" backing the local-LLM tool
-// suggestion monitor. Results are normalized to the tool shape used by
-// /api/tools/search so the dashboard can render them uniformly.
-func (s *Server) localCatalogSearch(query string, limit int) ([]map[string]any, error) {
-	dbPath := filepath.Join(s.cfg.WorkspaceRoot, "catalog.db")
+type catalogSearchEntry struct {
+	lowerBlob string
+	item      map[string]any
+}
+
+var catalogSearchCache struct {
+	mu      sync.RWMutex
+	path    string
+	modUnix int64
+	size    int64
+	entries []catalogSearchEntry
+}
+
+func loadCatalogSearchEntries(dbPath string) ([]catalogSearchEntry, error) {
+	info, statErr := os.Stat(dbPath)
+	if os.IsNotExist(statErr) || (statErr == nil && info.Size() == 0) {
+		return nil, nil
+	}
+	if statErr != nil {
+		return nil, statErr
+	}
+	modUnix := info.ModTime().UnixNano()
+	size := info.Size()
+
+	catalogSearchCache.mu.RLock()
+	if catalogSearchCache.path == dbPath && catalogSearchCache.modUnix == modUnix && catalogSearchCache.size == size && catalogSearchCache.entries != nil {
+		cached := catalogSearchCache.entries
+		catalogSearchCache.mu.RUnlock()
+		return cached, nil
+	}
+	catalogSearchCache.mu.RUnlock()
+
 	db, err := database.Open("sqlite", dbPath)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
 
-	queryLower := strings.ToLower(strings.TrimSpace(query))
-	like := "%" + queryLower + "%"
-	results := make([]map[string]any, 0)
-	if limit <= 0 {
-		limit = 30
-	}
+	loaded := make([]catalogSearchEntry, 0, 6144)
 
 	rows, err := db.Query(`
 		SELECT uuid, canonical_id, display_name, description, transport, install_method, status
 		FROM published_mcp_servers
-		WHERE lower(display_name) LIKE ? OR lower(description) LIKE ? OR lower(canonical_id) LIKE ?
 		ORDER BY display_name
-		LIMIT ?
-	`, like, like, like, limit)
+	`)
 	if err == nil {
-		defer rows.Close()
 		for rows.Next() {
 			var uuid, canonicalID, displayName, description, transport, installMethod, status string
 			if err := rows.Scan(&uuid, &canonicalID, &displayName, &description, &transport, &installMethod, &status); err != nil {
 				continue
 			}
-			results = append(results, map[string]any{
-				"uuid":        uuid,
-				"name":        displayName,
-				"description": description,
-				"server":      canonicalID,
-				"kind":        "mcp_server",
-				"transport":   transport,
-				"install":     installMethod,
-				"status":      status,
-				"source":      "catalog.db",
+			loaded = append(loaded, catalogSearchEntry{
+				lowerBlob: strings.ToLower(displayName + "\x00" + description + "\x00" + canonicalID),
+				item: map[string]any{
+					"uuid":        uuid,
+					"name":        displayName,
+					"description": description,
+					"server":      canonicalID,
+					"kind":        "mcp_server",
+					"transport":   transport,
+					"install":     installMethod,
+					"status":      status,
+					"source":      "catalog.db",
+				},
 			})
-			if len(results) >= limit {
-				return results, nil
-			}
 		}
+		_ = rows.Close()
 	}
 
 	skillRows, err := db.Query(`
 		SELECT id, name, description
 		FROM published_skills
-		WHERE is_retired = 0 AND (lower(name) LIKE ? OR lower(description) LIKE ?)
+		WHERE is_retired = 0
 		ORDER BY use_count DESC, name
-		LIMIT ?
-	`, like, like, limit)
+	`)
 	if err == nil {
-		defer skillRows.Close()
 		for skillRows.Next() {
 			var id, name, description string
 			if err := skillRows.Scan(&id, &name, &description); err != nil {
 				continue
 			}
-			results = append(results, map[string]any{
-				"uuid":        id,
-				"name":        name,
-				"description": description,
-				"kind":        "skill",
-				"source":      "catalog.db",
+			loaded = append(loaded, catalogSearchEntry{
+				lowerBlob: strings.ToLower(name + "\x00" + description),
+				item: map[string]any{
+					"uuid":        id,
+					"name":        name,
+					"description": description,
+					"kind":        "skill",
+					"source":      "catalog.db",
+				},
 			})
+		}
+		_ = skillRows.Close()
+	}
+
+	catalogSearchCache.mu.Lock()
+	catalogSearchCache.path = dbPath
+	catalogSearchCache.modUnix = modUnix
+	catalogSearchCache.size = size
+	catalogSearchCache.entries = loaded
+	catalogSearchCache.mu.Unlock()
+	return loaded, nil
+}
+
+// localCatalogSearch searches catalog.db published_mcp_servers and
+// published_skills — the "massive library" backing the local-LLM tool
+// suggestion monitor. Results are normalized to the tool shape used by
+// /api/tools/search so the dashboard can render them uniformly.
+func (s *Server) localCatalogSearch(query string, limit int) ([]map[string]any, error) {
+	dbPath := filepath.Join(s.cfg.WorkspaceRoot, "catalog.db")
+	entries, err := loadCatalogSearchEntries(dbPath)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 {
+		return []map[string]any{}, nil
+	}
+	queryLower := strings.ToLower(strings.TrimSpace(query))
+	if limit <= 0 {
+		limit = 30
+	}
+	results := make([]map[string]any, 0, limit)
+	for _, entry := range entries {
+		if queryLower == "" || strings.Contains(entry.lowerBlob, queryLower) {
+			results = append(results, cloneMap(entry.item))
 			if len(results) >= limit {
 				break
 			}

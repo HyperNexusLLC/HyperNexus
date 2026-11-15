@@ -5,8 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
+	"os"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -30,91 +34,287 @@ type PredictiveLLMResponse struct {
 	} `json:"choices"`
 }
 
-// PredictTools calls FreeLLM local proxy to select the best tools for the current query/goal context.
+var (
+	predictClientOnce       sync.Once
+	predictHTTPClient       *http.Client
+	predictUnreachableUntil sync.Map // map[string]int64 (unix nano)
+)
+
+const predictCooldownDuration = 60 * time.Second
+
+func getPredictHTTPClient() *http.Client {
+	predictClientOnce.Do(func() {
+		dialer := &net.Dialer{
+			Timeout:   150 * time.Millisecond,
+			KeepAlive: 30 * time.Second,
+		}
+		predictHTTPClient = &http.Client{
+			Timeout: 2 * time.Second,
+			Transport: &http.Transport{
+				DialContext:         dialer.DialContext,
+				MaxIdleConns:        8,
+				MaxIdleConnsPerHost: 4,
+				IdleConnTimeout:     30 * time.Second,
+			},
+		}
+	})
+	return predictHTTPClient
+}
+
+func isPredictURLInCooldown(url string) bool {
+	v, ok := predictUnreachableUntil.Load(url)
+	if !ok {
+		return false
+	}
+	untilNano, ok := v.(int64)
+	if !ok {
+		return false
+	}
+	if time.Now().UnixNano() < untilNano {
+		return true
+	}
+	predictUnreachableUntil.Delete(url)
+	return false
+}
+
+func markPredictURLCooldown(url string) {
+	predictUnreachableUntil.Store(url, time.Now().Add(predictCooldownDuration).UnixNano())
+}
+
+// PredictTools selects the best tools for the current query/goal context.
+// It tries an optional local predictor LLM (with a 150ms dial timeout and 60s
+// unreachable circuit-breaker so absent ports never stall requests), and falls
+// back to instant (<0.2ms) deterministic lexical + intent ranking.
 func PredictTools(ctx context.Context, query string, availableTools []string) ([]string, error) {
 	if len(availableTools) == 0 {
 		return []string{}, nil
 	}
-
-	// Limit to top 50 tools to keep prompt token size small and execution fast
-	if len(availableTools) > 50 {
-		availableTools = availableTools[:50]
+	trimmedQuery := strings.TrimSpace(query)
+	if trimmedQuery == "" {
+		return []string{}, nil
 	}
 
-	prompt := fmt.Sprintf(`You are an expert developer assistant orchestrator.
+	promptTools := availableTools
+	if len(promptTools) > 50 {
+		promptTools = promptTools[:50]
+	}
+
+	endpoints := make([]string, 0, 2)
+	if custom := strings.TrimSpace(os.Getenv("HYPERNEXUS_PREDICT_LLM_URL")); custom != "" {
+		endpoints = append(endpoints, custom)
+	} else {
+		endpoints = append(endpoints,
+			"http://127.0.0.1:4000/v1/chat/completions",
+			"http://127.0.0.1:1234/v1/chat/completions",
+		)
+	}
+
+	hasCandidateEndpoint := false
+	for _, ep := range endpoints {
+		if !isPredictURLInCooldown(ep) {
+			hasCandidateEndpoint = true
+			break
+		}
+	}
+
+	if hasCandidateEndpoint {
+		prompt := fmt.Sprintf(`You are an expert developer assistant orchestrator.
 Given the developer's objective/query and the list of available tools, predict and select the top 3-5 tools that are most relevant to solve the objective.
 
 Objective/Query: %s
 Available Tools: %s
 
-Respond ONLY with a JSON array of strings containing the selected tool names, e.g. ["read_file", "grep_search"]. Do not include any markdown format blocks or extra text.`, query, strings.Join(availableTools, ", "))
+Respond ONLY with a JSON array of strings containing the selected tool names, e.g. ["read_file", "grep_search"]. Do not include any markdown format blocks or extra text.`, trimmedQuery, strings.Join(promptTools, ", "))
 
-	reqPayload := PredictiveLLMRequest{
-		Model: "free-llm",
-		Messages: []PredictiveLLMMessage{
-			{Role: "user", Content: prompt},
-		},
-		MaxTokens:   150,
-		Temperature: 0.1,
-	}
-
-	jsonData, err := json.Marshal(reqPayload)
-	if err != nil {
-		return nil, err
-	}
-
-	client := &http.Client{Timeout: 5 * time.Second}
-	var resp *http.Response
-	var req *http.Request
-
-	req, err = http.NewRequestWithContext(ctx, "POST", "http://localhost:4000/v1/chat/completions", bytes.NewBuffer(jsonData))
-	if err == nil {
-		req.Header.Set("Content-Type", "application/json")
-		resp, err = client.Do(req)
-	}
-
-	if err != nil || resp.StatusCode != http.StatusOK {
-		if resp != nil {
-			resp.Body.Close()
+		reqPayload := PredictiveLLMRequest{
+			Model: "free-llm",
+			Messages: []PredictiveLLMMessage{
+				{Role: "user", Content: prompt},
+			},
+			MaxTokens:   150,
+			Temperature: 0.1,
 		}
-		// Fallback to LMStudio on port 1234
-		req, err = http.NewRequestWithContext(ctx, "POST", "http://localhost:1234/v1/chat/completions", bytes.NewBuffer(jsonData))
-		if err != nil {
-			return nil, err
+
+		if jsonData, err := json.Marshal(reqPayload); err == nil {
+			client := getPredictHTTPClient()
+			for _, ep := range endpoints {
+				if isPredictURLInCooldown(ep) {
+					continue
+				}
+				req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, ep, bytes.NewReader(jsonData))
+				if reqErr != nil {
+					continue
+				}
+				req.Header.Set("Content-Type", "application/json")
+				resp, doErr := client.Do(req)
+				if doErr != nil {
+					if ctx.Err() == nil {
+						markPredictURLCooldown(ep)
+					}
+					continue
+				}
+				var response PredictiveLLMResponse
+				decodeErr := json.NewDecoder(resp.Body).Decode(&response)
+				_ = resp.Body.Close()
+				if resp.StatusCode != http.StatusOK || decodeErr != nil || len(response.Choices) == 0 {
+					continue
+				}
+				rawContent := strings.TrimSpace(response.Choices[0].Message.Content)
+				rawContent = strings.TrimPrefix(rawContent, "```json")
+				rawContent = strings.TrimPrefix(rawContent, "```")
+				rawContent = strings.TrimSuffix(rawContent, "```")
+				rawContent = strings.TrimSpace(rawContent)
+
+				var predictedTools []string
+				if json.Unmarshal([]byte(rawContent), &predictedTools) == nil && len(predictedTools) > 0 {
+					return predictedTools, nil
+				}
+			}
 		}
-		req.Header.Set("Content-Type", "application/json")
-		resp, err = client.Do(req)
-		if err != nil {
-			return nil, fmt.Errorf("local LLM and LMStudio calls both failed: %w", err)
+	}
+
+	return LexicalPredictTools(trimmedQuery, availableTools, 5), nil
+}
+
+type intentCluster struct {
+	keywords []string
+	tools    []string
+}
+
+var defaultIntentClusters = []intentCluster{
+	{
+		keywords: []string{"memory", "recall", "remember", "fact", "facts", "scratchpad", "handoff", "history", "prior", "fts", "vault"},
+		tools:    []string{"search_memory", "memory_fts_search", "add_memory", "memory_scratchpad_get", "memory_scratchpad_set", "memory_stats"},
+	},
+	{
+		keywords: []string{"code", "symbol", "symbols", "reference", "references", "definition", "definitions", "ast", "repograph", "repomap", "search", "grep", "find"},
+		tools:    []string{"repograph_search", "repograph_find_references", "repograph_definitions", "repomap", "codebase_search", "grep"},
+	},
+	{
+		keywords: []string{"edit", "patch", "fix", "replace", "write", "refactor", "file", "read"},
+		tools:    []string{"apply_search_replace", "read_file", "edit", "write_file", "read", "write"},
+	},
+	{
+		keywords: []string{"session", "sessions", "swarm", "bus", "fleet", "worker", "coordinator", "harness", "doctor"},
+		tools:    []string{"session_bus", "harness_doctor"},
+	},
+	{
+		keywords: []string{"status", "health", "latency", "observability", "metrics", "billing", "quota", "mcp", "server", "servers", "tool", "tools"},
+		tools:    []string{"system_status", "billing_status", "mcp_list_tools", "mcp_call_tool", "mcp_status"},
+	},
+}
+
+// LexicalPredictTools deterministically ranks availableTools against query tokens and intent clusters in <0.2ms.
+func LexicalPredictTools(query string, availableTools []string, maxResults int) []string {
+	if len(availableTools) == 0 || maxResults <= 0 {
+		return []string{}
+	}
+	lowerQ := strings.ToLower(strings.TrimSpace(query))
+	if lowerQ == "" {
+		return []string{}
+	}
+
+	rawTokens := strings.FieldsFunc(lowerQ, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9')
+	})
+	tokens := make([]string, 0, len(rawTokens))
+	tokenSet := make(map[string]struct{}, len(rawTokens))
+	for _, tok := range rawTokens {
+		if len(tok) < 3 {
+			continue
+		}
+		if _, dup := tokenSet[tok]; !dup {
+			tokenSet[tok] = struct{}{}
+			tokens = append(tokens, tok)
 		}
 	}
-	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("LMStudio returned status %d", resp.StatusCode)
+	intentBoost := make(map[string]int, 16)
+	for _, cluster := range defaultIntentClusters {
+		matchedCluster := false
+		for _, kw := range cluster.keywords {
+			if _, ok := tokenSet[kw]; ok {
+				matchedCluster = true
+				break
+			}
+		}
+		if matchedCluster {
+			for rank, toolName := range cluster.tools {
+				boost := 12 - rank
+				if boost < 4 {
+					boost = 4
+				}
+				intentBoost[toolName] += boost
+			}
+		}
 	}
 
-	var response PredictiveLLMResponse
-	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
-		return nil, err
+	type scored struct {
+		name  string
+		score int
+		idx   int
+	}
+	candidates := make([]scored, 0, len(availableTools))
+	seen := make(map[string]struct{}, len(availableTools))
+	for idx, rawTool := range availableTools {
+		toolName := strings.TrimSpace(rawTool)
+		if toolName == "" {
+			continue
+		}
+		if _, dup := seen[toolName]; dup {
+			continue
+		}
+		seen[toolName] = struct{}{}
+
+		lowerTool := strings.ToLower(toolName)
+		baseTool := lowerTool
+		if pos := strings.LastIndex(lowerTool, "__"); pos >= 0 {
+			baseTool = lowerTool[pos+2:]
+		}
+
+		score := intentBoost[lowerTool] + intentBoost[baseTool]
+		toolParts := strings.FieldsFunc(baseTool, func(r rune) bool { return r == '_' || r == '-' })
+		for _, tok := range tokens {
+			if baseTool == tok || lowerTool == tok {
+				score += 25
+				continue
+			}
+			matchedPart := false
+			for _, part := range toolParts {
+				if part == tok {
+					score += 14
+					matchedPart = true
+					break
+				}
+				if len(tok) >= 4 && (strings.HasPrefix(part, tok) || strings.HasPrefix(tok, part)) && len(part) >= 4 {
+					score += 8
+					matchedPart = true
+					break
+				}
+			}
+			if !matchedPart && len(tok) >= 4 && strings.Contains(lowerTool, tok) {
+				score += 5
+			}
+		}
+
+		if score > 0 {
+			candidates = append(candidates, scored{name: toolName, score: score, idx: idx})
+		}
 	}
 
-	if len(response.Choices) == 0 {
-		return []string{}, nil
+	sort.Slice(candidates, func(i, j int) bool {
+		if candidates[i].score != candidates[j].score {
+			return candidates[i].score > candidates[j].score
+		}
+		return candidates[i].idx < candidates[j].idx
+	})
+
+	if len(candidates) > maxResults {
+		candidates = candidates[:maxResults]
 	}
-
-	rawContent := response.Choices[0].Message.Content
-	// Clean up any potential markdown wraps (e.g. ```json ... ```)
-	rawContent = strings.TrimPrefix(rawContent, "```json")
-	rawContent = strings.TrimPrefix(rawContent, "```")
-	rawContent = strings.TrimSuffix(rawContent, "```")
-	rawContent = strings.TrimSpace(rawContent)
-
-	var predictedTools []string
-	if err := json.Unmarshal([]byte(rawContent), &predictedTools); err != nil {
-		// Fallback to simple comma-separation parsing or return empty if LLM response is not formatted correctly
-		return []string{}, nil
+	out := make([]string, len(candidates))
+	for i, c := range candidates {
+		out[i] = c.name
 	}
-
-	return predictedTools, nil
+	return out
 }

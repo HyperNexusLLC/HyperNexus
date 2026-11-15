@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.79] - 2026-11-15
+
+### Added
+- **Go-native L1/L2 session bootstrap & RepoGraph JIT tool context (`go/internal/httpapi/session_context_handlers.go`, `tools_context_handlers.go`, `session_context_native_test.go`)**:
+  - Since the TypeScript `hypernexus-core` tRPC upstream was decommissioned (`HYPERNEXUS_TRPC_UPSTREAM == ""`), both `GET /api/sessions/context` (`/api/agent/session/context`) and `GET /api/tools/context` previously fell into hardcoded stub error branches that always returned `"No relevant prior memory was found."` (`SummaryCount: 0, ObservationCount: 0, MatchedPaths: []`).
+  - Implemented `buildLocalSessionBootstrap` (hydrating `ActiveGoal` and `LastObjective` from `scratchpad["goal"]`/`scratchpad["objective"]`, unwrapping `scratchpad["handoff:latest"]` JSON artifacts via `extractHandoffSummary`, unwrapping JSON-encoded `l2_vault` records via `unwrapStoredMemoryContent`, combining BM25 `FTSMemorySearch` + recent `l2_vault` rows + `localMemoryQueryResults`, and populating `ToolAdvertisementCount`) and `buildLocalToolContext` (populating `MatchedPaths` from `RepoGraphService.SearchSymbols` across snake_case/camelCase/namespaced tool names plus L2 FTS5 + agent-memory observations).
+- **Deterministic lexical + intent tool predictor & unreachable LLM circuit breaker (`go/internal/ai/predictive_injector.go`, `predictive_injector_test.go`, `go/internal/mcp/conversational_predictor.go`)**:
+  - `ai.PredictTools` previously dialed dead `http://localhost:4000` and `http://localhost:1234` with a `5s` timeout and no circuit breaker on every `/api/sessions/context`, `/api/tools/context`, and `/api/tools/suggest` call (`~300ms + ~300ms = ~600ms` of Windows `[::1]` IPv6 SYN stalls per request).
+  - Replaced `localhost` with `127.0.0.1` (`HYPERNEXUS_PREDICT_LLM_URL` override), added a pooled `150ms`-dial `*http.Client` + URL-keyed `60s` unreachable cooldown (`predictUnreachableUntil` and `ollamaUnreachableUntil` in `conversational_predictor.go`), and added `<0.2ms` deterministic `LexicalPredictTools` intent/token ranking over `availableTools`.
+
+### Fixed
+- **`POST /api/memory/context/save` `{goal, objective}` 503 failure in `pi` & `mimo` (`go/internal/httpapi/server.go`, `memory_context_local.go`)**: `hypernexus_session_context(action="set")` in `addons/pi/hypernexus.ts` and `addons/mimo/plugin/hypernexus/index.js` posted `{goal, objective}` without `content`, causing `localUpsertMemoryContext` to fail with `503 invalid argument`; `handleMemoryContextSave` now persists `goal`/`objective` directly into L1 `scratchpad` and synthesizes `content` (`id: "session-context"`).
+- **SQLite stat-guards, pre-indexed `catalogSearchCache` (`5,888` entries) & snapshot caching in `localDBTools`, `localCatalogSearch` & `buildToolSuggestionSnapshotWithLimit` (`go/internal/httpapi/server.go`, `tool_advertisements.go`)**: guarded `database.Open` with `os.Stat` (`size > 0`), replaced repeated per-keyword `database.Open("sqlite", "catalog.db")` full-table `LIKE` scans (`8x` per cold multi-word query = `~2,573ms`) with an mtime+size-keyed in-memory `catalogSearchCache` (`112` MCP servers + `5,776` active skills, `<1ms` per scan), and cached `db:local_tools`, `startup:status`, and `tool:suggest:snapshot` in `cacheService`.
+- **Antigravity `.agents/hooks/hn-hook.mjs` & `pi` `addons/pi/hypernexus.ts` context hooks**: added `NO_PROXY` loopback guard, live `/api/sessions/context` bootstrap injection, and read-only tool filtering (`PostToolUse` skips `read_file`/`grep_search`/etc. so `memories.json` isn't rewritten on every file read) in `hn-hook.mjs`; fixed inverted `isFirstTurn` check (`!event.systemPrompt.includes("## HyperNexus Integration")`), JSON-wrapped memory unwrapping in `tnFastSearch`, and structured `formatSessionContextSummary` in `addons/pi/hypernexus.ts`.
+
+---
+
 ## [1.0.78] - 2026-11-15
 
 ### Added

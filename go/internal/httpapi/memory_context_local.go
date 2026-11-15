@@ -261,6 +261,18 @@ func (s *Server) localMemoryQueryResults(query string, limit int) ([]map[string]
 // title, source, metadata, createdAt), so the get-side fallback reads it back.
 func (s *Server) localUpsertMemoryContext(payload map[string]any) (map[string]any, error) {
 	content := strings.TrimSpace(stringValue(payload["content"]))
+	goal := strings.TrimSpace(stringValue(firstNonEmptyString(payload["goal"], payload["activeGoal"])))
+	objective := strings.TrimSpace(stringValue(firstNonEmptyString(payload["objective"], payload["lastObjective"])))
+	if content == "" && (goal != "" || objective != "") {
+		parts := make([]string, 0, 2)
+		if goal != "" {
+			parts = append(parts, "Goal: "+goal)
+		}
+		if objective != "" {
+			parts = append(parts, "Objective: "+objective)
+		}
+		content = strings.Join(parts, "\n")
+	}
 	if content == "" {
 		return nil, os.ErrInvalid
 	}
@@ -270,6 +282,9 @@ func (s *Server) localUpsertMemoryContext(payload map[string]any) (map[string]an
 	}
 	if id == "" {
 		id = strings.TrimSpace(stringValue(payload["uuid"]))
+	}
+	if id == "" && (goal != "" || objective != "") && strings.TrimSpace(stringValue(payload["content"])) == "" {
+		id = "session-context"
 	}
 	contexts, err := s.localMemoryContexts()
 	if err != nil {

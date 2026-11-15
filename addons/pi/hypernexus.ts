@@ -78,6 +78,42 @@ async function tnFetchFastJson(path: string, signal?: AbortSignal): Promise<any 
  * category}` shape so callers don't care which backend served the results.
  * Never throws — returns [] on any failure.
  */
+function unwrapMemoryText(raw: any): string {
+  const s = typeof raw === "string" ? raw.trim() : "";
+  if (!s) return "";
+  if (s.startsWith("{") && s.endsWith("}")) {
+    try {
+      const obj = JSON.parse(s);
+      const body = String(obj?.content ?? obj?.summary ?? obj?.text ?? "").trim();
+      const title = String(obj?.title ?? "").trim();
+      if (body) {
+        return title && !body.toLowerCase().startsWith(title.toLowerCase()) ? `${title}: ${body}` : body;
+      }
+    } catch { /* plain text */ }
+  }
+  return s;
+}
+
+function formatSessionContextSummary(raw: any): string {
+  const d = raw?.data ?? raw;
+  if (!d || typeof d !== "object") return "Session context unavailable (kernel offline?).";
+  const parts: string[] = [];
+  const status = d?.startup?.status ?? (d?.startup?.ready ? "ready" : "degraded");
+  parts.push(`Status: ${status}`);
+  if (d?.activeGoal) parts.push(`Goal: ${String(d.activeGoal).slice(0, 320)}`);
+  if (d?.lastObjective) parts.push(`Objective: ${String(d.lastObjective).slice(0, 240)}`);
+  const prompt = String(d?.bootstrap?.prompt ?? "").trim();
+  if (prompt) parts.push(prompt.slice(0, 900));
+  const recTools = Array.isArray(d?.recommendedTools?.tools)
+    ? d.recommendedTools.tools
+    : Array.isArray(d?.recommendedTools) ? d.recommendedTools : [];
+  if (recTools.length > 0) {
+    const names = recTools.slice(0, 6).map((t: any) => typeof t === "string" ? t : (t?.name ?? t?.displayName ?? "")).filter(Boolean);
+    if (names.length > 0) parts.push(`Recommended tools: ${names.join(", ")}`);
+  }
+  return parts.join("\n").slice(0, 1500);
+}
+
 async function tnFastSearch(query: string, limit = 3, signal?: AbortSignal): Promise<any[]> {
   const q = (query || "").trim();
   if (!q) return [];
@@ -94,7 +130,7 @@ async function tnFastSearch(query: string, limit = 3, signal?: AbortSignal): Pro
   return data.map((d: any) => {
     const rec = d?.record ?? d;
     return {
-      content: rec?.content ?? rec?.text ?? "",
+      content: unwrapMemoryText(rec?.content ?? rec?.text ?? ""),
       tags: rec?.tags ?? [],
       category: rec?.category ?? "",
       score: d?.score,
@@ -217,7 +253,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("before_agent_start", async (event, ctx) => {
-    const isFirstTurn = event.systemPrompt.includes("HyperNexus");
+    const isFirstTurn = !event.systemPrompt.includes("## HyperNexus Integration");
     if (!isFirstTurn) {
       // Inject L2 context on subsequent turns
       // Fast path: never stall the turn waiting on the kernel.
@@ -231,38 +267,27 @@ export default function (pi: ExtensionAPI) {
       return;
     }
 
-    // First turn: full guidance + context
+    // First turn: full guidance + session bootstrap (goal, handoff, recent L2) + prompt FTS
     let memoryContext = "";
     try {
-      const res = { ok: true };
-      if (res.ok) {
-        const memories = await tnFastSearch(event.prompt.slice(0, 100), 5, ctx.signal);
-        if (Array.isArray(memories) && memories.length > 0) {
-          memoryContext = "\n\n## Relevant Past Context\n" + memories.slice(0, 5)
-            .map((m: any) => `  • ${(m.content ?? m.text ?? JSON.stringify(m)).slice(0, 200)}`)
-            .join("\n");
-        }
+      const [sessBody, memories] = await Promise.all([
+        tnFetchFastJson("/api/sessions/context", ctx.signal),
+        tnFastSearch(event.prompt.slice(0, 100), 5, ctx.signal),
+      ]);
+      const bootPrompt = String(sessBody?.data?.bootstrap?.prompt ?? sessBody?.bootstrap?.prompt ?? "").trim();
+      const blocks: string[] = [];
+      if (bootPrompt && !bootPrompt.endsWith("No relevant prior memory was found.")) {
+        blocks.push(bootPrompt.slice(0, 800));
+      }
+      if (Array.isArray(memories) && memories.length > 0) {
+        blocks.push(memories.slice(0, 5)
+          .map((m: any) => `  • ${(m.content ?? m.text ?? JSON.stringify(m)).slice(0, 200)}`)
+          .join("\n"));
+      }
+      if (blocks.length > 0) {
+        memoryContext = "\n\n## Relevant Past Context\n" + blocks.join("\n");
       }
     } catch { /* fallback */ }
-
-    if (!memoryContext) {
-      try {
-        const res = await tnFetch("/api/memory/list", {}, ctx.signal);
-        if (res.ok) {
-          const lb: any = await res.json();
-          const all: string[] = Array.isArray(lb) ? lb : (lb.memories ?? lb.data ?? []);
-          const q = event.prompt.toLowerCase().slice(0, 100);
-          const relevant = all.map(m => {
-            try { return { ...JSON.parse(m), raw: m }; }
-            catch { return { content: m, tags: [] }; }
-          }).filter(m => m.content?.toLowerCase().includes(q) || m.tags?.some((t: string) => t.toLowerCase().includes(q)))
-            .slice(0, 5);
-          if (relevant.length > 0) {
-            memoryContext = "\n\n## Relevant Past Context\n" + relevant.map(m => `  • ${m.content.slice(0, 200)}`).join("\n");
-          }
-        }
-      } catch { /* no memory */ }
-    }
 
     return { systemPrompt: event.systemPrompt + TN_SYSTEM_PROMPT + memoryContext };
   });
@@ -1269,7 +1294,7 @@ export default function (pi: ExtensionAPI) {
     async execute(_toolCallId, params, signal) {
       if (params.action === "get") {
         const body = await tnJson("/api/sessions/context", {}, signal).catch(() => null);
-        return { content: [{ type: "text", text: JSON.stringify((body as any)?.data ?? body).slice(0, 1500) }], structuredContent: { ok: true, value: JSON.stringify(body) } };
+        return { content: [{ type: "text", text: formatSessionContextSummary(body) }], structuredContent: { ok: true, value: JSON.stringify(body) } };
       }
       const ok = await tnOk("/api/memory/context/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ goal: params.goal ?? "", objective: params.objective ?? "" }) }, signal);
       return ok
@@ -2027,7 +2052,7 @@ export default function (pi: ExtensionAPI) {
     description: "Show current session context (goal, recent turns, active skills)",
     handler: async (_args, ctx) => {
       const body = await tnJson("/api/sessions/context").catch(() => tnJson("/api/agent/session/context").catch(() => null));
-      const text = body ? JSON.stringify(body).slice(0, 1500) : "Session context unavailable (kernel offline?).";
+      const text = body && Object.keys(body).length > 0 ? formatSessionContextSummary(body) : "Session context unavailable (kernel offline?).";
       ctx.ui.notify(`🗂️ Session context:\n${text}`, "info");
     },
   });
