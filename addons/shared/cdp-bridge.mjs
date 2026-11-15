@@ -6,9 +6,14 @@
  * poll the kernel session bus. Generalizes bin/cdp-send.mjs + bin/cdp.mjs.
  *
  *   node cdp-bridge.mjs tabs
- *   node cdp-bridge.mjs send --target muse|gemini|chatgpt --file <path>
- *   node cdp-bridge.mjs send --target muse|gemini|chatgpt --text "..."
- *   node cdp-bridge.mjs read --target muse|gemini|chatgpt [--chars 2000]
+ *   node cdp-bridge.mjs send --target muse|gemini|chatgpt [--url <substr>] --file <path>
+ *   node cdp-bridge.mjs send --target muse|gemini|chatgpt [--url <substr>] --text "..."
+ *   node cdp-bridge.mjs read --target muse|gemini|chatgpt [--url <substr>] [--chars 2000]
+ *
+ * Canonical Muse thread: https://muse.ai/thread/8f3e8782-3a1b-4afe-8520-2c81819e195b
+ * (override via MUSE_THREAD_URL env or --url). If the target Muse thread is not
+ * yet open in Edge CDP, cdp-bridge opens it in a new tab automatically rather
+ * than posting into a generic https://muse.ai/ home tab.
  *
  * INPUT:  muse    = textarea value-setter + Enter key events (synchronous
  *                   evaluate; background tabs throttle timers).
@@ -37,13 +42,48 @@ function listTabs() {
   } catch (e) { fail("CDP tab list failed (is msedge --remote-debugging-port=9222 running?): " + e.message); }
 }
 const VALID_TARGETS = new Set(["muse", "gemini", "chatgpt"]);
-function findTab(target) {
-  const tabs = listTabs().filter((t) => t.type === "page");
-  const tab = target === "muse"
-    ? tabs.find((t) => t.url.includes("muse.ai"))
-    : target === "gemini"
-      ? tabs.find((t) => t.url.includes("gemini.google.com"))
-      : tabs.find((t) => t.url.includes("chatgpt.com") || t.url.includes("chat.openai.com"));
+const DEFAULT_MUSE_THREAD_URL =
+  process.env.MUSE_THREAD_URL || "https://muse.ai/thread/8f3e8782-3a1b-4afe-8520-2c81819e195b";
+
+function openNewCdpTab(targetUrl) {
+  try {
+    return JSON.parse(execSync(`curl.exe -s -m 15 -X PUT "${CDP}/json/new?${targetUrl}"`).toString());
+  } catch (e) {
+    fail(`failed to open ${targetUrl} in Edge CDP (${CDP}): ${e.message}`);
+  }
+}
+
+async function findTab(target, { needComposer = false } = {}) {
+  const urlOverride = opt("--url");
+  let tabs = listTabs().filter((t) => t.type === "page");
+  if (target === "muse") {
+    const want = urlOverride || DEFAULT_MUSE_THREAD_URL;
+    let tab = tabs.find((t) => t.url.includes(want));
+    if (!tab && /^https?:\/\//.test(want)) {
+      openNewCdpTab(want);
+      for (let i = 0; i < 30; i++) {
+        await sleep(1000);
+        tabs = listTabs().filter((t) => t.type === "page");
+        tab = tabs.find((t) => t.url.includes(want));
+        if (tab) {
+          try {
+            const ready = await evaluate(
+              tab,
+              needComposer
+                ? `Boolean(document.readyState === 'complete' && document.querySelector('textarea'))`
+                : `document.readyState === 'complete' && document.body && document.body.innerText.length > 40`,
+            );
+            if (ready) break;
+          } catch { /* wait for load */ }
+        }
+      }
+    }
+    if (!tab) fail(`no muse tab matching ${want} open in Edge (CDP ${CDP})`);
+    return tab;
+  }
+  const tab = target === "gemini"
+    ? tabs.find((t) => urlOverride ? t.url.includes(urlOverride) : t.url.includes("gemini.google.com"))
+    : tabs.find((t) => urlOverride ? t.url.includes(urlOverride) : (t.url.includes("chatgpt.com") || t.url.includes("chat.openai.com")));
   if (!tab) fail(`no ${target} tab open in Edge (CDP ${CDP})`);
   return tab;
 }
@@ -120,9 +160,10 @@ async function dispatchEnterOnComposer(tab) {
 // bus:acked:<sha256-12>; after a confirmed send, record it. Best-effort:
 // if the kernel is unreachable the send proceeds and says so.
 const KERNEL = (process.env.HYPERNEXUS_URL || "http://127.0.0.1:7778").replace(/\/$/, "");
-const ackKeyOf = (target, text) => "bus:acked:" + createHash("sha256").update(target + "\n" + text).digest("hex").slice(0, 12);
-async function ackGuard(target, text) {
-  const key = ackKeyOf(target, text);
+const ackKeyOf = (target, tabUrl, text) =>
+  "bus:acked:" + createHash("sha256").update(target + "@" + (tabUrl || "") + "\n" + text).digest("hex").slice(0, 12);
+async function ackGuard(target, tabUrl, text) {
+  const key = ackKeyOf(target, tabUrl, text);
   try {
     const r = await fetch(KERNEL + "/api/memory/scratchpad/get");
     if (r.status === 200) {
@@ -152,11 +193,11 @@ async function cmdSend() {
   const file = opt("--file");
   const text = file ? readFileSync(file, "utf8").trim() : opt("--text");
   if (!text) fail("send needs --file <path> or --text \"...\"");
-  const guard = await ackGuard(target, text);
+  const tab = await findTab(target, { needComposer: true });
+  const guard = await ackGuard(target, tab.url, text);
   if (guard.blocked && !process.argv.includes("--force")) {
-    fail(`already delivered to ${target} (${guard.key}); not re-sending. Use --force to override.`);
+    fail(`already delivered to ${target} (${tab.url}, ${guard.key}); not re-sending. Use --force to override.`);
   }
-  const tab = findTab(target);
   if (target === "muse") {
     const js = `
 (() => {
@@ -240,13 +281,13 @@ async function cmdSend() {
     if (r !== "CLICKED" && r !== "ENTER") fail("chatgpt send failed: " + r);
   }
   await ackRecord(guard.key, target, text.length);
-  process.stdout.write(JSON.stringify({ ok: true, target, sent: text.length, ackKey: guard.key }) + "\n");
+  process.stdout.write(JSON.stringify({ ok: true, target, url: tab.url, sent: text.length, ackKey: guard.key }) + "\n");
 }
 async function cmdRead() {
   const target = opt("--target");
   if (!VALID_TARGETS.has(target)) fail("read needs --target muse|gemini|chatgpt");
   const chars = Number(opt("--chars") || 2000);
-  const tab = findTab(target);
+  const tab = await findTab(target);
   const text = await evaluate(tab, `document.body.innerText.slice(-${chars})`);
   process.stdout.write(JSON.stringify({ ok: true, target, title: tab.title, url: tab.url, text }) + "\n");
 }

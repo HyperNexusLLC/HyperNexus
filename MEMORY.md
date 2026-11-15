@@ -3,6 +3,8 @@
 ## Critical Architecture Lessons
 ### 24-hour Meta OAuth cliff & multi-store auto-mint (`2026-11-14, v1.0.73`)
 
+- **Canonical Muse CDP coordination thread (`2026-11-14`)**: Always coordinate with `https://muse.ai/thread/8f3e8782-3a1b-4afe-8520-2c81819e195b` (pinned as default in `addons/shared/cdp-bridge.mjs`, `bin/cdp-send.mjs`, `bin/cdp.mjs`, and `bin/muse-coordinate.mjs`, overrideable via `MUSE_THREAD_URL` or `--url`; auto-opens in a dedicated Edge CDP `:9222` tab) — never post HyperNexus status updates into the generic `https://muse.ai/` home/Messenger tab.
+
 - **Why harnesses failed with `401`/`403` after 24 hours**: Meta Model API keys minted from `POST https://api.meta.ai/muse-code/key` (`.meta.access` / `api_key`) expire after ~24h, AND `~/.pi/agent/auth.json` can hold a stale identity token while `~/.config/muse/auth.json` (`providers.meta.access_token`) holds a live OAuth login. Both `addons/shared/bin/meta-muse-key.mjs` and the Go kernel (`resolveMetaAccessToken` in `go/internal/httpapi/anthropic_compat.go`) now cascade across `pi`, `muse`, `prime`, and `jcode` OAuth stores, mint fresh ~24h keys dynamically (with 1x automatic refresh-and-retry on upstream `401` in both `/v1/messages` and `/v1/chat/completions` + `/v1/responses`), and atomically heal `~/.pi/agent/auth.json` while preserving all sibling keys.
 - **Anthropic shim prefix & attestation parity**: `handleAnthropicMessages` must call `normalizeMetaModel(model)` (stripping `meta/`, `openai/`, `anthropic/`) and include `read_file`/`write_file`/`edit_file` in `metaDeniedTools` + `retryBodyForDenied` on `403 client_attestation_denied`.
 

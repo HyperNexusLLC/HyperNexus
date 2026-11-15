@@ -67,7 +67,8 @@ function readMuseReply() {
 	// Reuse the working bin/cdp.mjs tool (which resolves playwright + connects over CDP)
 	// instead of an inline node -e script (which can't resolve playwright from [eval]).
 	try {
-		const out = execFileSync('node', ['bin/cdp.mjs', 'muse.ai', 'document.body.innerText'], {
+		const targetUrl = process.env.MUSE_THREAD_URL || 'https://muse.ai/thread/8f3e8782-3a1b-4afe-8520-2c81819e195b';
+		const out = execFileSync('node', ['bin/cdp.mjs', targetUrl, 'document.body.innerText'], {
 			encoding: 'utf8', timeout: 30000,
 		});
 		const raw = out.trim();
