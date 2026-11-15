@@ -685,6 +685,9 @@ func (s *MCPServer) callTool(name string, args map[string]any) ToolResult {
 	case "mcp_server_test":
 		return tnKernelServerTest(s.tnKernelURL, args)
 	case "system_status":
+		if summary, sErr := tnKernelGetRaw(s.tnKernelURL + "/api/observability/summary"); sErr == nil && strings.Contains(summary, `"ok":true`) {
+			return ToolResult{Content: []TextContent{{Type: "text", Text: summary}}}
+		}
 		health, _ := tnKernelGetRaw(s.tnKernelURL + "/health")
 		return ToolResult{Content: []TextContent{{Type: "text", Text: health}}}
 	case "billing_status":

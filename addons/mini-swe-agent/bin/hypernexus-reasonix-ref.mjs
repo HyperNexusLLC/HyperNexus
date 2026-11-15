@@ -619,8 +619,17 @@ async function runTool(name, args = {}) {
     }
     case "code_search": {
       const m = String(a.mode || "symbols");
-      const res = await kernel(`/api/mcp/native/search?query=${encodeURIComponent(`${m} ${clamp(String(a.query), 160)}`)}&limit=${Math.min(25, Number(a.limit) || 10)}`, { budget: FAST_BUDGET });
-      return { content: JSON.stringify(unwrap(res) ?? res.error, null, 2) };
+      const q = clamp(String(a.query), 160);
+      const lim = Math.min(25, Number(a.limit) || 10);
+      if (m !== "files") {
+        const ep = m === "definitions" ? "/api/repograph/definitions" : m === "references" ? "/api/repograph/references" : "/api/repograph/search";
+        const param = m === "symbols" ? `q=${encodeURIComponent(q)}&limit=${lim}` : `symbol=${encodeURIComponent(q)}&limit=${lim}`;
+        const rg = await kernel(`${ep}?${param}`, { budget: FAST_BUDGET });
+        const rgData = unwrap(rg);
+        if (rg.ok && Array.isArray(rgData) && rgData.length > 0) return { content: JSON.stringify(rgData, null, 2) };
+      }
+      const fb = await kernel("/api/agent/tool", { method: "POST", body: { name: "codebase_search", args: { query: q } }, budget: FAST_BUDGET });
+      return { content: JSON.stringify(unwrap(fb) ?? fb.error, null, 2) };
     }
     case "knowledge_graph": {
       const [graph, relations] = await Promise.all([

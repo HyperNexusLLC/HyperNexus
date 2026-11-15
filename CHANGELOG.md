@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.76] - 2026-11-15
+
+### Added
+- **9 native kernel compatibility & observability routes (`go/internal/httpapi/compat_routes.go`)**: cross-referencing all `748` Go kernel routes against every `/api/*` reference across `addons/`, `extensions/`, `.claude/`, `.cursor/`, and `.agents/` uncovered `9` unregistered (`404`) endpoints actively called by extensions and skill overlays. Implemented and registered:
+  - `GET /api/routes` (`?category=&q=` filterable catalog merging `handleAPIIndex` + native RepoGraph, session-bus, FTS5, and observability routes — lighting up `pi`, `maki`, `mimo` TUI, and `hax` `hn.mjs routes`),
+  - `GET /api/observability/summary` (`<2ms` unified health + `l2Vault`/`ftsIndexed`/`scratchpadKeys` counts + `repograph` summary + `memoriesJson`/`embedCache`/`vecCache` hit-rate stats + top-route `latency` histograms),
+  - `GET /api/memory/stats`, `POST|PUT /api/memory/update` (in-place update across both `l2_vault`+`FTS5` and `memories.json` preserving wrapped JSON metadata), `DELETE|POST /api/memory/delete` (by `id` or `tag` across `l2_vault`, `FTS5`, `scratchpad`, and `memories.json`), `POST /api/memory/extract-relations`, `GET|POST /api/memory/handoff`, `GET /api/code/symbols`, and `GET|POST /api/code/repomap`.
+- **Enriched `/api/system/overview`, `/api/system/status`, and MCP `system_status`**: `handleSystemOverview` (`system_overview_handler.go`) now populates live `memory` (`count`, `l2Vault`, `ftsIndexed`, `scratchpadKeys`), `repograph`, `caches`, and `latency` instead of hardcoded `memory.count: 0`, and both `HandleSystemStatus` (`console_parity.go`) and `mcp_server.go` (`system_status`) return `/api/observability/summary` (with `/health` fallback) while keeping all top-level `/health` keys backward-compatible.
+
+### Fixed
+- **Remaining `code_search` -> `/api/mcp/native/search` misroutes across `opencode`, `reasonix`, `mimo`, and `mini-swe-agent`**: updated `code_search` (and `opencode`'s `ctx.websearch` provider + `rpc.js` `KERNEL` bindings) in `addons/opencode/plugin/hypernexus/index.js`, `addons/reasonix/runtime/bin/hypernexus-reasonix.mjs`, `addons/mimo/plugin/hypernexus/index.js`, `addons/mini-swe-agent/bin/hypernexus-opencode-ref.js`, and `addons/mini-swe-agent/bin/hypernexus-reasonix-ref.mjs` to query `/api/repograph/{search,definitions,references}` with `codebase_search` fallback.
+- **In-place `hn.mjs update` & native `hn.mjs routes|stats|status`**: `addons/hax/hn.mjs` now performs ID-preserving in-place updates via `POST /api/memory/update`, queries native `GET /api/routes` and `GET /api/memory/stats`, and includes `/api/observability/summary` in `hn.mjs status` (with automatic fallbacks for older kernels).
+- **Loopback `NO_PROXY` hardening (`127.0.0.1,localhost,::1`)**: added automatic `NO_PROXY`/`no_proxy` loopback bypass at startup in `addons/shared/cdp-bridge.mjs`, `addons/shared/session-bus.mjs`, `addons/shared/fleet-ctl.mjs`, `addons/hax/hn.mjs`, and `addons/opencode/plugin/hypernexus/index.js` so ambient `HTTP_PROXY` settings never hijack local `:7778`/`:7779`/`:9222` sidecar calls.
+
+---
+
 ## [1.0.75] - 2026-11-15
 
 ### Added

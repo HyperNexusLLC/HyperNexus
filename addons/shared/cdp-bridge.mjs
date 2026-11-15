@@ -32,6 +32,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+// Ensure loopback sidecars (:7778, :7779, :9222) bypass ambient HTTP_PROXY in sandboxed shells.
+for (const _k of ["NO_PROXY", "no_proxy"]) {
+  const _cur = process.env[_k] || "";
+  const _need = ["127.0.0.1", "localhost", "::1"].filter((h) => !_cur.includes(h));
+  if (_need.length) process.env[_k] = _cur ? `${_cur},${_need.join(",")}` : _need.join(",");
+}
+
 // Strip Muse's right-hand status/scheduled-tasks/history drawer from body.innerText
 // before slicing the tail, so --chars N returns 100% pure thread conversation
 // instead of ~3,200 chars of trailing sidebar noise. Pass --raw to disable.

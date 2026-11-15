@@ -93,8 +93,11 @@ func HandleBillingStatus(ctx context.Context, args map[string]interface{}) (Tool
 	return kernelGet("/api/billing/status")
 }
 
-// HandleSystemStatus — system_status: kernel health summary.
+// HandleSystemStatus — system_status: kernel health + RepoGraph/cache/latency summary.
 func HandleSystemStatus(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	if resp, summaryErr := kernelGet("/api/observability/summary"); summaryErr == nil && !resp.IsError && len(resp.Content) > 0 && strings.Contains(resp.Content[0].Text, `"ok":true`) {
+		return resp, nil
+	}
 	return kernelGet("/health")
 }
 

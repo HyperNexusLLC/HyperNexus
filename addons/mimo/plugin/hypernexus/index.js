@@ -496,8 +496,15 @@ export const server = async (input, options = {}) => {
           try { if (context && context.metadata) context.metadata({ title: `Code ${args.mode || "symbols"}: ${String(args.query).slice(0, 40)}` }); } catch { /* ignore */ }
           const mode = args.mode || "symbols";
           const limit = args.limit || 10;
-          const r = await hnFetch(`/api/mcp/native/search?query=${encodeURIComponent(`${mode} ${args.query}`)}&limit=${limit}`, { budget: FAST_BUDGET });
-          return { output: JSON.stringify(summarize(r, "code search"), null, 2) };
+          const ep = mode === "definitions" ? "/api/repograph/definitions" : mode === "references" ? "/api/repograph/references" : "/api/repograph/search";
+          const param = mode === "symbols" ? `q=${encodeURIComponent(args.query)}&limit=${limit}` : `symbol=${encodeURIComponent(args.query)}&limit=${limit}`;
+          const r = await hnFetch(`${ep}?${param}`, { budget: FAST_BUDGET });
+          const data = r.data && r.data.data !== undefined ? r.data.data : r.data;
+          if (r.ok && Array.isArray(data) && data.length > 0) {
+            return { output: JSON.stringify(summarize(r, "code search"), null, 2) };
+          }
+          const fb = await hnFetch("/api/agent/tool", { method: "POST", body: { name: "codebase_search", args: { query: args.query } }, budget: FAST_BUDGET });
+          return { output: JSON.stringify(summarize(fb, "code search"), null, 2) };
         },
       }),
 

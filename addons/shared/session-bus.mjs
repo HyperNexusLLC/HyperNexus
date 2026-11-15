@@ -26,6 +26,13 @@
  * Node stdlib only. JSON on stdout; errors to stderr with exit 1.
  * This driver defines no shell tool names or descriptions (Meta 403 guard).
  */
+// Ensure loopback sidecars (:7778, :7779, :9222) bypass ambient HTTP_PROXY in sandboxed shells.
+for (const _k of ["NO_PROXY", "no_proxy"]) {
+  const _cur = process.env[_k] || "";
+  const _need = ["127.0.0.1", "localhost", "::1"].filter((h) => !_cur.includes(h));
+  if (_need.length) process.env[_k] = _cur ? `${_cur},${_need.join(",")}` : _need.join(",");
+}
+
 const BASE = (process.env.HYPERNEXUS_URL || "http://127.0.0.1:7778").replace(/\/$/, "");
 const TIMEOUT = Number(process.env.HN_TIMEOUT_MS || 45000);
 const TAGS = ["session-bus"];
