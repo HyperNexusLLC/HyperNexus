@@ -46,6 +46,7 @@ func HandleWriteFileAlias(ctx context.Context, args map[string]interface{}) (Too
 	if writeErr := os.WriteFile(path, []byte(content), 0644); writeErr != nil {
 		return err(fmt.Sprintf("write failed: %v", writeErr))
 	}
+	invalidateRepomapCache()
 	return ok(fmt.Sprintf("Wrote %d bytes to %s", len(content), path))
 }
 
@@ -120,6 +121,7 @@ func HandleEdit(ctx context.Context, args map[string]interface{}) (ToolResponse,
 	if writeErr := os.WriteFile(path, []byte(content), 0644); writeErr != nil {
 		return err(fmt.Sprintf("edit write failed: %v", writeErr))
 	}
+	invalidateRepomapCache()
 	return ok(fmt.Sprintf("Applied %d edit(s) to %s", applied, path))
 }
 

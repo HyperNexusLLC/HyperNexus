@@ -10,7 +10,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	foundationrepomap "gitlab.com/HyperNexusLLC/HyperNexus/foundation/repomap"
 )
@@ -165,7 +169,17 @@ func HandleWriteFile(ctx context.Context, args map[string]interface{}) (ToolResp
 	if writeErr := os.WriteFile(path, []byte(content), 0644); writeErr != nil {
 		return err(fmt.Sprintf("write failed: %v", writeErr))
 	}
+	invalidateRepomapCache()
 	return ok(fmt.Sprintf("Wrote %d bytes to %s", len(content), path))
+}
+
+var grepSkipDirs = map[string]bool{
+	".git": true, ".hg": true, ".svn": true,
+	"node_modules": true, ".next": true, ".next-dev": true, ".next-build": true,
+	".turbo": true, "dist": true, "build": true, "target": true, "coverage": true,
+	"vendor": true, ".hypernexus": true, ".tormentnexus": true, ".venv": true,
+	"venv": true, "__pycache__": true, "lancedb": true, ".cache": true,
+	"archive": true, "bin": true, "mcpimpl": true, "_disabled": true, "_pending": true,
 }
 
 // HandleGrep searches file contents for a pattern.
@@ -179,16 +193,21 @@ func HandleGrep(ctx context.Context, args map[string]interface{}) (ToolResponse,
 		path = "."
 	}
 	var results []string
-	filepath.Walk(path, func(fpath string, info os.FileInfo, walkErr error) error {
+	_ = filepath.Walk(path, func(fpath string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil {
 			return nil
 		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if info.IsDir() {
-			name := info.Name()
-			if name == ".git" || name == "node_modules" || name == ".next" || name == "dist" {
+			if grepSkipDirs[info.Name()] && fpath != path {
 				return filepath.SkipDir
 			}
 			return nil
+		}
+		if len(results) >= 30 {
+			return filepath.SkipAll
 		}
 		if info.Size() > 1024*1024 { // skip files > 1MB
 			return nil
@@ -200,6 +219,9 @@ func HandleGrep(ctx context.Context, args map[string]interface{}) (ToolResponse,
 		if strings.Contains(string(data), pattern) {
 			rel, _ := filepath.Rel(path, fpath)
 			results = append(results, rel)
+			if len(results) >= 30 {
+				return filepath.SkipAll
+			}
 		}
 		return nil
 	})
@@ -235,6 +257,24 @@ func HandleFind(ctx context.Context, args map[string]interface{}) (ToolResponse,
 	return ok(strings.Join(matches, "\n"))
 }
 
+const repomapCacheTTL = 20 * time.Second
+
+type cachedRepomapEntry struct {
+	text      string
+	expiresAt time.Time
+}
+
+var repomapCache struct {
+	mu      sync.RWMutex
+	entries map[string]cachedRepomapEntry
+}
+
+func invalidateRepomapCache() {
+	repomapCache.mu.Lock()
+	repomapCache.entries = nil
+	repomapCache.mu.Unlock()
+}
+
 // HandleRepomap generates a ranked repository map.
 func HandleRepomap(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
 	baseDir, _ := getString(args, "dir")
@@ -256,7 +296,8 @@ func HandleRepomap(ctx context.Context, args map[string]interface{}) (ToolRespon
 	includeTests, _ := getBool(args, "include_tests")
 
 	toStringSlice := func(v interface{}) []string {
-		if arr, ok := v.([]interface{}); ok {
+		switch arr := v.(type) {
+		case []interface{}:
 			out := make([]string, 0, len(arr))
 			for _, item := range arr {
 				if s, ok := item.(string); ok {
@@ -264,20 +305,56 @@ func HandleRepomap(ctx context.Context, args map[string]interface{}) (ToolRespon
 				}
 			}
 			return out
+		case []string:
+			out := make([]string, len(arr))
+			copy(out, arr)
+			return out
 		}
 		return nil
 	}
 
+	mentionedFiles := toStringSlice(args["mention_file"])
+	mentionedIdents := toStringSlice(args["mention_ident"])
+
+	absKey, absErr := filepath.Abs(baseDir)
+	if absErr != nil {
+		absKey = baseDir
+	}
+	sortedFiles := append([]string(nil), mentionedFiles...)
+	sort.Strings(sortedFiles)
+	sortedIdents := append([]string(nil), mentionedIdents...)
+	sort.Strings(sortedIdents)
+	cacheKey := absKey + "|" + strconv.Itoa(maxFiles) + "|" + strconv.FormatBool(includeTests) + "|" + strings.Join(sortedFiles, ",") + "|" + strings.Join(sortedIdents, ",")
+
+	now := time.Now()
+	repomapCache.mu.RLock()
+	if entry, hit := repomapCache.entries[cacheKey]; hit && now.Before(entry.expiresAt) {
+		repomapCache.mu.RUnlock()
+		return ok(entry.text)
+	}
+	repomapCache.mu.RUnlock()
+
 	result, genErr := foundationrepomap.Generate(ctx, foundationrepomap.Options{
 		BaseDir:         baseDir,
-		MentionedFiles:  toStringSlice(args["mention_file"]),
-		MentionedIdents: toStringSlice(args["mention_ident"]),
+		MentionedFiles:  mentionedFiles,
+		MentionedIdents: mentionedIdents,
 		MaxFiles:        maxFiles,
 		IncludeTests:    includeTests,
 	})
 	if genErr != nil {
 		return err(fmt.Sprintf("repomap failed: %v", genErr))
 	}
+
+	repomapCache.mu.Lock()
+	if repomapCache.entries == nil || len(repomapCache.entries) >= 64 {
+		repomapCache.entries = make(map[string]cachedRepomapEntry, 16)
+	}
+	repomapCache.entries[cacheKey] = cachedRepomapEntry{
+		text:      result.Map,
+		expiresAt: time.Now().Add(repomapCacheTTL),
+	}
+	repomapCache.mu.Unlock()
+
 	return ok(result.Map)
 }
 
@@ -312,6 +389,7 @@ func HandleApplySearchReplace(ctx context.Context, args map[string]interface{}) 
 	if writeErr := os.WriteFile(filePath, []byte(newContent), 0644); writeErr != nil {
 		return err(fmt.Sprintf("write failed: %v", writeErr))
 	}
+	invalidateRepomapCache()
 	return ok(fmt.Sprintf("Applied search/replace to %s", filePath))
 }
 

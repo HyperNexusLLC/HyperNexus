@@ -17,18 +17,25 @@ Invoke with `/skill:hypernexus`. Freebuff loads this skill from `.agents/skills/
 - When you need a capability you don't have → discover tools (`mcp_list_servers` / `mcp_list_tools`, semantic `GET /api/mcp/tools/search?query=`) then route (`mcp_call_tool`)
 - When the user asks about system health, billing, or the repo → `system_status`, `billing_status`, `repomap`, `codebase_search`
 
-## Freebuff Tools (via the hypernexus MCP server, 58 tools)
+## Freebuff Tools (via the hypernexus MCP server, 71 tools / 69 parity-only)
 
 The MCP server (`.agents/mcp.json`, stdio `hypernexus mcp`) exposes these exact tool names. Prefer the MCP tool; the HTTP fallback works even when MCP is unreachable.
 
 | MCP tool | Purpose | HTTP fallback |
 |---|---|---|
-| `search_memory` | Semantic + keyword memory search (vector+FTS; slow ~6s on cold start, fast after warmup) | `GET /api/memory/search?query=` / `GET /api/memory/fts-search?q=` (fast, ~15ms) |
-| `add_memory` | Store a fact / decision (content, tags, category) | `POST /api/memory/add` |
+| `memory_fts_search` | Fast (~15ms) SQLite FTS5 keyword/phrase memory search | `GET /api/memory/fts-search?q=` |
+| `search_memory` | Semantic + keyword memory search (vector+FTS) | `GET /api/memory/search?query=` |
+| `add_memory` | Store a fact / decision (content, tags, category) | `POST /api/memory/facts/add` |
 | `delete_memory` | Delete a memory by id | `DELETE /api/memory/delete?id=` |
-| `memory_stats` | Tier counts: vault / scratchpad / relations | `GET /api/memory/stats` |
-| `memory_scratchpad_get` / `memory_scratchpad_set` / `memory_scratchpad_append` | L1 working memory (goal, persona, human) | `GET/POST /api/memory/scratchpad/*` |
+| `memory_stats` / `memory_maintenance` | Tier counts & lossless deduplication/compaction | `GET /api/agent-memory/stats`, `POST /api/memory/maintenance/run` |
+| `memory_scratchpad_get` / `memory_scratchpad_set` / `memory_scratchpad_append` | L1 working memory (goal, objective, persona, human) | `GET/POST /api/memory/scratchpad/*` |
 | `memory_extract_relations` / `memory_extract_relations_batch` | Knowledge graph: entities + relations | `POST /api/memory/extract-relations` |
+| `session_context` | Get L1/L2 session bootstrap context or set active goal & objective | `GET /api/sessions/context` |
+| `imported_sessions` | List, search, inspect (`get`), or scan cross-harness archived sessions | `GET /api/sessions/imported/list` |
+| `session_bus` | Cross-session bus (`register`, `sessions`, `send`, `inbox`, `reply`, `ack`, `thread`) | `GET/POST /api/sessions/bus/*` |
+| `tool_context` | JIT RepoGraph symbol paths and L2 usage context for a tool/symbol | `GET /api/tools/context?toolName=` |
+| `observability_summary` / `harness_doctor` | Kernel health, cache hit-rates, route latencies, and 39-harness readiness | `GET /api/observability/summary`, `GET /api/harness/doctor` |
+| `repograph_search` / `repograph_find_references` / `repograph_definitions` / `repograph_stats` | AST symbol search, cross-file references, and definitions | `GET /api/repograph/*` |
 | `mcp_list_servers` | Live MCP server inventory | `GET /api/mcp/servers` |
 | `mcp_list_tools` | Tool inventory across connected servers | `GET /api/mcp/tools` |
 | `mcp_status` | Bridge status: connected count, fallback | `GET /api/mcp/status` |
@@ -40,7 +47,7 @@ The MCP server (`.agents/mcp.json`, stdio `hypernexus mcp`) exposes these exact 
 | `codebase_search` | symbols / definitions / references (empty result when kernel catalog has no match) | `GET /api/mcp/native/search?query=` |
 | `codebase_outline` | Symbol outline for a file | — |
 | `repomap` | Ranked repo map with symbol summaries | — |
-| `read` / `write` / `edit` / `find` / `grep` / `ls` (+ `read_file` / `write_file` / `search` / `run_shell_command` / `bash` / `apply_search_replace`) | File + shell access through the kernel | local tools |
+| `read` / `write` / `edit` / `find` / `grep` / `ls` | File access | local tools |
 | `code_interpreter` | Run python/node snippets (stateful session) | — |
 | `add_bookmark` | Save URL with title + tags | — |
 | `jira_create_issue` / `confluence_search` | Atlassian integration | — |

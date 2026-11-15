@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.83] - 2026-11-15
+
+### Added
+- **Per-recipient `session_bus` broadcast acknowledgment (`ack`) and `limit` / `since` / `exclude_self` filtering (`go/internal/httpapi/session_bus_handlers.go`, `server.go`, `go/internal/tools/kernel_bridge.go`, `tool_schemas.go`, `go/cmd/tormentnexus/mcp_server.go`, `addons/shared/session-bus.mjs`, `test-session-bus.mjs`)**:
+  - Added `POST /api/sessions/bus/ack` (`bus:ack:<id>:<msgId>`, supporting `msg`, `msgs`, or `all: true`), per-recipient `to: "*"` broadcast clearing on `ack` or recipient `reply` (preserving broadcast visibility for un-acked peers while eliminating historical broadcast accumulation), and `?limit=`, `?since=` (Unix s/ms, RFC3339, or durations like `15m`/`1h`/`24h`/`7d`), and `?excludeSelf=1` filtering across `inbox`, `thread`, `ack`, `addons/shared/session-bus.mjs`, and MCP `session_bus`.
+- **71-tool Go-native MCP documentation sync across `hn-session`, `hn-context`, `hn-status`, and `hypernexus` skills (`addons/freebuff/`, `addons/open-interpreter/`, `addons/codex/`, `.agents/skills/`, `.agent/skills/hypernexus/SKILL.md`)**:
+  - Updated command and core skills to leverage `session_context`, `imported_sessions`, `tool_context`, `memory_fts_search`, `memory_maintenance`, `observability_summary`, `harness_doctor`, and `session_bus` (`ack` / `exclude_self`).
+
+### Fixed
+- **Eliminated `413ms` `60s` predictor cooldown-expiry foreground stalls & `startup:status` cold/expiry contention (`go/internal/ai/predictive_injector.go`, `go/internal/mcp/conversational_predictor.go`, `go/internal/httpapi/server.go`, `session_context_handlers.go`, `startup_handlers.go`, `go/internal/harnesses/registry.go`)**:
+  - Moved unconfigured default predictor (`127.0.0.1:4000`, `127.0.0.1:1234`) and Ollama (`127.0.0.1:11434`) liveness checks onto non-blocking singleflight background TCP probes so offline ports never stall foreground `GET /api/sessions/context` or `/api/tools/suggest` requests when `60s` cooldowns expire.
+  - Decoupled `loadArchivedImportedSessionRecords()` from `buildStartupStatus()` in `PreWarmCaches()`, added `60s` fresh / `5m` stale-while-revalidate (`startup:status:stale`) background refresh in `cachedOrFreshStartupStatus`, deduplicated `localExecutionEnvironment` to a single `DetectAll` pass, and stat-cached `harnesses.hypernexusToolNames`.
+- **High-signal, write-coherent cached `repomap` and bounded parity `grep` (`go/foundation/repomap/repomap.go`, `go/internal/tools/server.go`, `file_ops_extra.go`)**:
+  - Excluded generated/runtime directories (`mcpimpl`, `vendor`, `.hypernexus`, `.tormentnexus`, `.next-dev`, `.next-build`, `.turbo`, `lancedb`, `archive`, `bin`, `_disabled`, `_pending`) and `> 512 KB` minified bundles in `repomap.Generate`, added `filepath.SkipAll` + context cancellation + skip dirs in `HandleGrep`, and added a `20s` TTL RAM cache in `HandleRepomap` automatically invalidated by `write`, `write_file`, `edit`, and `apply_search_replace`.
+
+---
+
 ## [1.0.82] - 2026-11-15
 
 ### Added

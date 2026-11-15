@@ -8,10 +8,9 @@ description: "Report HyperNexus kernel health, MCP bridge inventory, memory stat
 
 Report HyperNexus control-plane status, without taking any action:
 
-1. Kernel liveness and version — `hypernexus MCP system_status` (fallback:
-   `curl -s http://127.0.0.1:7778/health`).
-2. MCP bridge inventory — `hypernexus MCP mcp_status` (servers connected, tool count).
-3. Memory tiers — `hypernexus MCP memory_stats` (L2 vault / scratchpad / relations).
+1. Kernel liveness, version, RepoGraph, cache hit-rates, and route latencies — `hypernexus MCP observability_summary` / `system_status` (fallback: `curl -s http://127.0.0.1:7778/health`).
+2. MCP bridge & harness matrix — `hypernexus MCP mcp_status` and `harness_doctor` (servers connected, tool count, 39-harness readiness).
+3. Memory tiers & imported sessions — `hypernexus MCP memory_stats` and `imported_sessions` (`action: "stats"`).
 4. Billing — `hypernexus MCP billing_status` (quotas, depleted models, fallback chain).
 
 Present as a short bullet list. If the kernel is unreachable, say so plainly and point

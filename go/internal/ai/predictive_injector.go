@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -35,12 +36,20 @@ type PredictiveLLMResponse struct {
 }
 
 var (
-	predictClientOnce       sync.Once
-	predictHTTPClient       *http.Client
-	predictUnreachableUntil sync.Map // map[string]int64 (unix nano)
+	predictClientOnce           sync.Once
+	predictHTTPClient           *http.Client
+	predictUnreachableUntil     sync.Map // map[string]int64 (unix nano)
+	defaultPredictVerified      sync.Map // map[string]bool (verified live by background TCP probe)
+	defaultPredictLastProbeNano atomic.Int64
+	defaultPredictProbing       atomic.Bool
 )
 
 const predictCooldownDuration = 60 * time.Second
+
+var defaultPredictEndpoints = []string{
+	"http://127.0.0.1:4000/v1/chat/completions",
+	"http://127.0.0.1:1234/v1/chat/completions",
+}
 
 func getPredictHTTPClient() *http.Client {
 	predictClientOnce.Do(func() {
@@ -81,39 +90,64 @@ func markPredictURLCooldown(url string) {
 	predictUnreachableUntil.Store(url, time.Now().Add(predictCooldownDuration).UnixNano())
 }
 
-// WarmPredictEndpoints probes configured local predictor ports on kernel startup
-// so request #1 never pays cold dial latency when optional sidecars (:4000/:1234) are offline.
-func WarmPredictEndpoints() {
-	var endpoints []string
-	if custom := strings.TrimSpace(os.Getenv("HYPERNEXUS_PREDICT_LLM_URL")); custom != "" {
-		endpoints = []string{custom}
-	} else {
-		endpoints = []string{
-			"http://127.0.0.1:4000/v1/chat/completions",
-			"http://127.0.0.1:1234/v1/chat/completions",
-		}
+func probePredictEndpoint(ep string) bool {
+	hostPort := strings.TrimPrefix(strings.TrimPrefix(ep, "http://"), "https://")
+	if idx := strings.IndexByte(hostPort, '/'); idx >= 0 {
+		hostPort = hostPort[:idx]
 	}
-	for _, ep := range endpoints {
-		if isPredictURLInCooldown(ep) {
-			continue
-		}
-		hostPort := strings.TrimPrefix(strings.TrimPrefix(ep, "http://"), "https://")
-		if idx := strings.IndexByte(hostPort, '/'); idx >= 0 {
-			hostPort = hostPort[:idx]
-		}
-		conn, err := net.DialTimeout("tcp", hostPort, 80*time.Millisecond)
-		if err != nil {
+	conn, err := net.DialTimeout("tcp", hostPort, 80*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+func refreshDefaultPredictEndpoints() {
+	defaultPredictLastProbeNano.Store(time.Now().UnixNano())
+	for _, ep := range defaultPredictEndpoints {
+		if probePredictEndpoint(ep) {
+			defaultPredictVerified.Store(ep, true)
+			predictUnreachableUntil.Delete(ep)
+		} else {
+			defaultPredictVerified.Store(ep, false)
 			markPredictURLCooldown(ep)
-			continue
 		}
-		_ = conn.Close()
 	}
 }
 
+func maybeRefreshDefaultPredictEndpointsAsync() {
+	lastNano := defaultPredictLastProbeNano.Load()
+	if lastNano > 0 && time.Since(time.Unix(0, lastNano)) < predictCooldownDuration {
+		return
+	}
+	if !defaultPredictProbing.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer defaultPredictProbing.Store(false)
+		refreshDefaultPredictEndpoints()
+	}()
+}
+
+// WarmPredictEndpoints probes configured local predictor ports on kernel startup
+// so request #1 never pays cold dial latency when optional sidecars (:4000/:1234) are offline.
+func WarmPredictEndpoints() {
+	if custom := strings.TrimSpace(os.Getenv("HYPERNEXUS_PREDICT_LLM_URL")); custom != "" {
+		if !isPredictURLInCooldown(custom) && !probePredictEndpoint(custom) {
+			markPredictURLCooldown(custom)
+		}
+		return
+	}
+	refreshDefaultPredictEndpoints()
+}
+
 // PredictTools selects the best tools for the current query/goal context.
-// It tries an optional local predictor LLM (with a 150ms dial timeout and 60s
-// unreachable circuit-breaker so absent ports never stall requests), and falls
-// back to instant (<0.2ms) deterministic lexical + intent ranking.
+// Explicit HYPERNEXUS_PREDICT_LLM_URL endpoints use a 150ms dial timeout + 60s
+// circuit-breaker; unconfigured default sidecar ports (:4000/:1234) are verified
+// strictly in the background so offline ports never stall foreground requests
+// even after cooldown expiry, falling back immediately (<0.2ms) to deterministic
+// lexical + intent ranking.
 func PredictTools(ctx context.Context, query string, availableTools []string) ([]string, error) {
 	if len(availableTools) == 0 {
 		return []string{}, nil
@@ -132,10 +166,14 @@ func PredictTools(ctx context.Context, query string, availableTools []string) ([
 	if custom := strings.TrimSpace(os.Getenv("HYPERNEXUS_PREDICT_LLM_URL")); custom != "" {
 		endpoints = append(endpoints, custom)
 	} else {
-		endpoints = append(endpoints,
-			"http://127.0.0.1:4000/v1/chat/completions",
-			"http://127.0.0.1:1234/v1/chat/completions",
-		)
+		maybeRefreshDefaultPredictEndpointsAsync()
+		for _, ep := range defaultPredictEndpoints {
+			if v, ok := defaultPredictVerified.Load(ep); ok {
+				if live, _ := v.(bool); live && !isPredictURLInCooldown(ep) {
+					endpoints = append(endpoints, ep)
+				}
+			}
+		}
 	}
 
 	hasCandidateEndpoint := false

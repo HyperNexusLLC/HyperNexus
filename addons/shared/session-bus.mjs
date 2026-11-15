@@ -47,11 +47,30 @@ function usage() {
     "  node session-bus.mjs register --id <session-id> --harness <name> [--thread <id>] [--transport <kind>]",
     "  node session-bus.mjs sessions",
     "  node session-bus.mjs send --from <id> --to <id|*> --text \"...\"",
-    "  node session-bus.mjs inbox --id <session-id>",
+    "  node session-bus.mjs inbox --id <session-id> [--limit <n>] [--since <ms|1h|24h>] [--exclude-self]",
     "  node session-bus.mjs reply --from <id> --to <id> --in-reply-to <msg-id> --text \"...\" [--status DONE|BLOCKED|INFO]",
-    "  node session-bus.mjs thread --id <session-id>",
+    "  node session-bus.mjs ack --id <session-id> [--msg <msg-id> | --all] [--since <ms|1h|24h>] [--exclude-self]",
+    "  node session-bus.mjs thread --id <session-id> [--limit <n>] [--since <ms|1h|24h>]",
     "  node session-bus.mjs watch --id <session-id> [--interval ms] [--ack] [--once]",
   ].join("\n");
+}
+function parseSinceMs(raw) {
+  if (!raw) return 0;
+  const s = String(raw).trim();
+  if (!s) return 0;
+  if (/^\d+$/.test(s)) {
+    const n = Number(s);
+    return n < 1e11 ? n * 1000 : n;
+  }
+  const m = /^(\d+(?:\.\d+)?)(ms|s|m|h|d)$/i.exec(s);
+  if (m) {
+    const n = Number(m[1]);
+    const u = m[2].toLowerCase();
+    const mult = u === "ms" ? 1 : u === "s" ? 1000 : u === "m" ? 60000 : u === "h" ? 3600000 : 86400000;
+    return Date.now() - Math.round(n * mult);
+  }
+  const parsed = Date.parse(s);
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 function fail(msg) { process.stderr.write(`[session-bus] FAIL: ${msg}\n`); process.exit(1); }
 function out(obj) { process.stdout.write(JSON.stringify(obj, null, 2) + "\n"); }
@@ -268,24 +287,43 @@ async function fetchThread(id) {
 async function cmdInbox() {
   const id = opt("--id");
   if (!id) fail("inbox needs --id <session-id>");
+  const limit = Number(opt("--limit") || 0);
+  const sinceRaw = opt("--since") || "";
+  const excludeSelf = process.argv.includes("--exclude-self");
   if (VIA !== "facts") {
-    const fast = await busFast("GET", "inbox?id=" + encodeURIComponent(id));
+    const qs = new URLSearchParams({ id });
+    if (limit > 0) qs.set("limit", String(limit));
+    if (sinceRaw) qs.set("since", sinceRaw);
+    if (excludeSelf) qs.set("excludeSelf", "1");
+    const fast = await busFast("GET", "inbox?" + qs.toString());
     if (fast) {
       out(fast);
       return;
     }
+    const sinceMs = parseSinceMs(sinceRaw);
     const map = await scratchMap();
     const outs = scratchRecords(map, "bus:out:");
-    const replied = new Set(outs.map((o) => o.inReplyTo).filter(Boolean));
-    const messages = scratchRecords(map, "bus:msg:")
-      .filter((m) => (m.to === id || m.to === "*") && (!replied.has(m.msg) || m.to === "*"));
-    out({ ok: true, id, pending: messages.length, messages, via: "scratch" });
+    const acks = scratchRecords(map, "bus:ack:" + id + ":");
+    const repliedAny = new Set(outs.map((o) => o.inReplyTo).filter(Boolean));
+    const repliedByMe = new Set(outs.filter((o) => o.from === id).map((o) => o.inReplyTo).filter(Boolean));
+    const ackedByMe = new Set(acks.map((a) => a.msg).filter(Boolean));
+    let messages = scratchRecords(map, "bus:msg:")
+      .filter((m) => (m.to === id || m.to === "*") && (!excludeSelf || m.from !== id) && (!sinceMs || (m.ts || 0) >= sinceMs))
+      .filter((m) => !ackedByMe.has(m.msg) && (m.to === "*" ? !repliedByMe.has(m.msg) : !repliedAny.has(m.msg)))
+      .sort((a, b) => (a.ts || 0) - (b.ts || 0));
+    const totalPending = messages.length;
+    if (limit > 0 && messages.length > limit) messages = messages.slice(-limit);
+    const resp = { ok: true, id, pending: messages.length, messages, via: "scratch" };
+    if (limit > 0 || totalPending !== messages.length) resp.totalPending = totalPending;
+    out(resp);
     return;
   }
   const { msgs, outs } = await fetchThread(id);
-  const replied = new Set(outs.map((f) => fieldOf(f, "inReplyTo")).filter(Boolean));
-  const pending = msgs.filter((m) => fieldOf(m, "to") === id || fieldOf(m, "to") === "*")
-    .filter((m) => !replied.has(msgIdOf(m)) || fieldOf(m, "to") === "*");
+  const repliedAny = new Set(outs.map((f) => fieldOf(f, "inReplyTo")).filter(Boolean));
+  const repliedByMe = new Set(outs.filter((f) => fieldOf(f, "from") === id).map((f) => fieldOf(f, "inReplyTo")).filter(Boolean));
+  let pending = msgs.filter((m) => (fieldOf(m, "to") === id || fieldOf(m, "to") === "*") && (!excludeSelf || fieldOf(m, "from") !== id))
+    .filter((m) => fieldOf(m, "to") === "*" ? !repliedByMe.has(msgIdOf(m)) : !repliedAny.has(msgIdOf(m)));
+  if (limit > 0 && pending.length > limit) pending = pending.slice(-limit);
   out({
     ok: true, id, pending: pending.length,
     messages: pending.map((m) => ({
@@ -324,28 +362,74 @@ async function cmdReply() {
   }, "reply", outId, "[bus-out]");
   out({ ok: true, out: outId, from, to, inReplyTo: inReplyTo || null, status });
 }
+async function cmdAck() {
+  const id = opt("--id");
+  const msg = opt("--msg") || opt("--in-reply-to");
+  const all = process.argv.includes("--all");
+  const sinceRaw = opt("--since") || "";
+  const excludeSelf = process.argv.includes("--exclude-self");
+  if (!id) fail("ack needs --id <session-id>");
+  if (!msg && !all) fail("ack needs --msg <msg-id> or --all");
+  const fast = await busFast("POST", "ack", { id, msg: msg || "", all, since: sinceRaw, excludeSelf });
+  if (fast) {
+    out(fast);
+    return;
+  }
+  const targets = [];
+  if (msg) targets.push(msg);
+  if (all) {
+    const sinceMs = parseSinceMs(sinceRaw);
+    const map = await scratchMap();
+    const outs = scratchRecords(map, "bus:out:");
+    const acks = scratchRecords(map, "bus:ack:" + id + ":");
+    const repliedAny = new Set(outs.map((o) => o.inReplyTo).filter(Boolean));
+    const repliedByMe = new Set(outs.filter((o) => o.from === id).map((o) => o.inReplyTo).filter(Boolean));
+    const ackedByMe = new Set(acks.map((a) => a.msg).filter(Boolean));
+    for (const m of scratchRecords(map, "bus:msg:")) {
+      if ((m.to !== id && m.to !== "*") || (excludeSelf && m.from === id) || (sinceMs && (m.ts || 0) < sinceMs)) continue;
+      if (ackedByMe.has(m.msg) || (m.to === "*" ? repliedByMe.has(m.msg) : repliedAny.has(m.msg))) continue;
+      if (!targets.includes(m.msg)) targets.push(m.msg);
+    }
+  }
+  const ts = Date.now();
+  for (const msgId of targets) {
+    await scratchSet("bus:ack:" + id + ":" + msgId, { id, msg: msgId, ts });
+  }
+  out({ ok: true, id, acked: targets.length, msgs: targets, via: "scratch" });
+}
 async function cmdThread() {
   const id = opt("--id");
   if (!id) fail("thread needs --id <session-id>");
+  const limit = Number(opt("--limit") || 0);
+  const sinceRaw = opt("--since") || "";
   if (VIA !== "facts") {
-    const fast = await busFast("GET", "thread?id=" + encodeURIComponent(id));
+    const qs = new URLSearchParams({ id });
+    if (limit > 0) qs.set("limit", String(limit));
+    if (sinceRaw) qs.set("since", sinceRaw);
+    const fast = await busFast("GET", "thread?" + qs.toString());
     if (fast) {
       out(fast);
       return;
     }
+    const sinceMs = parseSinceMs(sinceRaw);
     const map = await scratchMap();
-    const rows = [
-      ...scratchRecords(map, "bus:msg:").filter((m) => m.from === id || m.to === id || m.to === "*").map((m) => ({ kind: "in", ...m })),
-      ...scratchRecords(map, "bus:out:").filter((o) => o.from === id || o.to === id).map((o) => ({ kind: "out", ...o })),
+    let rows = [
+      ...scratchRecords(map, "bus:msg:").filter((m) => (m.from === id || m.to === id || m.to === "*") && (!sinceMs || (m.ts || 0) >= sinceMs)).map((m) => ({ kind: "in", ...m })),
+      ...scratchRecords(map, "bus:out:").filter((o) => (o.from === id || o.to === id) && (!sinceMs || (o.ts || 0) >= sinceMs)).map((o) => ({ kind: "out", ...o })),
     ].sort((a, b) => (a.ts || 0) - (b.ts || 0));
-    out({ ok: true, id, entries: rows.length, thread: rows, via: "scratch" });
+    const totalEntries = rows.length;
+    if (limit > 0 && rows.length > limit) rows = rows.slice(-limit);
+    const resp = { ok: true, id, entries: rows.length, thread: rows, via: "scratch" };
+    if (limit > 0 || totalEntries !== rows.length) resp.totalEntries = totalEntries;
+    out(resp);
     return;
   }
   const { msgs, outs } = await fetchThread(id);
-  const rows = [
+  let rows = [
     ...msgs.map((m) => ({ kind: "in", id: msgIdOf(m), from: fieldOf(m, "from"), to: fieldOf(m, "to"), text: bodyOf(m).split("\n\n").slice(1).join("\n\n").slice(0, 500) })),
     ...outs.map((o) => ({ kind: "out", id: msgIdOf(o), from: fieldOf(o, "from"), to: fieldOf(o, "to"), status: fieldOf(o, "status"), inReplyTo: fieldOf(o, "inReplyTo"), text: bodyOf(o).split("\n\n").slice(1).join("\n\n").slice(0, 500) })),
   ];
+  if (limit > 0 && rows.length > limit) rows = rows.slice(-limit);
   out({ ok: true, id, entries: rows.length, thread: rows });
 }
 async function cmdWatch() {
@@ -365,9 +449,12 @@ async function cmdWatch() {
       } else {
         const map = await scratchMap();
         const outs = scratchRecords(map, "bus:out:");
-        const replied = new Set(outs.map((o) => o.inReplyTo).filter(Boolean));
+        const acks = scratchRecords(map, "bus:ack:" + id + ":");
+        const repliedAny = new Set(outs.map((o) => o.inReplyTo).filter(Boolean));
+        const repliedByMe = new Set(outs.filter((o) => o.from === id).map((o) => o.inReplyTo).filter(Boolean));
+        const ackedByMe = new Set(acks.map((a) => a.msg).filter(Boolean));
         pending = scratchRecords(map, "bus:msg:")
-          .filter((m) => (m.to === id || m.to === "*") && !seen.has(m.msg) && (!replied.has(m.msg) || m.to === "*"));
+          .filter((m) => (m.to === id || m.to === "*") && !seen.has(m.msg) && !ackedByMe.has(m.msg) && (m.to === "*" ? !repliedByMe.has(m.msg) : !repliedAny.has(m.msg)));
       }
       for (const m of pending) {
         seen.add(m.msg);
@@ -379,6 +466,12 @@ async function cmdWatch() {
             await scratchSet("bus:out:" + outId, { out: outId, from: id, to: m.from, inReplyTo: m.msg, status: "INFO", text: "ACK by watcher", ts: Date.now() });
           }
           process.stdout.write(JSON.stringify({ kind: "ack", out: outId, inReplyTo: m.msg }) + "\n");
+        } else if (ack && m.to === "*") {
+          const fastAck = await busFast("POST", "ack", { id, msg: m.msg });
+          if (!fastAck) {
+            await scratchSet("bus:ack:" + id + ":" + m.msg, { id, msg: m.msg, ts: Date.now() });
+          }
+          process.stdout.write(JSON.stringify({ kind: "ack", id, inReplyTo: m.msg }) + "\n");
         }
       }
     } catch (e) {
@@ -395,6 +488,7 @@ async function main() {
   if (cmd === "send") return cmdSend();
   if (cmd === "inbox") return cmdInbox();
   if (cmd === "reply") return cmdReply();
+  if (cmd === "ack") return cmdAck();
   if (cmd === "thread") return cmdThread();
   if (cmd === "watch") return cmdWatch();
   process.stderr.write(usage() + "\n");

@@ -35,6 +35,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/buildinfo"
@@ -215,9 +216,10 @@ type Server struct {
 	commercialWrapper *commercial.CommercialWrapper
 	auditor           *commercial.Auditor
 
-	latencyOnce   sync.Once
-	latency       *latencyTracker
-	archiveLoadMu sync.Mutex
+	latencyOnce           sync.Once
+	latency               *latencyTracker
+	archiveLoadMu         sync.Mutex
+	startupRefreshRunning atomic.Bool
 }
 
 // eventBusAdapter wraps *eventbus.EventBus so it satisfies the string-based
@@ -936,13 +938,16 @@ func (s *Server) PreWarmCaches() {
 		}
 	}()
 	go func() {
-		// Warm imported session archive index (lazy metadata-only scan) + startup status cache
-		_, _ = s.loadArchivedImportedSessionRecords()
+		// Warm startup status cache immediately at T=0 without waiting behind archive directory walking.
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		if status, err := s.buildStartupStatus(ctx); err == nil {
-			s.cacheService.SetTTL("startup:status", status, 30000)
+			s.storeStartupStatusCache(status)
 		}
+	}()
+	go func() {
+		// Warm imported session archive index (lazy metadata-only scan) in its own independent goroutine.
+		_, _ = s.loadArchivedImportedSessionRecords()
 	}()
 	go func() {
 		// Warm the MCP status cache
@@ -1758,6 +1763,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/sessions/bus/send", s.handleSessionBusSend)
 	s.mux.HandleFunc("/api/sessions/bus/inbox", s.handleSessionBusInbox)
 	s.mux.HandleFunc("/api/sessions/bus/reply", s.handleSessionBusReply)
+	s.mux.HandleFunc("/api/sessions/bus/ack", s.handleSessionBusAck)
 	s.mux.HandleFunc("/api/sessions/bus/thread", s.handleSessionBusThread)
 	s.mux.HandleFunc("/api/memory/archive-session", s.handleMemoryArchiveSession)
 	s.mux.HandleFunc("/api/memory/fts-search", s.handleMemoryFTSearch)
@@ -16859,6 +16865,10 @@ func (s *Server) localDetectedCliHarnesses(ctx context.Context) ([]map[string]an
 	if err != nil {
 		return nil, err
 	}
+	return s.detectedCliHarnessesFromTools(tools), nil
+}
+
+func (s *Server) detectedCliHarnessesFromTools(tools []controlplane.Tool) []map[string]any {
 	definitions := harnesses.List(s.cfg.WorkspaceRoot, tools)
 	results := make([]map[string]any, 0, len(definitions))
 	for _, definition := range definitions {
@@ -16914,7 +16924,7 @@ func (s *Server) localDetectedCliHarnesses(ctx context.Context) ([]map[string]an
 		rightName, _ := results[j]["name"].(string)
 		return leftName < rightName
 	})
-	return results, nil
+	return results
 }
 
 func (s *Server) localExecutionEnvironment(ctx context.Context) (map[string]any, error) {
@@ -16922,10 +16932,7 @@ func (s *Server) localExecutionEnvironment(ctx context.Context) (map[string]any,
 	if err != nil {
 		return nil, err
 	}
-	harnessesData, err := s.localDetectedCliHarnesses(ctx)
-	if err != nil {
-		return nil, err
-	}
+	harnessesData := s.detectedCliHarnessesFromTools(tools)
 
 	shells := localExecutionShells()
 	preferredShellID := selectPreferredShellID(shells)

@@ -12,16 +12,34 @@ import (
 )
 
 var defaultIgnoreDirs = map[string]struct{}{
-	".git":         {},
-	".hg":          {},
-	".svn":         {},
-	"node_modules": {},
-	"dist":         {},
-	"build":        {},
-	"target":       {},
-	".next":        {},
-	"coverage":     {},
+	".git":          {},
+	".hg":           {},
+	".svn":          {},
+	"node_modules":  {},
+	"dist":          {},
+	"build":         {},
+	"target":        {},
+	".next":         {},
+	".next-dev":     {},
+	".next-build":   {},
+	".turbo":        {},
+	"coverage":      {},
+	"vendor":        {},
+	".hypernexus":   {},
+	".tormentnexus": {},
+	".venv":         {},
+	"venv":          {},
+	"__pycache__":   {},
+	"lancedb":       {},
+	".cache":        {},
+	"archive":       {},
+	"bin":           {},
+	"mcpimpl":       {},
+	"_disabled":     {},
+	"_pending":      {},
 }
+
+const maxSourceFileBytes = 512 * 1024
 
 var sourceExtensions = map[string]struct{}{
 	".go":   {},
@@ -112,7 +130,10 @@ func Generate(ctx context.Context, options Options) (Result, error) {
 	fileCount := 0
 	err = filepath.Walk(absBase, func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil {
-			return walkErr
+			if path == absBase {
+				return walkErr
+			}
+			return nil
 		}
 		// Check context cancellation every iteration
 		if ctx.Err() != nil {
@@ -120,12 +141,12 @@ func Generate(ctx context.Context, options Options) (Result, error) {
 		}
 		name := info.Name()
 		if info.IsDir() {
-			if _, skip := defaultIgnoreDirs[name]; skip {
+			if _, skip := defaultIgnoreDirs[name]; skip && path != absBase {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if !isSourceFile(name, options.IncludeTests) {
+		if info.Size() > maxSourceFileBytes || !isSourceFile(name, options.IncludeTests) {
 			return nil
 		}
 		fileCount++

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -129,7 +130,7 @@ func HandleInspectWindowUI(ctx context.Context, args map[string]interface{}) (To
 	return ok(out)
 }
 
-// HandleSessionBus — session_bus: register, sessions, send, inbox, reply, or thread.
+// HandleSessionBus — session_bus: register, sessions, send, inbox, reply, ack, or thread.
 func HandleSessionBus(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
 	action := strings.ToLower(strings.TrimSpace(strArg(args, "action")))
 	switch action {
@@ -164,7 +165,20 @@ func HandleSessionBus(ctx context.Context, args map[string]interface{}) (ToolRes
 		if id == "" {
 			return err("id is required for action=inbox")
 		}
-		return kernelGet("/api/sessions/bus/inbox?id=" + url.QueryEscape(id))
+		params := url.Values{}
+		params.Set("id", id)
+		if limit, ok := getInt(args, "limit"); ok && limit > 0 {
+			params.Set("limit", strconv.Itoa(limit))
+		}
+		if since := strArg(args, "since"); since != "" {
+			params.Set("since", since)
+		}
+		if ex, ok := getBool(args, "exclude_self"); ok && ex {
+			params.Set("excludeSelf", "1")
+		} else if ex2, ok2 := getBool(args, "excludeSelf"); ok2 && ex2 {
+			params.Set("excludeSelf", "1")
+		}
+		return kernelGet("/api/sessions/bus/inbox?" + params.Encode())
 	case "reply":
 		from := strArg(args, "from")
 		to := strArg(args, "to")
@@ -183,14 +197,43 @@ func HandleSessionBus(ctx context.Context, args map[string]interface{}) (ToolRes
 			"status":    status,
 			"text":      text,
 		}, 10*time.Second)
+	case "ack":
+		id := strArg(args, "id")
+		if id == "" {
+			return err("id is required for action=ack")
+		}
+		msg := strArg(args, "msg", "in_reply_to", "inReplyTo")
+		allFlag, _ := getBool(args, "all")
+		excludeSelf, _ := getBool(args, "exclude_self")
+		if !excludeSelf {
+			excludeSelf, _ = getBool(args, "excludeSelf")
+		}
+		if msg == "" && !allFlag {
+			return err("msg or all=true is required for action=ack")
+		}
+		return kernelPost("/api/sessions/bus/ack", map[string]any{
+			"id":          id,
+			"msg":         msg,
+			"all":         allFlag,
+			"since":       strArg(args, "since"),
+			"excludeSelf": excludeSelf,
+		}, 10*time.Second)
 	case "thread":
 		id := strArg(args, "id")
 		if id == "" {
 			return err("id is required for action=thread")
 		}
-		return kernelGet("/api/sessions/bus/thread?id=" + url.QueryEscape(id))
+		params := url.Values{}
+		params.Set("id", id)
+		if limit, ok := getInt(args, "limit"); ok && limit > 0 {
+			params.Set("limit", strconv.Itoa(limit))
+		}
+		if since := strArg(args, "since"); since != "" {
+			params.Set("since", since)
+		}
+		return kernelGet("/api/sessions/bus/thread?" + params.Encode())
 	default:
-		return err("invalid action; expected register, sessions, send, inbox, reply, or thread")
+		return err("invalid action; expected register, sessions, send, inbox, reply, ack, or thread")
 	}
 }
 
