@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/knights-analytics/hugot"
@@ -40,10 +41,20 @@ type embedCacheEntry struct {
 }
 
 var (
-	embedCacheMu    sync.Mutex
-	embedCache      = map[string]embedCacheEntry{}
-	embedCacheOrder []string // LRU order, most-recently-used last
+	embedCacheMu     sync.Mutex
+	embedCache       = map[string]embedCacheEntry{}
+	embedCacheOrder  []string // LRU order, most-recently-used last
+	embedCacheHits   atomic.Uint64
+	embedCacheMisses atomic.Uint64
 )
+
+// EmbedCacheStats reports the current LRU size, capacity, and cumulative hit/miss counters.
+func EmbedCacheStats() (entries int, maxEntries int, hits uint64, misses uint64) {
+	embedCacheMu.Lock()
+	entries = len(embedCache)
+	embedCacheMu.Unlock()
+	return entries, embedCacheMaxEntries, embedCacheHits.Load(), embedCacheMisses.Load()
+}
 
 func embedCacheKey(text string) string {
 	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(text))), " ")
@@ -54,12 +65,15 @@ func embedCacheGet(key string) []float32 {
 	defer embedCacheMu.Unlock()
 	e, ok := embedCache[key]
 	if !ok {
+		embedCacheMisses.Add(1)
 		return nil
 	}
 	if time.Since(e.at) > embedCacheTTL {
 		delete(embedCache, key)
+		embedCacheMisses.Add(1)
 		return nil
 	}
+	embedCacheHits.Add(1)
 	// Refresh LRU position.
 	for i, k := range embedCacheOrder {
 		if k == key {

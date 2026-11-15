@@ -214,6 +214,9 @@ type Server struct {
 	// --- Commercial Security (alpha.129+) ---
 	commercialWrapper *commercial.CommercialWrapper
 	auditor           *commercial.Auditor
+
+	latencyOnce sync.Once
+	latency     *latencyTracker
 }
 
 // eventBusAdapter wraps *eventbus.EventBus so it satisfies the string-based
@@ -903,7 +906,7 @@ func (s *Server) Close() error {
 }
 
 func (s *Server) Handler() http.Handler {
-	return s.mux
+	return s.wrapLatencyHandler(s.mux)
 }
 
 // PreWarmCaches triggers background cache population for frequently
@@ -1170,7 +1173,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 
 	httpServer := &http.Server{
 		Addr:              s.cfg.Host + ":" + jsonNumber(s.cfg.Port),
-		Handler:           recoverMiddleware(corsMiddleware(handler)),
+		Handler:           s.wrapLatencyHandler(recoverMiddleware(corsMiddleware(handler))),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
@@ -1476,6 +1479,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/agent-memory/handoff", s.handleAgentMemoryHandoff)
 	s.mux.HandleFunc("/api/agent-memory/pickup", s.handleAgentMemoryPickup)
 	s.mux.HandleFunc("/api/agent-memory/stats", s.handleAgentMemoryStats)
+	s.mux.HandleFunc("/api/observability/latency", s.handleObservabilityLatency)
 	s.mux.HandleFunc("/api/graph", s.handleGraphGet)
 	s.mux.HandleFunc("/api/graph/rebuild", s.handleGraphRebuild)
 	s.mux.HandleFunc("/api/graph/consumers", s.handleGraphConsumers)

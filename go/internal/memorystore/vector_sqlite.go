@@ -12,8 +12,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
-	"unicode"
 
 	_ "github.com/glebarez/go-sqlite"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/ai"
@@ -38,31 +38,39 @@ const (
 // ftsCandidateIDs returns up to cap memory ids whose content matches the query
 // via FTS5. Used to bound the vector-search scan (hybrid retrieve + rerank).
 func (s *VectorStore) ftsCandidateIDs(ctx context.Context, query string, cap int) []string {
-	clean := strings.TrimSpace(query)
+	clean := NormalizeFTS5Query(query)
 	if clean == "" {
 		return nil
 	}
-	// Keep only word chars so FTS MATCH syntax can't error out.
-	clean = strings.Map(func(r rune) rune {
-		if r == '_' || r == '-' || unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsSpace(r) {
-			return r
+	scanCandidateRows := func(expr string) ([]string, error) {
+		rows, err := s.db.QueryContext(ctx, `SELECT id FROM l2_vault_fts WHERE content MATCH ? LIMIT ?`, expr, cap)
+		if err != nil {
+			return nil, err
 		}
-		return ' '
-	}, clean)
-	clean = strings.TrimSpace(clean)
-	if clean == "" {
-		return nil
+		defer rows.Close()
+		ids := make([]string, 0, 64)
+		for rows.Next() {
+			var id string
+			if rows.Scan(&id) == nil {
+				ids = append(ids, id)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		return ids, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM l2_vault_fts WHERE content MATCH ? LIMIT ?`, clean, cap)
+	ids, err := scanCandidateRows(clean)
 	if err != nil {
-		return nil
+		if quoted := safeQuoteAllTokens(query); quoted != "" && quoted != clean {
+			ids, _ = scanCandidateRows(quoted)
+		}
 	}
-	defer rows.Close()
-	ids := make([]string, 0, 64)
-	for rows.Next() {
-		var id string
-		if rows.Scan(&id) == nil {
-			ids = append(ids, id)
+	if len(ids) == 0 {
+		if orExpr := buildORFallbackFTS5Query(query); orExpr != "" && orExpr != clean {
+			if orIDs, orErr := scanCandidateRows(orExpr); orErr == nil {
+				ids = orIDs
+			}
 		}
 	}
 	return ids
@@ -112,9 +120,12 @@ type VectorStore struct {
 	// on a short TTL; Commit/Delete update it eagerly. Scoring the full
 	// vault from SQLite blobs per query cost ~2.7s at 31k rows; the matrix
 	// reduces that to tens of ms and bounds SQL hydration to top hits.
-	vecMu       sync.RWMutex
-	vecCache    map[string]vecCacheEntry
-	vecLoadedAt time.Time
+	vecMu          sync.RWMutex
+	vecCache       map[string]vecCacheEntry
+	vecLoadedAt    time.Time
+	vecCacheHits   atomic.Uint64
+	vecCacheMisses atomic.Uint64
+	vecCacheLoads  atomic.Uint64
 }
 
 // sqliteDSNWithPragmas embeds connection-level PRAGMAs in the DSN so EVERY
@@ -576,8 +587,10 @@ func (s *VectorStore) ensureVecCacheLocked(ctx context.Context) error {
 	fresh := s.vecCache != nil && time.Since(s.vecLoadedAt) < vecCacheTTL
 	s.vecMu.RUnlock()
 	if fresh {
+		s.vecCacheHits.Add(1)
 		return nil
 	}
+	s.vecCacheMisses.Add(1)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT v.id, v.embedding, l.memory_type, l.memory_kind, l.category, l.importance
 		FROM vec_l2_vault v JOIN l2_vault l ON l.id = v.id`)
@@ -604,6 +617,7 @@ func (s *VectorStore) ensureVecCacheLocked(ctx context.Context) error {
 	s.vecCache = m
 	s.vecLoadedAt = time.Now()
 	s.vecMu.Unlock()
+	s.vecCacheLoads.Add(1)
 	return nil
 }
 
@@ -709,6 +723,22 @@ func (s *VectorStore) VecCacheStats() (loaded bool, count int, loadedAt time.Tim
 		return false, 0, time.Time{}
 	}
 	return true, len(s.vecCache), s.vecLoadedAt
+}
+
+// VecCacheTelemetry returns full readiness, row count, and cumulative hit/miss/load counters.
+func (s *VectorStore) VecCacheTelemetry() map[string]any {
+	loaded, count, loadedAt := s.VecCacheStats()
+	out := map[string]any{
+		"loaded": loaded,
+		"rows":   count,
+		"hits":   s.vecCacheHits.Load(),
+		"misses": s.vecCacheMisses.Load(),
+		"loads":  s.vecCacheLoads.Load(),
+	}
+	if loaded && !loadedAt.IsZero() {
+		out["loadedAt"] = loadedAt.UTC().Format(time.RFC3339)
+	}
+	return out
 }
 
 func (s *VectorStore) SemanticSearch(ctx context.Context, query string, limit int) ([]controlplane.L2VaultRecord, error) {

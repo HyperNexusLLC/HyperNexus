@@ -217,16 +217,28 @@ tools.hypernexus_session_context = {
 
 tools.hypernexus_code_search = {
   desc: [
-    "Search code through the HyperNexus kernel (pattern, AST-grep, or semantic).",
+    "Search codebase symbols, definitions, or references through the HyperNexus RepoGraph.",
     "Arguments:",
-    "- query: search pattern or natural language.",
-    "- mode: 'pattern' (regex/ripgrep), 'ast' (ast-grep), or 'semantic'.",
-    "- path: optional path to scope the search.",
+    "- query: symbol name or search pattern.",
+    "- mode: 'symbols' (default), 'definitions', 'references', or 'pattern'.",
+    "- path: optional path substring filter.",
   ].join("\n"),
-  args: `{ query: z.string().min(1), mode: z.enum(["pattern", "ast", "semantic"]).optional(), path: z.string().optional() }`,
-  body: `const mode = args.mode || "pattern";
-    const q = (mode ? mode + " " : "") + args.query + (args.path ? " path:" + args.path : "");
-    const data = await hnFetch("/api/mcp/native/search?query=" + encodeURIComponent(q));
+  args: `{ query: z.string().min(1), mode: z.enum(["symbols", "definitions", "references", "pattern", "ast", "semantic"]).optional(), path: z.string().optional() }`,
+  body: `const mode = (args.mode || "symbols").toLowerCase();
+    if (mode === "pattern") {
+      const data = await hnFetch("/api/agent/tool", {
+        method: "POST",
+        body: JSON.stringify({ name: "grep", arguments: { pattern: args.query, path: args.path || "" } }),
+      });
+      if (data.error) return data.error;
+      return fmt(data);
+    }
+    const route = mode === "definitions"
+      ? "/api/repograph/definitions?symbol=" + encodeURIComponent(args.query)
+      : mode === "references"
+        ? "/api/repograph/references?symbol=" + encodeURIComponent(args.query)
+        : "/api/repograph/search?q=" + encodeURIComponent(args.query) + "&limit=20";
+    const data = await hnFetch(route);
     if (data.error) return data.error;
     return fmt(data);`,
 };

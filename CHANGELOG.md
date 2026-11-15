@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.75] - 2026-11-15
+
+### Added
+- **Per-endpoint HTTP latency histogram & cache hit-counter telemetry (completing Milestone 2)**: added `go/internal/httpapi/latency_telemetry.go` (`GET /api/observability/latency` + rolling 128-sample ring buffers computing `p50Ms`, `p95Ms`, `p99Ms`, `avgMs`, `maxMs`, `count`, and `errors` across routes with `http.Flusher`/`http.Hijacker`/`Unwrap` passthrough), atomic hit/miss/load counters for `vecCache` (`VectorStore.VecCacheTelemetry`), `embedCache` (`memorystore.EmbedCacheStats`), and `memories.json` (`AgentMemoryCacheStats`), surfaced in `/api/agent-memory/stats` and MCP `memory_stats`.
+- **`hn.mjs` `bus`, `doctor`, and `latency` CLI verbs**: extended `addons/hax/hn.mjs` with `bus <sessions|inbox|thread|register|send|reply>` (`/api/sessions/bus/*`), `doctor [harness]`, and `latency [limit]`.
+
+### Fixed
+- **Post-write 44MB `memories.json` cache invalidation thrash (`agent_memory_local.go`)**: `localWriteAgentMemories` previously rewrote `memories.json` without updating `agentMemoryCache`, forcing the next read to re-read and re-parse 44MB of JSON from disk (~1.5s); it now updates `agentMemoryCache` immediately upon `os.Rename` (`TestLatencyTelemetryAndPostWriteCacheHit`).
+- **`POST /api/memory/add` ephemeral-only storage bug (`memory_handlers.go`)**: dozens of extension paths (`pi` `hypernexus_memory_store`, `/tn-store`, `/tn-plan`, `/tn-summary`, `/tn-remember`, `hypernexus_subagent`) POST JSON-wrapped payloads to `/api/memory/add`, which previously only appended to an in-memory gossip slice lost on restart and invisible to search; `handleMemoryAdd` now unwraps JSON payloads and indexes directly into `l2_vault` + `FTS5`.
+- **`code_search` misrouted to `/api/mcp/native/search` across `pi`, `hax`, `maki`, and `mimo`**: `hypernexus_code_search` in `addons/pi/hypernexus.ts`, `addons/hax/hn.mjs` (`code`), `extensions/maki-hypernexus/lua/hypernexus.lua` (`hypernexus_code_search` + `hypernexus_repomap`), and `addons/mimo/generate.mjs` all previously queried `/api/mcp/native/search` (MCP tool discovery) instead of RepoGraph; wired all four to `/api/repograph/{search,definitions,references,stats}` (with `repomap` routed to `/api/agent/tool`), and removed `pi` `tnFastSearch`'s dot-stripping regex so `v1.0.75`-style queries hit `NormalizeFTS5Query` intact.
+- **`SemanticSearch` hybrid candidate FTS5 hyphen bug (`vector_sqlite.go`)**: `ftsCandidateIDs` previously left `-` unquoted and omitted `rows.Err()`, causing hyphenated queries (`session-bus`, `muse-spark`) to return `0` FTS candidates; upgraded to `NormalizeFTS5Query` + `rows.Err()` + `safeQuoteAllTokens` + `OR` fallback.
+
+---
+
 ## [1.0.74] - 2026-11-14
 
 ### Added

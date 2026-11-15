@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/controlplane"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/gossip"
 )
 
@@ -35,13 +37,75 @@ func (s *Server) handleMemoryList(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleMemoryAdd(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Content string `json:"content"`
+		Content  string   `json:"content"`
+		Title    string   `json:"title"`
+		Category string   `json:"category"`
+		Tags     []string `json:"tags"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	s.memoryManager.AddMemory(req.Content)
+	l2ID := ""
+
+	// Also index into L2 SQLite + FTS5 so memories saved by harness extensions
+	// (e.g. pi hypernexus_memory_store, /tn-store, /tn-plan, /tn-summary, /tn-remember)
+	// survive restarts and are immediately searchable via /api/memory/search & FTS5.
+	if s.memoryReactor != nil && s.memoryReactor.VectorStore() != nil && strings.TrimSpace(req.Content) != "" {
+		content := strings.TrimSpace(req.Content)
+		category := strings.TrimSpace(req.Category)
+		sessionID := "memory-add"
+		tagsList := append([]string(nil), req.Tags...)
+		if strings.HasPrefix(content, "{") {
+			var wrapped map[string]any
+			if json.Unmarshal([]byte(content), &wrapped) == nil {
+				if inner, ok := wrapped["content"].(string); ok && strings.TrimSpace(inner) != "" {
+					content = strings.TrimSpace(inner)
+				}
+				if cat, ok := wrapped["category"].(string); ok && category == "" {
+					category = strings.TrimSpace(cat)
+				}
+				if sess, ok := wrapped["session"].(string); ok && strings.TrimSpace(sess) != "" {
+					sessionID = strings.TrimSpace(sess)
+				}
+				if rawTags, ok := wrapped["tags"]; ok {
+					tagsList = append(tagsList, stringArray(rawTags)...)
+				}
+			}
+		}
+		if title := strings.TrimSpace(req.Title); title != "" {
+			tagsList = append(tagsList, "title="+title)
+		}
+		if category == "" {
+			category = "general"
+		}
+		memType := controlplane.MemoryWorking
+		if category != "observation" && category != "session" {
+			memType = controlplane.MemoryLongTerm
+		}
+		l2ID = fmt.Sprintf("mem-add-%d", time.Now().UTC().UnixNano())
+		record := controlplane.L2VaultRecord{
+			ID:        l2ID,
+			SessionID: sessionID,
+			Type:      memType,
+			Kind:      "fact",
+			Category:  category,
+			Tags:      strings.Join(localUniqueStrings(nil, tagsList...), ","),
+			Content:   content,
+		}
+		vs := s.memoryReactor.VectorStore()
+		commitCtx, cancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
+		commitErr := vs.Commit(commitCtx, record)
+		cancel()
+		if commitErr != nil {
+			go func(rec controlplane.L2VaultRecord) {
+				bgCtx, bgCancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer bgCancel()
+				_ = vs.Commit(bgCtx, rec)
+			}(record)
+		}
+	}
 
 	// If P2P gossip protocol is active, propagate the newly ingested memory to peer nodes
 	if s.gossipProtocol != nil {
@@ -64,7 +128,7 @@ func (s *Server) handleMemoryAdd(w http.ResponseWriter, r *http.Request) {
 		}(req.Content)
 	}
 
-	w.WriteHeader(http.StatusCreated)
+	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "l2Id": l2ID})
 }
 
 func (s *Server) handleMemoryAddHistory(w http.ResponseWriter, r *http.Request) {

@@ -81,8 +81,9 @@ async function tnFetchFastJson(path: string, signal?: AbortSignal): Promise<any 
 async function tnFastSearch(query: string, limit = 3, signal?: AbortSignal): Promise<any[]> {
   const q = (query || "").trim();
   if (!q) return [];
-  // FTS MATCH throws on unbalanced quotes/operators — keep only word chars + spaces.
-  const safe = q.replace(/[^a-zA-Z0-9\s_-]/g, " ").trim().slice(0, 80);
+  // Kernel /api/memory/fts-search runs NormalizeFTS5Query (v1.0.74+), safely handling
+  // dotted versions (v1.0.74), hyphenated identifiers, file paths, and URLs directly.
+  const safe = q.slice(0, 120);
   if (!safe) return [];
   const body = await tnFetchFastJson(
     `/api/memory/fts-search?q=${encodeURIComponent(safe)}&limit=${Math.max(1, Math.min(10, limit))}`,
@@ -837,33 +838,65 @@ export default function (pi: ExtensionAPI) {
     namespace: { name: "mcp__hypernexus", description: "HyperNexus L2 memory, tool catalog, sessions, and skills" },
     exposure: "deferred",
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    outputSchema: Type.Object({ count: Type.Number(), tools: Type.Array(Type.Object({
-      name: Type.String(), server: Type.Optional(Type.String()), score: Type.Optional(Type.Number()),
+    outputSchema: Type.Object({ count: Type.Number(), items: Type.Array(Type.Object({
+      name: Type.String(), path: Type.Optional(Type.String()), line: Type.Optional(Type.Number()), type: Type.Optional(Type.String()), snippet: Type.Optional(Type.String()),
     })) }),
     parameters: Type.Object({
-      query: Type.String({ description: "Search query" }),
+      query: Type.String({ description: "Symbol or code search query" }),
       mode: Type.Optional(Type.String({ description: "'symbols' | 'definitions' | 'references' (default symbols)" })),
-      path: Type.Optional(Type.String({ description: "Scope path" })),
-      limit: Type.Optional(Type.Number({ description: "Max results (default 10)" })),
+      path: Type.Optional(Type.String({ description: "Optional path substring filter" })),
+      limit: Type.Optional(Type.Number({ description: "Max results (default 15)" })),
     }),
     async execute(_toolCallId, params, signal) {
-      const mode = params.mode ?? "symbols";
-      const limit = params.limit ?? 10;
-      const res = await tnFetch(`/api/mcp/native/search?query=${encodeURIComponent(`${mode} ${params.query}${params.path ? ` path:${params.path}` : ""}`)}`, {}, signal);
-      if (!res.ok) return { content: [{ type: "text", text: "Search failed." }], isError: true };
-      const body = await res.json();
-      const results = (body.data ?? body).results ?? [];
-      const top = results.slice(0, limit);
-      if (top.length === 0) return { content: [{ type: "text", text: `No results for "${params.query}".` }], structuredContent: { count: 0, tools: [] } };
-      const tools = top.map((r: any) => ({
-        name: r.originalName ?? r.name ?? "?",
-        server: r.server,
-        score: typeof r.score === "number" ? r.score : undefined,
+      const mode = (params.mode ?? "symbols").toLowerCase();
+      const limit = params.limit ?? 15;
+      let endpoint = `/api/repograph/search?q=${encodeURIComponent(params.query)}&limit=${limit}`;
+      if (mode === "definitions") {
+        endpoint = `/api/repograph/definitions?symbol=${encodeURIComponent(params.query)}`;
+      } else if (mode === "references") {
+        endpoint = `/api/repograph/references?symbol=${encodeURIComponent(params.query)}`;
+      }
+      const res = await tnFetch(endpoint, {}, signal);
+      let rawItems: any[] = [];
+      if (res.ok) {
+        const body = await res.json();
+        const unwrapped = body?.data ?? body;
+        rawItems = Array.isArray(unwrapped)
+          ? unwrapped
+          : (unwrapped?.results ?? unwrapped?.definitions ?? unwrapped?.references ?? unwrapped?.symbols ?? []);
+      } else {
+        // Fallback to native codebase_search dispatcher if RepoGraph endpoint unavailable
+        const fb = await tnFetch("/api/agent/tool", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: "codebase_search", arguments: { query: params.query, mode, limit } }),
+        }, signal);
+        if (!fb.ok) return { content: [{ type: "text", text: "Code search failed." }], isError: true };
+        const fbBody = await fb.json();
+        const txt = fbBody?.data?.content?.[0]?.text ?? "[]";
+        try { rawItems = JSON.parse(txt) ?? []; } catch { rawItems = []; }
+      }
+      if (params.path) {
+        const pf = params.path.replace(/\\/g, "/").toLowerCase();
+        rawItems = rawItems.filter((n: any) => String(n?.path ?? "").toLowerCase().includes(pf));
+      }
+      const top = rawItems.slice(0, limit).map((n: any) => ({
+        name: String(n?.name ?? params.query),
+        path: n?.path ? String(n.path) : undefined,
+        line: typeof n?.lineStart === "number" ? n.lineStart : (typeof n?.line === "number" ? n.line : undefined),
+        type: n?.type ? String(n.type) : undefined,
+        snippet: n?.docComment ? String(n.docComment) : undefined,
       }));
-      const formatted = tools.map((t: any) =>
-        `  [${t.score ?? "?"}] ${t.name} (${t.server ?? "?"})`
-      ).join("\n\n");
-      return { content: [{ type: "text", text: `🔧 Tools: "${params.query}":\n\n${formatted}` }], structuredContent: { count: tools.length, tools } };
+      if (top.length === 0) {
+        return { content: [{ type: "text", text: `No ${mode} found for "${params.query}".` }], structuredContent: { count: 0, items: [] } };
+      }
+      const formatted = top.map((it) =>
+        `  [${it.type ?? mode}] ${it.name} — ${it.path ?? "?"}${it.line ? `:${it.line}` : ""}${it.snippet ? `\n    ${it.snippet}` : ""}`
+      ).join("\n");
+      return {
+        content: [{ type: "text", text: `🔎 Code ${mode} for "${params.query}" (${top.length}):\n\n${formatted}` }],
+        structuredContent: { count: top.length, items: top },
+      };
     },
   });
 
