@@ -248,10 +248,14 @@ func (rgs *RepoGraphService) GetNodeByID(id string) *Node {
 // GraphSummary describes RepoGraph readiness and aggregate counts without
 // serializing the full multi-megabyte node/edge payload.
 type GraphSummary struct {
-	Ready    bool       `json:"ready"`
-	RootPath string     `json:"rootPath"`
-	BuiltAt  *time.Time `json:"builtAt,omitempty"`
-	Stats    GraphStats `json:"stats"`
+	Ready       bool       `json:"ready"`
+	Built       bool       `json:"built"`
+	RootPath    string     `json:"rootPath"`
+	BuiltAt     *time.Time `json:"builtAt,omitempty"`
+	FileCount   int        `json:"fileCount"`
+	SymbolCount int        `json:"symbolCount"`
+	EdgeCount   int        `json:"edgeCount"`
+	Stats       GraphStats `json:"stats"`
 }
 
 func (rgs *RepoGraphService) GetStats() GraphStats {
@@ -269,15 +273,21 @@ func (rgs *RepoGraphService) GetSummary() GraphSummary {
 	if rgs.graph == nil {
 		return GraphSummary{
 			Ready:    false,
+			Built:    false,
 			RootPath: rgs.root,
 		}
 	}
 	builtAt := rgs.graph.BuiltAt
+	stats := rgs.graph.Stats
 	return GraphSummary{
-		Ready:    true,
-		RootPath: rgs.graph.RootPath,
-		BuiltAt:  &builtAt,
-		Stats:    rgs.graph.Stats,
+		Ready:       true,
+		Built:       true,
+		RootPath:    rgs.graph.RootPath,
+		BuiltAt:     &builtAt,
+		FileCount:   stats.TotalFiles,
+		SymbolCount: stats.TotalFunctions + stats.TotalTypes,
+		EdgeCount:   stats.TotalEdges,
+		Stats:       stats,
 	}
 }
 

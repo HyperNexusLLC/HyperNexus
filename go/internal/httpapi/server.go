@@ -919,6 +919,17 @@ const (
 
 func (s *Server) PreWarmCaches() {
 	go func() {
+		// Warm local predictor circuit-breakers so request #1 never stalls on offline :4000/:1234/:11434 ports.
+		ai.WarmPredictEndpoints()
+		mcp.WarmOllamaEndpoint()
+	}()
+	go func() {
+		// Warm memories.json snapshot + catalog.db search entries + local DB tools so request #1 hits RAM caches.
+		_, _ = s.localAgentMemoriesView()
+		_, _ = loadCatalogSearchEntries(filepath.Join(s.cfg.WorkspaceRoot, "catalog.db"))
+		_, _ = s.localDBTools()
+	}()
+	go func() {
 		// Warm the startup status cache
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -12272,15 +12283,14 @@ func (s *Server) handleMemoryMaintenance(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	summary := s.runLocalMemoryMaintenance(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
-		"data": map[string]any{
-			"triggered": true,
-		},
+		"data":    summary,
 		"bridge": map[string]any{
 			"fallback":  "go-local-memory",
 			"procedure": "memory.maintenance",
-			"reason":    "upstream unavailable; triggered local Go memory maintenance",
+			"reason":    "executed native Go memory compaction and L2/L3 maintenance",
 		},
 	})
 }
@@ -16262,18 +16272,35 @@ func scanLocalDBTool(scanner localDBToolScanner) (map[string]any, error) {
 	}, nil
 }
 
+var localDBToolsCache struct {
+	mu      sync.RWMutex
+	path    string
+	modUnix int64
+	size    int64
+	items   []map[string]any
+	valid   bool
+}
+
 func (s *Server) localDBTools() ([]map[string]any, error) {
 	dbPath := s.localHyperNexusDBPath()
-	if info, statErr := os.Stat(dbPath); os.IsNotExist(statErr) || (statErr == nil && info.Size() == 0) {
+	info, statErr := os.Stat(dbPath)
+	if os.IsNotExist(statErr) || (statErr == nil && info.Size() == 0) {
 		return []map[string]any{}, nil
 	}
-	if s.cacheService != nil {
-		if cached, ok := s.cacheService.Get("db:local_tools:" + dbPath); ok {
-			if items, okCast := cached.([]map[string]any); okCast {
-				return items, nil
-			}
-		}
+	if statErr != nil {
+		return nil, statErr
 	}
+	modUnix := info.ModTime().UnixNano()
+	size := info.Size()
+
+	localDBToolsCache.mu.RLock()
+	if localDBToolsCache.valid && localDBToolsCache.path == dbPath && localDBToolsCache.modUnix == modUnix && localDBToolsCache.size == size {
+		cached := localDBToolsCache.items
+		localDBToolsCache.mu.RUnlock()
+		return cached, nil
+	}
+	localDBToolsCache.mu.RUnlock()
+
 	db, err := database.Open("sqlite", dbPath)
 	if err != nil {
 		return nil, err
@@ -16288,7 +16315,15 @@ func (s *Server) localDBTools() ([]map[string]any, error) {
 	`)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "no such table") || strings.Contains(err.Error(), "file is not a database") {
-			return []map[string]any{}, nil
+			empty := []map[string]any{}
+			localDBToolsCache.mu.Lock()
+			localDBToolsCache.path = dbPath
+			localDBToolsCache.modUnix = modUnix
+			localDBToolsCache.size = size
+			localDBToolsCache.items = empty
+			localDBToolsCache.valid = true
+			localDBToolsCache.mu.Unlock()
+			return empty, nil
 		}
 		return nil, err
 	}
@@ -16305,9 +16340,13 @@ func (s *Server) localDBTools() ([]map[string]any, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if s.cacheService != nil {
-		s.cacheService.SetTTL("db:local_tools:"+dbPath, tools, 30000)
-	}
+	localDBToolsCache.mu.Lock()
+	localDBToolsCache.path = dbPath
+	localDBToolsCache.modUnix = modUnix
+	localDBToolsCache.size = size
+	localDBToolsCache.items = tools
+	localDBToolsCache.valid = true
+	localDBToolsCache.mu.Unlock()
 	return tools, nil
 }
 
@@ -16380,6 +16419,20 @@ var catalogSearchCache struct {
 	modUnix int64
 	size    int64
 	entries []catalogSearchEntry
+	hits    uint64
+	misses  uint64
+}
+
+// CatalogSearchCacheStats reports hit/miss/entry counts for the pre-indexed catalog.db cache.
+func CatalogSearchCacheStats() map[string]any {
+	catalogSearchCache.mu.RLock()
+	defer catalogSearchCache.mu.RUnlock()
+	return map[string]any{
+		"entries":   len(catalogSearchCache.entries),
+		"sizeBytes": catalogSearchCache.size,
+		"hits":      catalogSearchCache.hits,
+		"misses":    catalogSearchCache.misses,
+	}
 }
 
 func loadCatalogSearchEntries(dbPath string) ([]catalogSearchEntry, error) {
@@ -16393,13 +16446,15 @@ func loadCatalogSearchEntries(dbPath string) ([]catalogSearchEntry, error) {
 	modUnix := info.ModTime().UnixNano()
 	size := info.Size()
 
-	catalogSearchCache.mu.RLock()
+	catalogSearchCache.mu.Lock()
 	if catalogSearchCache.path == dbPath && catalogSearchCache.modUnix == modUnix && catalogSearchCache.size == size && catalogSearchCache.entries != nil {
+		catalogSearchCache.hits++
 		cached := catalogSearchCache.entries
-		catalogSearchCache.mu.RUnlock()
+		catalogSearchCache.mu.Unlock()
 		return cached, nil
 	}
-	catalogSearchCache.mu.RUnlock()
+	catalogSearchCache.misses++
+	catalogSearchCache.mu.Unlock()
 
 	db, err := database.Open("sqlite", dbPath)
 	if err != nil {

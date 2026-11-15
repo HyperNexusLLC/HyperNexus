@@ -230,6 +230,25 @@ func getOllamaPredictClient() *http.Client {
 	return ollamaPredictHTTPClient
 }
 
+// WarmOllamaEndpoint probes the local Ollama listener on startup so request #1
+// immediately uses the deterministic heuristic when Ollama is offline.
+func WarmOllamaEndpoint() {
+	ollamaURL := strings.TrimSpace(os.Getenv("HYPERNEXUS_OLLAMA_URL"))
+	if ollamaURL == "" {
+		ollamaURL = "http://127.0.0.1:11434"
+	}
+	hostPort := strings.TrimPrefix(strings.TrimPrefix(ollamaURL, "http://"), "https://")
+	if idx := strings.IndexByte(hostPort, '/'); idx >= 0 {
+		hostPort = hostPort[:idx]
+	}
+	conn, err := net.DialTimeout("tcp", hostPort, 80*time.Millisecond)
+	if err != nil {
+		ollamaUnreachableUntil.Store(ollamaURL, time.Now().Add(60*time.Second).UnixNano())
+		return
+	}
+	_ = conn.Close()
+}
+
 // callOllama sends a chat completion request to the local Ollama server.
 // Falls back to a zero-dependency heuristic on connection failure, with a 60s
 // URL-keyed cooldown so absent Ollama never stalls turns.

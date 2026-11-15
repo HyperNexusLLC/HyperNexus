@@ -526,10 +526,158 @@ func localAgentMemoryMaps(records []localAgentMemoryRecord) []map[string]any {
 	return mapped
 }
 
+var readOnlyLifecycleNoiseTools = map[string]struct{}{
+	"submit_reminder_decision":               {},
+	"read_file":                              {},
+	"read_skill":                             {},
+	"view_file":                              {},
+	"search":                                 {},
+	"grep_search":                            {},
+	"find_by_name":                           {},
+	"list_dir":                               {},
+	"glob":                                   {},
+	"ls":                                     {},
+	"mcp__hypernexus__system_status":         {},
+	"mcp__hypernexus__search_memory":         {},
+	"mcp__hypernexus__memory_stats":          {},
+	"mcp__hypernexus__mcp_list_tools":        {},
+	"mcp__hypernexus__memory_scratchpad_get": {},
+}
+
+// isPureTelemetryNoiseMemory identifies zero-information lifecycle/streaming
+// spam that previously flooded memories.json (e.g. 41,380 "Muse Code hook event: event.",
+// "Tool about to run via ...", and raw streaming delta events).
+func isPureTelemetryNoiseMemory(content, memoryType string) bool {
+	if memoryType == "long_term" {
+		return false
+	}
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return true
+	}
+	switch trimmed {
+	case "Muse Code hook event: event.", "Claude Code hook event: event.",
+		"type=message.updated", "type=heartbeat", "type=ping", "type=pong":
+		return true
+	}
+	if strings.HasPrefix(trimmed, "type=message.part.") {
+		return true
+	}
+	if strings.HasPrefix(trimmed, "Tool about to run via ") {
+		return true
+	}
+	if strings.HasPrefix(trimmed, "Tool finished via ") {
+		tool := strings.TrimSuffix(strings.TrimPrefix(trimmed, "Tool finished via "), ".")
+		tool = strings.ToLower(strings.TrimSpace(tool))
+		if _, ok := readOnlyLifecycleNoiseTools[tool]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// isHookOrTelemetryMetadata reports whether a memory write originates from an
+// automated lifecycle hook, observation observer, or plugin telemetry batcher
+// (as opposed to an explicit user/agent fact write).
+func isHookOrTelemetryMetadata(metadata map[string]any) bool {
+	if len(metadata) == 0 {
+		return false
+	}
+	if _, ok := metadata["structuredObservation"]; ok {
+		return true
+	}
+	src := strings.ToLower(strings.TrimSpace(stringValue(metadata["source"])))
+	if src != "" && src != "memory_fact" && src != "user_prompt" && src != "session_summary" {
+		if strings.Contains(src, "hook") || strings.Contains(src, "plugin") ||
+			strings.Contains(src, "observation") || strings.Contains(src, "telemetry") ||
+			strings.Contains(src, "opencode") || strings.Contains(src, "muse-code") ||
+			strings.Contains(src, "claude-code") || strings.Contains(src, "mimo") {
+			return true
+		}
+	}
+	for _, tag := range localAgentMemoryTags(metadata) {
+		lt := strings.ToLower(strings.TrimSpace(tag))
+		if lt == "telemetry" || strings.HasPrefix(lt, "hook:") || strings.HasPrefix(lt, "tool:pre-") || strings.HasPrefix(lt, "tool:post-") {
+			return true
+		}
+	}
+	return false
+}
+
+func metadataOccurrences(metadata map[string]any) int {
+	if len(metadata) == 0 {
+		return 1
+	}
+	if n := int(localNumericValue(metadata["occurrences"])); n >= 1 {
+		return n
+	}
+	return 1
+}
+
+func mergeDuplicateAgentMemoryRecord(dst *localAgentMemoryRecord, incomingMeta map[string]any, addOccurrences int, nowStr string) {
+	if dst.Metadata == nil {
+		dst.Metadata = map[string]any{}
+	}
+	prevOcc := metadataOccurrences(dst.Metadata)
+	if addOccurrences < 1 {
+		addOccurrences = 1
+	}
+	firstSeen := strings.TrimSpace(stringValue(dst.Metadata["firstSeenAt"]))
+	if firstSeen == "" {
+		firstSeen = dst.CreatedAt
+	}
+	mergedTags := localUniqueStrings(localAgentMemoryTags(dst.Metadata), localAgentMemoryTags(incomingMeta)...)
+	for k, v := range incomingMeta {
+		if k == "tags" || k == "occurrences" || k == "firstSeenAt" {
+			continue
+		}
+		if v != nil {
+			dst.Metadata[k] = v
+		}
+	}
+	if len(mergedTags) > 0 {
+		dst.Metadata["tags"] = mergedTags
+	}
+	dst.Metadata["occurrences"] = prevOcc + addOccurrences
+	if firstSeen != "" {
+		dst.Metadata["firstSeenAt"] = firstSeen
+	}
+	if nowStr != "" {
+		dst.CreatedAt = nowStr
+		dst.AccessedAt = nowStr
+	}
+	invalidateAgentMemoryRecordCache(dst)
+}
+
 func (s *Server) localAddAgentMemoryEntry(content, memoryType, namespace string, metadata map[string]any) (localAgentMemoryRecord, error) {
 	content = strings.TrimSpace(content)
 	if content == "" {
 		return localAgentMemoryRecord{}, fmt.Errorf("missing memory content")
+	}
+
+	normType := localNormalizeAgentMemoryType(memoryType, "working")
+	normNamespace := localNormalizeAgentMemoryNamespace(namespace, "project")
+	now := time.Now().UTC()
+	nowStr := now.Format(time.RFC3339Nano)
+
+	// Short-circuit pure zero-information lifecycle/streaming spam before
+	// acquiring agentMemoryMu or rewriting memories.json on disk.
+	if isPureTelemetryNoiseMemory(content, normType) {
+		metaCopy := cloneMap(metadata)
+		if metaCopy == nil {
+			metaCopy = map[string]any{}
+		}
+		metaCopy["ephemeralNoiseSkipped"] = true
+		return localAgentMemoryRecord{
+			ID:          "ephemeral-" + localNewAgentMemoryID(),
+			Content:     content,
+			Type:        normType,
+			Namespace:   normNamespace,
+			Metadata:    metaCopy,
+			CreatedAt:   nowStr,
+			AccessedAt:  nowStr,
+			AccessCount: 0,
+		}, nil
 	}
 
 	agentMemoryMu.Lock()
@@ -539,15 +687,28 @@ func (s *Server) localAddAgentMemoryEntry(content, memoryType, namespace string,
 		return localAgentMemoryRecord{}, err
 	}
 
-	now := time.Now().UTC()
+	// Coalesce repeated hook/observation/telemetry records in-place so automated
+	// lifecycle observers never bloat memories.json with duplicate entries.
+	if isHookOrTelemetryMetadata(metadata) {
+		for i := len(records) - 1; i >= 0; i-- {
+			if records[i].Type == normType && records[i].Namespace == normNamespace && strings.TrimSpace(records[i].Content) == content {
+				mergeDuplicateAgentMemoryRecord(&records[i], metadata, 1, nowStr)
+				if err := s.localWriteAgentMemories(records); err != nil {
+					return localAgentMemoryRecord{}, err
+				}
+				return records[i], nil
+			}
+		}
+	}
+
 	record := localAgentMemoryRecord{
 		ID:          localNewAgentMemoryID(),
 		Content:     content,
-		Type:        localNormalizeAgentMemoryType(memoryType, "working"),
-		Namespace:   localNormalizeAgentMemoryNamespace(namespace, "project"),
+		Type:        normType,
+		Namespace:   normNamespace,
 		Metadata:    cloneMap(metadata),
-		CreatedAt:   now.Format(time.RFC3339Nano),
-		AccessedAt:  now.Format(time.RFC3339Nano),
+		CreatedAt:   nowStr,
+		AccessedAt:  nowStr,
 		AccessCount: 0,
 	}
 	if record.Metadata == nil {
@@ -563,6 +724,151 @@ func (s *Server) localAddAgentMemoryEntry(content, memoryType, namespace string,
 		return localAgentMemoryRecord{}, err
 	}
 	return record, nil
+}
+
+// localCompactAgentMemories performs lossless exact-duplicate collapsing across
+// (Type, Namespace, trimmed Content) — retaining 100% of unique knowledge, newest
+// timestamps, merged tags, summed AccessCount, firstSeenAt, and occurrence counts —
+// while optionally pruning pure zero-information hook/streaming spam.
+func (s *Server) localCompactAgentMemories(pruneNoise bool) (map[string]any, error) {
+	agentMemoryMu.Lock()
+	defer agentMemoryMu.Unlock()
+
+	path := s.localAgentMemoryFilePath()
+	var beforeBytes int64
+	if st, err := os.Stat(path); err == nil {
+		beforeBytes = st.Size()
+	}
+
+	records, err := s.localAgentMemories()
+	if err != nil {
+		return nil, err
+	}
+	beforeCount := len(records)
+
+	type dedupGroup struct {
+		canonical localAgentMemoryRecord
+		earliest  string
+		tags      []string
+		totalOcc  int
+		totalAcc  int
+	}
+
+	order := make([]string, 0, len(records))
+	groups := make(map[string]*dedupGroup, len(records))
+	noisePruned := 0
+	duplicatesCollapsed := 0
+
+	for _, rec := range records {
+		trimmed := strings.TrimSpace(rec.Content)
+		normType := localNormalizeAgentMemoryType(rec.Type, "working")
+		normNS := localNormalizeAgentMemoryNamespace(rec.Namespace, "project")
+		if pruneNoise && isPureTelemetryNoiseMemory(trimmed, normType) {
+			noisePruned++
+			continue
+		}
+		rec.Content = trimmed
+		rec.Type = normType
+		rec.Namespace = normNS
+		key := normType + "\x00" + normNS + "\x00" + trimmed
+
+		occ := metadataOccurrences(rec.Metadata)
+		firstCand := strings.TrimSpace(stringValue(rec.Metadata["firstSeenAt"]))
+		if firstCand == "" {
+			firstCand = rec.CreatedAt
+		}
+
+		existing, ok := groups[key]
+		if !ok {
+			cp := rec
+			cp.Metadata = cloneMap(rec.Metadata)
+			if cp.Metadata == nil {
+				cp.Metadata = map[string]any{}
+			}
+			groups[key] = &dedupGroup{
+				canonical: cp,
+				earliest:  firstCand,
+				tags:      localAgentMemoryTags(cp.Metadata),
+				totalOcc:  occ,
+				totalAcc:  cp.AccessCount,
+			}
+			order = append(order, key)
+			continue
+		}
+
+		duplicatesCollapsed++
+		existing.totalOcc += occ
+		existing.totalAcc += rec.AccessCount
+		existing.tags = localUniqueStrings(existing.tags, localAgentMemoryTags(rec.Metadata)...)
+		if firstCand != "" && (existing.earliest == "" || firstCand < existing.earliest) {
+			existing.earliest = firstCand
+		}
+
+		// Keep whichever record has the newer timestamp as canonical metadata/ID.
+		existingTime := localAgentMemorySortTime(existing.canonical)
+		candTime := localAgentMemorySortTime(rec)
+		if !candTime.Before(existingTime) {
+			mergedMeta := cloneMap(existing.canonical.Metadata)
+			if mergedMeta == nil {
+				mergedMeta = map[string]any{}
+			}
+			for k, v := range rec.Metadata {
+				if v != nil {
+					mergedMeta[k] = v
+				}
+			}
+			cp := rec
+			cp.Metadata = mergedMeta
+			existing.canonical = cp
+		} else {
+			for k, v := range rec.Metadata {
+				if _, present := existing.canonical.Metadata[k]; !present && v != nil {
+					existing.canonical.Metadata[k] = v
+				}
+			}
+		}
+	}
+
+	compacted := make([]localAgentMemoryRecord, 0, len(order))
+	for _, key := range order {
+		g := groups[key]
+		rec := g.canonical
+		rec.AccessCount = g.totalAcc
+		if len(g.tags) > 0 {
+			rec.Metadata["tags"] = g.tags
+		}
+		if g.totalOcc > 1 {
+			rec.Metadata["occurrences"] = g.totalOcc
+			if g.earliest != "" {
+				rec.Metadata["firstSeenAt"] = g.earliest
+			}
+			invalidateAgentMemoryRecordCache(&rec)
+		}
+		compacted = append(compacted, rec)
+	}
+
+	rewrote := noisePruned > 0 || duplicatesCollapsed > 0
+	if rewrote {
+		if err := s.localWriteAgentMemories(compacted); err != nil {
+			return nil, err
+		}
+	}
+
+	var afterBytes int64
+	if st, err := os.Stat(path); err == nil {
+		afterBytes = st.Size()
+	}
+
+	return map[string]any{
+		"beforeCount":         beforeCount,
+		"afterCount":          len(compacted),
+		"uniqueRetained":      len(compacted),
+		"noisePruned":         noisePruned,
+		"duplicatesCollapsed": duplicatesCollapsed,
+		"beforeBytes":         beforeBytes,
+		"afterBytes":          afterBytes,
+		"rewrote":             rewrote,
+	}, nil
 }
 // localAgentMemoryEntryInput is one entry for the batch writer below.
 type localAgentMemoryEntryInput struct {

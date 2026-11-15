@@ -1,6 +1,12 @@
 # MEMORY.md â€” Multi-Agent Insights
 
 ## Critical Architecture Lessons
+### Hook/streaming telemetry deduplication, lossless `memories.json` compaction & Go `-p 2 -gcflags=all=-c=2` on Windows (`2026-11-15, v1.0.80`)
+
+- **Never persist raw `pre-tool-use`, read-only `post-tool-use`, or streaming `message.part.delta` events into durable `memories.json` (`agent_memory_local.go`, `hn-hook-lib.mjs`, `mimo`)**: Unfiltered lifecycle hooks in Muse Code and MiMo previously inflated `.hypernexus/agent_memory/memories.json` to `85,141` records (`61.38 MB`) when only `6,177` unique records existed (`92.7%` redundant). Short-circuit zero-information lifecycle/delta noise before disk I/O, coalesce repeated hook/observation records in-place (`metadata.occurrences`), while keeping explicit `source == "memory_fact"` writes append-preserving (`TestAgentMemoryWriteIsAtomicAndLeavesNoTempFile`), and run `POST /api/memory/maintenance` (`localCompactAgentMemories`) for lossless store compaction.
+- **Align Go `repograph.GraphSummary` with Next.js `normalizeKernelObservability` & include `.data` on `/api/observability/summary`**: Go's `RepoGraphService.GetSummary()` previously serialized `{ready, stats: {totalFiles, totalFunctions, totalTypes, totalEdges}}` without top-level `built`/`fileCount`/`symbolCount`/`edgeCount`, causing `/dashboard/metrics` to display `0` RepoGraph files/symbols; exposing both shapes + `"data": summaryData` keeps top-level callers, `pi` `tnJson` (`d.data ?? d`), and Next.js metrics dashboards 100% aligned.
+- **Pass `-p 2 -gcflags=all=-c=2` (and `-buildvcs=false` in sandbox) on Windows `go test` / `go build`**: Default parallel `compile.exe` fan-out on `internal/httpapi` (`21k+` LOC) can hit Windows commit/pagefile limits under multi-service load; `-p 2 -gcflags=all=-c=2` compiles deterministically in `<15s` with zero memory pressure.
+
 ### Dead localhost IPv6 SYN stalls in `PredictTools`, decommissioned tRPC bootstrap stubs & SQLite `os.Stat` guards (`2026-11-15, v1.0.79`)
 
 - **Guard optional local-LLM probes (`:4000`, `:1234`, `:11434`) with `127.0.0.1` + `150ms` dial timeout + `60s` URL cooldown (`predictive_injector.go`, `conversational_predictor.go`)**: Dialing `http://localhost:4000` and `http://localhost:1234` on Windows attempts `[::1]` IPv6 SYN first (`~300ms` per port = `~600ms` wasted on every `/api/sessions/context` and `/api/tools/context` call). Always use `127.0.0.1`, a tight dialer, a URL-keyed circuit-breaker `sync.Map`, and deterministic `LexicalPredictTools` fallback.

@@ -89,7 +89,12 @@ func TestCompatRoutesLifecycleAndObservabilitySummary(t *testing.T) {
 
 	obsRec := httptest.NewRecorder()
 	h.ServeHTTP(obsRec, httptest.NewRequest(http.MethodGet, "/api/observability/summary", nil))
-	if obsRec.Code != http.StatusOK || !strings.Contains(obsRec.Body.String(), `"repograph"`) || !strings.Contains(obsRec.Body.String(), `"latency"`) {
+	if obsRec.Code != http.StatusOK ||
+		!strings.Contains(obsRec.Body.String(), `"repograph"`) ||
+		!strings.Contains(obsRec.Body.String(), `"latency"`) ||
+		!strings.Contains(obsRec.Body.String(), `"catalogSearch"`) ||
+		!strings.Contains(obsRec.Body.String(), `"symbolCount"`) ||
+		!strings.Contains(obsRec.Body.String(), `"data":{`) {
 		t.Fatalf("GET /api/observability/summary unexpected: code=%d body=%s", obsRec.Code, obsRec.Body.String())
 	}
 

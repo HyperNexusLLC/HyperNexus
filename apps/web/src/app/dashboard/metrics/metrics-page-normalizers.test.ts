@@ -106,4 +106,33 @@ describe('metrics page normalizers', () => {
     expect(obs.caches.memoriesJson.hitRatePct).toBeNull();
     expect(obs.routes).toEqual([]);
   });
+
+  it('normalizes nested Go RepoGraph stats (ready + stats.totalFiles/totalFunctions/totalTypes/totalEdges)', () => {
+    const obs = normalizeKernelObservability({
+      ok: true,
+      success: true,
+      data: {
+        ok: true,
+        version: '1.0.80',
+        uptimeSec: 120,
+        memory: { l2Vault: 939, ftsIndexed: 939, scratchpadKeys: 411 },
+        repograph: {
+          ready: true,
+          stats: { totalFiles: 1616, totalFunctions: 5745, totalTypes: 918, totalEdges: 6079 },
+        },
+        caches: {
+          memoriesJson: { hits: 40, misses: 1, entries: 6140 },
+        },
+      },
+    });
+
+    expect(obs.available).toBe(true);
+    expect(obs.version).toBe('1.0.80');
+    expect(obs.repograph).toEqual({
+      built: true,
+      fileCount: 1616,
+      symbolCount: 6663,
+      edgeCount: 6079,
+    });
+  });
 });

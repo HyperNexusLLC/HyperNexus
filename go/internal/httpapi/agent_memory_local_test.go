@@ -160,3 +160,163 @@ func TestAgentMemoryDeleteSurvivesCorruptThenRecovers(t *testing.T) {
 		t.Fatalf("store invalid after delete: %v", err)
 	}
 }
+
+func TestCompactAgentMemoriesPreservesAllUniqueRecordsAndCollapsesDuplicates(t *testing.T) {
+	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
+	cfg := config.Default()
+	cfg.WorkspaceRoot = t.TempDir()
+	cfg.MainConfigDir = t.TempDir()
+
+	seeded := localAgentMemorySnapshot{
+		Memories: []localAgentMemoryRecord{
+			{ID: "noise-1", Content: "Muse Code hook event: event.", Type: "working", Namespace: "project", Metadata: map[string]any{"source": "muse-code-plugin"}, CreatedAt: "2026-11-10T01:00:00Z", AccessedAt: "2026-11-10T01:00:00Z"},
+			{ID: "noise-2", Content: "Muse Code hook event: event.", Type: "working", Namespace: "project", Metadata: map[string]any{"source": "muse-code-plugin"}, CreatedAt: "2026-11-10T01:01:00Z", AccessedAt: "2026-11-10T01:01:00Z"},
+			{ID: "noise-3", Content: "Tool about to run via submit_reminder_decision.", Type: "working", Namespace: "project", Metadata: map[string]any{"source": "muse-code-plugin"}, CreatedAt: "2026-11-10T01:02:00Z", AccessedAt: "2026-11-10T01:02:00Z"},
+			{ID: "noise-4", Content: "Tool finished via submit_reminder_decision.", Type: "working", Namespace: "project", Metadata: map[string]any{"source": "muse-code-plugin"}, CreatedAt: "2026-11-10T01:03:00Z", AccessedAt: "2026-11-10T01:03:00Z"},
+			{ID: "noise-5", Content: "type=message.part.delta", Type: "working", Namespace: "global", Metadata: map[string]any{"source": "mimo"}, CreatedAt: "2026-11-10T01:04:00Z", AccessedAt: "2026-11-10T01:04:00Z"},
+			{ID: "dup-old", Content: "File modified via edit_file: HANDOFF.md", Type: "working", Namespace: "project", AccessCount: 2, Metadata: map[string]any{"tags": []any{"hook:post-tool-use"}}, CreatedAt: "2026-11-11T02:00:00Z", AccessedAt: "2026-11-11T02:00:00Z"},
+			{ID: "dup-mid", Content: "File modified via edit_file: HANDOFF.md", Type: "working", Namespace: "project", AccessCount: 3, Metadata: map[string]any{"tags": []any{"file:HANDOFF.md"}}, CreatedAt: "2026-11-12T02:00:00Z", AccessedAt: "2026-11-12T02:00:00Z"},
+			{ID: "dup-new", Content: "File modified via edit_file: HANDOFF.md", Type: "working", Namespace: "project", AccessCount: 5, Metadata: map[string]any{"tags": []any{"client:muse-code"}}, CreatedAt: "2026-11-13T02:00:00Z", AccessedAt: "2026-11-13T02:00:00Z"},
+			{ID: "uniq-fact", Content: "Kernel uses SQLite FTS5 BM25 for sub-15ms recall", Type: "working", Namespace: "project", Metadata: map[string]any{"tags": []any{"architecture", "fts5"}}, CreatedAt: "2026-11-14T01:00:00Z", AccessedAt: "2026-11-14T01:00:00Z"},
+			{ID: "uniq-prompt", Content: "please continue to refine hypernexus", Type: "long_term", Namespace: "project", Metadata: map[string]any{"tags": []any{"user-prompt"}}, CreatedAt: "2026-11-14T02:00:00Z", AccessedAt: "2026-11-14T02:00:00Z"},
+			{ID: "uniq-summary", Content: "v1.0.79 session completed cleanly", Type: "long_term", Namespace: "project", Metadata: map[string]any{"tags": []any{"session-summary"}}, CreatedAt: "2026-11-14T03:00:00Z", AccessedAt: "2026-11-14T03:00:00Z"},
+			{ID: "uniq-session", Content: "active goal: ship v1.0.80", Type: "session", Namespace: "agent", Metadata: map[string]any{}, CreatedAt: "2026-11-14T04:00:00Z", AccessedAt: "2026-11-14T04:00:00Z"},
+		},
+	}
+	rawSeed, err := json.Marshal(seeded)
+	if err != nil {
+		t.Fatalf("marshal seed: %v", err)
+	}
+	path := writeAgentMemoryFile(t, cfg.WorkspaceRoot, string(rawSeed))
+
+	server := New(cfg, stubDetector{})
+	defer server.Close()
+
+	maintRec := httptest.NewRecorder()
+	maintReq := httptest.NewRequest(http.MethodPost, "/api/memory/maintenance", nil)
+	server.Handler().ServeHTTP(maintRec, maintReq)
+	if maintRec.Code != http.StatusOK {
+		t.Fatalf("POST /api/memory/maintenance expected 200, got %d: %s", maintRec.Code, maintRec.Body.String())
+	}
+
+	var maintEnv struct {
+		Success bool `json:"success"`
+		Data    struct {
+			Triggered  bool           `json:"triggered"`
+			Compaction map[string]any `json:"compaction"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(maintRec.Body.Bytes(), &maintEnv); err != nil {
+		t.Fatalf("unmarshal maintenance response: %v", err)
+	}
+	if !maintEnv.Success || !maintEnv.Data.Triggered {
+		t.Fatalf("expected success+triggered maintenance response: %s", maintRec.Body.String())
+	}
+	if got := int(localNumericValue(maintEnv.Data.Compaction["noisePruned"])); got != 5 {
+		t.Fatalf("expected noisePruned=5, got %d (%+v)", got, maintEnv.Data.Compaction)
+	}
+	if got := int(localNumericValue(maintEnv.Data.Compaction["duplicatesCollapsed"])); got != 2 {
+		t.Fatalf("expected duplicatesCollapsed=2, got %d (%+v)", got, maintEnv.Data.Compaction)
+	}
+	if got := int(localNumericValue(maintEnv.Data.Compaction["afterCount"])); got != 5 {
+		t.Fatalf("expected afterCount=5 unique records retained, got %d (%+v)", got, maintEnv.Data.Compaction)
+	}
+
+	afterRaw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read compacted store: %v", err)
+	}
+	var afterSnap localAgentMemorySnapshot
+	if err := json.Unmarshal(afterRaw, &afterSnap); err != nil {
+		t.Fatalf("unmarshal compacted store: %v", err)
+	}
+	if len(afterSnap.Memories) != 5 {
+		t.Fatalf("expected 5 records on disk, got %d", len(afterSnap.Memories))
+	}
+
+	var handoffRec *localAgentMemoryRecord
+	seenContents := map[string]bool{}
+	for i := range afterSnap.Memories {
+		m := &afterSnap.Memories[i]
+		seenContents[m.Content] = true
+		if m.Content == "File modified via edit_file: HANDOFF.md" {
+			handoffRec = m
+		}
+	}
+	for _, mustKeep := range []string{
+		"File modified via edit_file: HANDOFF.md",
+		"Kernel uses SQLite FTS5 BM25 for sub-15ms recall",
+		"please continue to refine hypernexus",
+		"v1.0.79 session completed cleanly",
+		"active goal: ship v1.0.80",
+	} {
+		if !seenContents[mustKeep] {
+			t.Fatalf("missing unique record after compaction: %q", mustKeep)
+		}
+	}
+	if handoffRec == nil {
+		t.Fatal("expected collapsed HANDOFF.md record")
+	}
+	if handoffRec.ID != "dup-new" {
+		t.Fatalf("expected newest ID dup-new retained, got %q", handoffRec.ID)
+	}
+	if handoffRec.AccessCount != 10 {
+		t.Fatalf("expected summed AccessCount=10, got %d", handoffRec.AccessCount)
+	}
+	if gotOcc := int(localNumericValue(handoffRec.Metadata["occurrences"])); gotOcc != 3 {
+		t.Fatalf("expected occurrences=3, got %d (%+v)", gotOcc, handoffRec.Metadata)
+	}
+	if gotFirst := stringValue(handoffRec.Metadata["firstSeenAt"]); gotFirst != "2026-11-11T02:00:00Z" {
+		t.Fatalf("expected firstSeenAt=2026-11-11T02:00:00Z, got %q", gotFirst)
+	}
+}
+
+func TestHookObservationDedupInPlaceAndNoiseShortCircuit(t *testing.T) {
+	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
+	cfg := config.Default()
+	cfg.WorkspaceRoot = t.TempDir()
+	cfg.MainConfigDir = t.TempDir()
+
+	server := New(cfg, stubDetector{})
+	defer server.Close()
+	h := server.Handler()
+
+	// 1. Pure pre-tool noise returns 200 OK without creating memories.json on disk.
+	noiseRec := httptest.NewRecorder()
+	noiseReq := httptest.NewRequest(http.MethodPost, "/api/memory/observations/record", strings.NewReader(`{"type":"progress","title":"muse-code:pre-tool-use","content":"Tool about to run via submit_reminder_decision.","toolName":"muse-code.pre-tool-use"}`))
+	noiseReq.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(noiseRec, noiseReq)
+	if noiseRec.Code != http.StatusOK || !strings.Contains(noiseRec.Body.String(), `"ephemeralNoiseSkipped":true`) {
+		t.Fatalf("expected 200 ephemeral skip for pure noise, got %d: %s", noiseRec.Code, noiseRec.Body.String())
+	}
+	storePath := filepath.Join(cfg.WorkspaceRoot, ".hypernexus", "agent_memory", "memories.json")
+	if _, err := os.Stat(storePath); !os.IsNotExist(err) {
+		t.Fatalf("expected no disk write for pure telemetry noise, stat err=%v", err)
+	}
+
+	// 2. Repeated hook observation coalesces in-place with occurrences=2 instead of appending duplicates.
+	for i := 0; i < 2; i++ {
+		obsRec := httptest.NewRecorder()
+		obsReq := httptest.NewRequest(http.MethodPost, "/api/memory/observations/record", strings.NewReader(`{"type":"progress","title":"muse-code:session-stop","content":"Muse Code session ended.","toolName":"muse-code.session-stop","metadata":{"source":"muse-code-plugin"}}`))
+		obsReq.Header.Set("Content-Type", "application/json")
+		h.ServeHTTP(obsRec, obsReq)
+		if obsRec.Code != http.StatusOK {
+			t.Fatalf("observation write %d failed (%d): %s", i, obsRec.Code, obsRec.Body.String())
+		}
+	}
+
+	raw, err := os.ReadFile(storePath)
+	if err != nil {
+		t.Fatalf("read store after coalesced observations: %v", err)
+	}
+	var snap localAgentMemorySnapshot
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		t.Fatalf("unmarshal store: %v", err)
+	}
+	if len(snap.Memories) != 1 {
+		t.Fatalf("expected 1 coalesced observation record, got %d", len(snap.Memories))
+	}
+	if occ := int(localNumericValue(snap.Memories[0].Metadata["occurrences"])); occ != 2 {
+		t.Fatalf("expected occurrences=2 on coalesced observation, got %d (%+v)", occ, snap.Memories[0].Metadata)
+	}
+}
