@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
+	"unicode"
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/controlplane"
 )
@@ -68,26 +70,172 @@ type SearchResponse struct {
 	Limit   int                     `json:"limit"`
 }
 
-// Search executes a full-text query across L2 and (optionally) L3 memories.
-// Query syntax uses FTS5 standard: words, phrases ("in quotes"), prefix (term*),
-// and NEAR/AND/OR operators.
-func (f *FTSMemorySearch) Search(ctx context.Context, query string, includeCold bool, limit int, offset int) (*SearchResponse, error) {
-	if limit <= 0 || limit > 100 {
-		limit = 20
+func isPlainFTSWord(s string) bool {
+	if s == "" {
+		return false
 	}
-	if offset < 0 {
-		offset = 0
+	for _, r := range s {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' {
+			return false
+		}
 	}
+	return true
+}
 
-	var results []FTSMemorySearchResult
-	total := 0
+func hasWordRune(s string) bool {
+	for _, r := range s {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return true
+		}
+	}
+	return false
+}
 
-	// Get total count first
-	_ = f.db.QueryRowContext(ctx, `
+func quoteFTSPhrase(s string) string {
+	return `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
+}
+
+type ftsLexToken struct {
+	raw    string
+	quoted bool
+	isOp   bool
+}
+
+func lexFTSQuery(raw string) []ftsLexToken {
+	var out []ftsLexToken
+	i := 0
+	n := len(raw)
+	for i < n {
+		for i < n && unicode.IsSpace(rune(raw[i])) {
+			i++
+		}
+		if i >= n {
+			break
+		}
+		if raw[i] == '"' {
+			i++
+			start := i
+			for i < n && raw[i] != '"' {
+				i++
+			}
+			phrase := strings.TrimSpace(raw[start:i])
+			if i < n && raw[i] == '"' {
+				i++
+			}
+			if hasWordRune(phrase) {
+				out = append(out, ftsLexToken{raw: phrase, quoted: true})
+			}
+			continue
+		}
+		start := i
+		for i < n && !unicode.IsSpace(rune(raw[i])) && raw[i] != '"' {
+			i++
+		}
+		tok := raw[start:i]
+		if tok == "AND" || tok == "OR" || tok == "NOT" {
+			out = append(out, ftsLexToken{raw: tok, isOp: true})
+			continue
+		}
+		trimmed := strings.Trim(tok, ",;?!()[]{}")
+		if strings.HasSuffix(tok, "*") && !strings.HasSuffix(trimmed, "*") {
+			trimmed += "*"
+		}
+		if !hasWordRune(trimmed) {
+			continue
+		}
+		out = append(out, ftsLexToken{raw: trimmed})
+	}
+	return out
+}
+
+func formatFTSTerm(tok ftsLexToken) string {
+	if tok.quoted {
+		return quoteFTSPhrase(tok.raw)
+	}
+	if strings.HasSuffix(tok.raw, "*") && len(tok.raw) >= 2 && isPlainFTSWord(tok.raw[:len(tok.raw)-1]) {
+		return tok.raw
+	}
+	if isPlainFTSWord(tok.raw) {
+		return tok.raw
+	}
+	return quoteFTSPhrase(tok.raw)
+}
+
+// NormalizeFTS5Query sanitizes natural-language and code/identifier queries for
+// SQLite FTS5 MATCH while preserving explicit quoted phrases, prefix wildcards
+// (term*), and valid infix boolean operators (AND / OR / NOT). Hyphenated names
+// (session-bus, muse-spark), versions (v1.0.73), file paths (mcp_server.go),
+// and URLs (127.0.0.1:7778) are automatically quoted as FTS5 phrases instead of
+// triggering FTS5 syntax errors or accidental NOT exclusions.
+func NormalizeFTS5Query(raw string) string {
+	tokens := lexFTSQuery(raw)
+	if len(tokens) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(tokens))
+	prevTerm := false
+	for idx, tok := range tokens {
+		if tok.isOp {
+			hasNextTerm := false
+			for j := idx + 1; j < len(tokens); j++ {
+				if !tokens[j].isOp {
+					hasNextTerm = true
+					break
+				}
+			}
+			if prevTerm && hasNextTerm {
+				parts = append(parts, tok.raw)
+				prevTerm = false
+			}
+			continue
+		}
+		parts = append(parts, formatFTSTerm(tok))
+		prevTerm = true
+	}
+	return strings.Join(parts, " ")
+}
+
+func safeQuoteAllTokens(raw string) string {
+	fields := strings.Fields(raw)
+	parts := make([]string, 0, len(fields))
+	for _, f := range fields {
+		clean := strings.ReplaceAll(f, `"`, "")
+		if hasWordRune(clean) {
+			parts = append(parts, quoteFTSPhrase(clean))
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+func buildORFallbackFTS5Query(raw string) string {
+	tokens := lexFTSQuery(raw)
+	terms := make([]string, 0, len(tokens))
+	for _, tok := range tokens {
+		if tok.isOp {
+			if tok.raw == "AND" || tok.raw == "NOT" {
+				return ""
+			}
+			continue
+		}
+		terms = append(terms, formatFTSTerm(tok))
+	}
+	if len(terms) < 2 {
+		return ""
+	}
+	return strings.Join(terms, " OR ")
+}
+
+func (f *FTSMemorySearch) queryL2FTS(ctx context.Context, matchExpr string, limit int, offset int) ([]FTSMemorySearchResult, int, error) {
+	if strings.TrimSpace(matchExpr) == "" {
+		return nil, 0, nil
+	}
+	var total int
+	if err := f.db.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM l2_memory_fts WHERE l2_memory_fts MATCH ?
-	`, query).Scan(&total)
+	`, matchExpr).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 
-	// Search L2 vault via FTS5
 	rows, err := f.db.QueryContext(ctx, `
 		SELECT f.memory_id, v.session_id, v.memory_type, v.memory_kind, v.category,
 		       v.tags, v.source_url, v.content, v.importance, v.heat_score,
@@ -98,12 +246,13 @@ func (f *FTSMemorySearch) Search(ctx context.Context, query string, includeCold 
 		WHERE l2_memory_fts MATCH ?
 		ORDER BY score
 		LIMIT ? OFFSET ?
-	`, query, limit, offset)
+	`, matchExpr, limit, offset)
 	if err != nil {
-		return nil, fmt.Errorf("fts l2 search: %w", err)
+		return nil, 0, err
 	}
 	defer rows.Close()
 
+	var results []FTSMemorySearchResult
 	for rows.Next() {
 		var r controlplane.L2VaultRecord
 		var lastAccessed, createdAt sql.NullString
@@ -114,12 +263,65 @@ func (f *FTSMemorySearch) Search(ctx context.Context, query string, includeCold 
 			continue
 		}
 		if lastAccessed.Valid {
-			r.LastAccessedAt, _ = time.Parse(time.RFC3339, lastAccessed.String)
+			if t, pErr := time.Parse(time.RFC3339, lastAccessed.String); pErr == nil {
+				r.LastAccessedAt = t
+			} else if t2, pErr2 := time.Parse("2006-01-02 15:04:05", lastAccessed.String); pErr2 == nil {
+				r.LastAccessedAt = t2
+			}
 		}
 		if createdAt.Valid {
-			r.CreatedAt, _ = time.Parse(time.RFC3339, createdAt.String)
+			if t, pErr := time.Parse(time.RFC3339, createdAt.String); pErr == nil {
+				r.CreatedAt = t
+			} else if t2, pErr2 := time.Parse("2006-01-02 15:04:05", createdAt.String); pErr2 == nil {
+				r.CreatedAt = t2
+			}
 		}
 		results = append(results, FTSMemorySearchResult{Record: r, Score: score, Tier: "l2"})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return results, total, nil
+}
+
+// Search executes a full-text query across L2 and (optionally) L3 memories.
+// Query syntax supports natural-language identifiers (v1.0.73, session-bus,
+// 127.0.0.1:7778, mcp_server.go) as well as FTS5 phrases ("in quotes"),
+// prefix (term*), and AND/OR/NOT operators.
+func (f *FTSMemorySearch) Search(ctx context.Context, query string, includeCold bool, limit int, offset int) (*SearchResponse, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	matchExpr := NormalizeFTS5Query(query)
+	if matchExpr == "" {
+		return &SearchResponse{Results: []FTSMemorySearchResult{}, Total: 0, Offset: offset, Limit: limit}, nil
+	}
+
+	results, total, err := f.queryL2FTS(ctx, matchExpr, limit, offset)
+	if err != nil {
+		fallbackExpr := safeQuoteAllTokens(query)
+		if fallbackExpr == "" {
+			return &SearchResponse{Results: []FTSMemorySearchResult{}, Total: 0, Offset: offset, Limit: limit}, nil
+		}
+		results, total, err = f.queryL2FTS(ctx, fallbackExpr, limit, offset)
+		if err != nil {
+			return nil, fmt.Errorf("fts l2 search: %w", err)
+		}
+	}
+
+	// If strict multi-token AND yielded 0 hits and caller did not explicitly
+	// request AND/NOT, fall back to BM25-ranked OR recall across terms.
+	if total == 0 {
+		if orExpr := buildORFallbackFTS5Query(query); orExpr != "" && orExpr != matchExpr {
+			if orResults, orTotal, orErr := f.queryL2FTS(ctx, orExpr, limit, offset); orErr == nil && orTotal > 0 {
+				results = orResults
+				total = orTotal
+			}
+		}
 	}
 
 	// Optionally search L3 cold archive (keyword fallback since FTS5 not on L3)

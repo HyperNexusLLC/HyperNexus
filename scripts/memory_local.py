@@ -18,8 +18,11 @@ Dual Storage Strategy:
 """
 
 import json
+import os
 import sys
 import hashlib
+import urllib.request
+import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -69,6 +72,35 @@ def generate_id(content):
     return hashlib.sha256(content.encode("utf-8")).hexdigest()[:16]
 
 
+def sync_to_kernel(title, content, tags=None, namespace="project"):
+    """Best-effort sync to live HyperNexus Go kernel (:7778) so local CLI writes are immediately searchable via L2/FTS5."""
+    if os.environ.get("HYPERNEXUS_NO_SERVER_SYNC") in ("1", "true", "yes"):
+        return False
+    base = (os.environ.get("HYPERNEXUS_URL") or "http://127.0.0.1:7778").rstrip("/")
+    payload = json.dumps({
+        "title": title,
+        "content": content,
+        "tags": tags or [],
+        "namespace": namespace,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        f"{base}/api/memory/facts/add",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        opener = (
+            urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            if ("127.0.0.1" in base or "localhost" in base)
+            else urllib.request.build_opener()
+        )
+        with opener.open(req, timeout=8.0) as resp:
+            return 200 <= resp.status < 300
+    except Exception:
+        return False
+
+
 def add_memory(title, content, tags=None, namespace="project", memory_type="fact"):
     """Add a new memory."""
     data = load_memories()
@@ -94,15 +126,21 @@ def add_memory(title, content, tags=None, namespace="project", memory_type="fact
     }
 
     # Check if memory already exists
+    already_local = False
     for existing in data["memories"]:
         if existing["id"] == memory_id:
-            print(f"Memory already exists with ID: {memory_id}")
-            return memory_id
+            already_local = True
+            break
 
-    data["memories"].append(memory)
-    save_memories(data)
+    if not already_local:
+        data["memories"].append(memory)
+        save_memories(data)
 
-    print(f"Memory stored with ID: {memory_id}")
+    synced = sync_to_kernel(title, content, tags, namespace)
+    if already_local:
+        print(f"Memory already exists with ID: {memory_id}" + (" (synced to kernel)" if synced else ""))
+    else:
+        print(f"Memory stored with ID: {memory_id}" + (" (synced to kernel)" if synced else ""))
     return memory_id
 
 

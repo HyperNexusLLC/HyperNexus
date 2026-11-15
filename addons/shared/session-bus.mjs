@@ -157,6 +157,15 @@ async function scratchMap() {
   if (r.status !== 200) throw new Error("scratchpad get failed (HTTP " + r.status + ")");
   return r.data?.scratchpad || {};
 }
+async function busFast(method, subpath, body) {
+  try {
+    const r = await req(method, "/api/sessions/bus/" + subpath, body, 10000);
+    if (r.status === 200 && r.data?.ok) return r.data;
+    return null;
+  } catch {
+    return null;
+  }
+}
 function scratchRecords(map, prefix) {
   const rows = [];
   for (const [k, v] of Object.entries(map)) {
@@ -171,6 +180,13 @@ async function cmdRegister() {
   if (!id) fail("register needs --id <session-id>");
   if (!harness) fail("register needs --harness <name>");
   if (VIA !== "facts") {
+    const fast = await busFast("POST", "register", {
+      id, harness, thread: opt("--thread") || id, transport: opt("--transport") || "bus",
+    });
+    if (fast) {
+      out(fast);
+      return;
+    }
     await scratchSet("bus:reg:" + id, { id, harness, thread: opt("--thread") || id, transport: opt("--transport") || "bus", ts: Date.now() });
     out({ ok: true, registered: id, harness, via: "scratch" });
     return;
@@ -187,6 +203,11 @@ async function cmdRegister() {
 }
 async function cmdSessions() {
   if (VIA !== "facts") {
+    const fast = await busFast("GET", "sessions");
+    if (fast) {
+      out(fast);
+      return;
+    }
     const sessions = scratchRecords(await scratchMap(), "bus:reg:");
     out({ ok: true, count: sessions.length, sessions, via: "scratch" });
     return;
@@ -213,6 +234,11 @@ async function cmdSend() {
   if (!text) fail("send needs --text \"...\"");
   const msgId = "bm-" + Date.now().toString(36);
   if (VIA !== "facts") {
+    const fast = await busFast("POST", "send", { msg: msgId, from, to, text });
+    if (fast) {
+      out(fast);
+      return;
+    }
     await scratchSet("bus:msg:" + msgId, { msg: msgId, from, to, text, ts: Date.now() });
     out({ ok: true, msg: msgId, from, to, via: "scratch" });
     return;
@@ -236,6 +262,11 @@ async function cmdInbox() {
   const id = opt("--id");
   if (!id) fail("inbox needs --id <session-id>");
   if (VIA !== "facts") {
+    const fast = await busFast("GET", "inbox?id=" + encodeURIComponent(id));
+    if (fast) {
+      out(fast);
+      return;
+    }
     const map = await scratchMap();
     const outs = scratchRecords(map, "bus:out:");
     const replied = new Set(outs.map((o) => o.inReplyTo).filter(Boolean));
@@ -268,6 +299,11 @@ async function cmdReply() {
   if (!["DONE", "BLOCKED", "INFO"].includes(status)) fail("reply --status must be DONE|BLOCKED|INFO");
   const outId = "bo-" + Date.now().toString(36);
   if (VIA !== "facts") {
+    const fast = await busFast("POST", "reply", { out: outId, from, to, inReplyTo: inReplyTo || "", status, text });
+    if (fast) {
+      out(fast);
+      return;
+    }
     await scratchSet("bus:out:" + outId, { out: outId, from, to, inReplyTo: inReplyTo || "", status, text, ts: Date.now() });
     out({ ok: true, out: outId, from, to, inReplyTo: inReplyTo || null, status, via: "scratch" });
     return;
@@ -285,6 +321,11 @@ async function cmdThread() {
   const id = opt("--id");
   if (!id) fail("thread needs --id <session-id>");
   if (VIA !== "facts") {
+    const fast = await busFast("GET", "thread?id=" + encodeURIComponent(id));
+    if (fast) {
+      out(fast);
+      return;
+    }
     const map = await scratchMap();
     const rows = [
       ...scratchRecords(map, "bus:msg:").filter((m) => m.from === id || m.to === id || m.to === "*").map((m) => ({ kind: "in", ...m })),
@@ -310,17 +351,26 @@ async function cmdWatch() {
   process.stdout.write(JSON.stringify({ ok: true, watching: id, interval, ack }) + "\n");
   for (;;) {
     try {
-      const map = await scratchMap();
-      const outs = scratchRecords(map, "bus:out:");
-      const replied = new Set(outs.map((o) => o.inReplyTo).filter(Boolean));
-      const pending = scratchRecords(map, "bus:msg:")
-        .filter((m) => (m.to === id || m.to === "*") && !seen.has(m.msg) && (!replied.has(m.msg) || m.to === "*"));
+      let pending;
+      const fast = await busFast("GET", "inbox?id=" + encodeURIComponent(id));
+      if (fast && Array.isArray(fast.messages)) {
+        pending = fast.messages.filter((m) => !seen.has(m.msg));
+      } else {
+        const map = await scratchMap();
+        const outs = scratchRecords(map, "bus:out:");
+        const replied = new Set(outs.map((o) => o.inReplyTo).filter(Boolean));
+        pending = scratchRecords(map, "bus:msg:")
+          .filter((m) => (m.to === id || m.to === "*") && !seen.has(m.msg) && (!replied.has(m.msg) || m.to === "*"));
+      }
       for (const m of pending) {
         seen.add(m.msg);
         process.stdout.write(JSON.stringify({ kind: "in", ...m }) + "\n");
         if (ack && m.to === id) {
           const outId = "bo-" + Date.now().toString(36);
-          await scratchSet("bus:out:" + outId, { out: outId, from: id, to: m.from, inReplyTo: m.msg, status: "INFO", text: "ACK by watcher", ts: Date.now() });
+          const fastAck = await busFast("POST", "reply", { out: outId, from: id, to: m.from, inReplyTo: m.msg, status: "INFO", text: "ACK by watcher" });
+          if (!fastAck) {
+            await scratchSet("bus:out:" + outId, { out: outId, from: id, to: m.from, inReplyTo: m.msg, status: "INFO", text: "ACK by watcher", ts: Date.now() });
+          }
           process.stdout.write(JSON.stringify({ kind: "ack", out: outId, inReplyTo: m.msg }) + "\n");
         }
       }

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.74] - 2026-11-14
+
+### Added
+- **7 practical native & MCP tools (`56` built-in / `65` merged stdio)**: added full schema + handler parity across `go/internal/tools` (`/api/mcp/tools`, `POST /api/agent/tool`) and `go/cmd/tormentnexus/mcp_server.go` (`hypernexus.exe mcp`) for `repograph_search`, `repograph_find_references`, `repograph_definitions`, `repograph_stats` (fulfilling `AGENTS.md` Mandate #2 directly over MCP), `memory_fts_search`, `session_bus` (`register|sessions|send|inbox|reply|thread`), and `harness_doctor` (with optional `harness` filter).
+- **Native indexed kernel session bus (`/api/sessions/bus/*`)**: added `GetScratchpadPrefix` (`WHERE key >= ? AND key < ?` B-tree range scan) and `DeleteScratchpadKey` in `go/internal/memorystore/scratchpad.go`, registered `/api/sessions/bus/{register,sessions,send,inbox,reply,thread}` in `go/internal/httpapi/session_bus_handlers.go`, and wired `addons/shared/session-bus.mjs` (including `watch`) to prefer the `<2ms` server-filtered fast-path while remaining 100% compatible with `core_memory_scratchpad` (`bus:reg:*`, `bus:msg:*`, `bus:out:*`) and `swarm.mjs`.
+- **MCP `--parity-only` / `HYPERNEXUS_MCP_PARITY_ONLY=1` mode**: optional direct-to-Meta attestation-safe stdio filter in `go/cmd/tormentnexus/mcp_server.go` that strips raw shell schemas (`bash`, `powershell`, `run_shell_command`, `cmd`, `sh`) and compacts descriptions to `<=120` chars while keeping default stdio 100% compatible with full-parity batteries.
+
+### Fixed
+- **SQLite FTS5 `0`-hit silent failures on dotted versions, hyphenated identifiers, file paths & URLs**: added `NormalizeFTS5Query` + `rows.Err()` inspection + `safeQuoteAllTokens` syntax-error retry + BM25-ranked `OR` fallback in `go/internal/memorystore/fts_search.go`, fixing silent `modernc.org/sqlite` syntax errors during `rows.Next()` on queries like `v1.0.73`, `session-bus`, `meta/muse-spark-1.3-contributor`, `http://127.0.0.1:7778/v1`, and `mcp_server.go` (`TestFTSMemorySearchIdentifierAndPunctuationQueries`).
+- **RepoGraph real call-site reference resolution (`graph.go`, `import_resolver.go`)**: `RepoGraphService.FindReferences` previously only checked `Edge.To == targetID` (which `Build()` never emitted, causing `/api/repograph/references`, `codebase_search(mode="references")`, and `repograph_find_references` to return `0` hits on real symbols); upgraded `FindReferences` to scan indexed source files lock-free with fast `strings.Contains` pre-filtering + word-boundary matching (excluding comments and definition lines) and resolve enclosing functions/types (`TestRepoGraphFindReferencesRealSourceFiles`), and fixed `resolveGoImport` directory-suffix matching before pass-2 `node.Package` population.
+- **Unified L2 memory dual-write & search fidelity**: `POST /api/memory/facts/add` now preserves `tags`, `category`/`namespace`, and `title` with bounded `2s` synchronous `store.Commit` for deterministic read-after-write; `GET /api/memory/search` combines synchronous `FTSMemorySearch` with `SemanticSearch` and `.tormentnexus` local memories; MCP `search_memory` raises previews from `120` -> `500` chars (`max_chars` override), prints `(id: ...)` for direct `delete_memory(id)`, and merges mtime-cached `.tormentnexus/agent_memory/memories.json`; `scripts/memory_local.py` now auto-syncs `store` calls to `:7778/api/memory/facts/add`.
+- **`mcp_server.go` stdio hardening & stale `bin/hypernexus.exe` refresh**: `initialize` now reports `buildinfo.Version` instead of hardcoded `"1.0.0"`; `mcp_call_tool` (`buildMCPCallToolPayload`) now accepts JSON object `arguments` as well as stringified JSON; raised stdio `scanner.Buffer` from `64KB` -> `16MB`; added `mcpPSQuote` escaping + `windowTitle` safety guards across UI automation tools (`simulateInput`, `inspectWindowUI`, `setChatInput`, `submitChatInput`, `clickActionButtons`, opt-in `execute` on `advanceChat`); and refreshed `bin/hypernexus.exe` alongside `bin/hypernexus-new.exe` and `%LOCALAPPDATA%\HyperNexus\hypernexus.exe`.
+- **Edge CDP Muse thread reader (`addons/shared/cdp-bridge.mjs`)**: added `cleanMuseThreadText` to strip Muse's trailing right-hand scheduled-tasks/history drawer before `--chars` slicing (bypassable via `--raw`).
+
+---
+
 ## [1.0.73] - 2026-11-14
 
 ### Added

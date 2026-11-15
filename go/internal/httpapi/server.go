@@ -1715,6 +1715,12 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/agent/supervisor/evaluate", s.handleAgentSupervisorEvaluate)
 	s.mux.HandleFunc("/api/agent/director/start", s.handleGoDirectorStart)
 	s.mux.HandleFunc("/api/agent/orchestrate", s.handleAgentOrchestrate)
+	s.mux.HandleFunc("/api/sessions/bus/register", s.handleSessionBusRegister)
+	s.mux.HandleFunc("/api/sessions/bus/sessions", s.handleSessionBusSessions)
+	s.mux.HandleFunc("/api/sessions/bus/send", s.handleSessionBusSend)
+	s.mux.HandleFunc("/api/sessions/bus/inbox", s.handleSessionBusInbox)
+	s.mux.HandleFunc("/api/sessions/bus/reply", s.handleSessionBusReply)
+	s.mux.HandleFunc("/api/sessions/bus/thread", s.handleSessionBusThread)
 	s.mux.HandleFunc("/api/memory/archive-session", s.handleMemoryArchiveSession)
 	s.mux.HandleFunc("/api/memory/fts-search", s.handleMemoryFTSearch)
 	s.mux.HandleFunc("/api/memory/maintenance", s.handleMemoryMaintenance)
@@ -4641,34 +4647,61 @@ func (s *Server) handleMemoryAddFact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Dual-write into L2 VectorStore so semantic search / export / re-embed see the fact
+	// Dual-write into L2 VectorStore so FTS5 / MCP search_memory / semantic search / export see the fact immediately
 	if tools.GlobalVectorStore != nil {
-		content, _ := payload["content"].(string)
-		title, _ := payload["title"].(string)
+		content := strings.TrimSpace(stringValue(payload["content"]))
+		title := strings.TrimSpace(stringValue(payload["title"]))
 		if content != "" {
-			rec := controlplane.L2VaultRecord{
-				ID:         fmt.Sprintf("fact-%d", time.Now().UnixNano()),
-				SessionID:  "local-add-fact",
-				Type:       controlplane.MemoryType("working"),
-				Kind:       "fact",
-				Category:   "semantic",
-				Content:    content,
-				Importance: 0.5,
-				HeatScore:  100,
+			tagList := localUniqueStrings(nil, stringArray(payload["tags"])...)
+			if rawTagStr, ok := payload["tags"].(string); ok && strings.TrimSpace(rawTagStr) != "" {
+				for _, part := range strings.Split(rawTagStr, ",") {
+					if t := strings.TrimSpace(part); t != "" {
+						tagList = localUniqueStrings(tagList, t)
+					}
+				}
 			}
 			if title != "" {
-				rec.Tags = "title=" + title
+				tagList = localUniqueStrings(tagList, "title="+title)
+			}
+			category := strings.TrimSpace(stringValue(payload["category"]))
+			if category == "" {
+				category = strings.TrimSpace(stringValue(payload["namespace"]))
+			}
+			if category == "" {
+				category = "semantic"
+			}
+			vaultContent := content
+			if title != "" && !strings.Contains(content, title) {
+				vaultContent = title + "\n" + content
+			}
+			rec := controlplane.L2VaultRecord{
+				ID:             fmt.Sprintf("fact-%d", time.Now().UnixNano()),
+				SessionID:      "local-add-fact",
+				Type:           controlplane.MemoryType("working"),
+				Kind:           "fact",
+				Category:       category,
+				Tags:           strings.Join(tagList, ","),
+				Content:        vaultContent,
+				Importance:     0.5,
+				HeatScore:      100,
+				LastAccessedAt: time.Now(),
+				CreatedAt:      time.Now(),
 			}
 			store := tools.GlobalVectorStore
-			// Async + bounded: Commit takes the store-wide mutex that semantic
-			// searches hold while embedding; inline commits hung this handler
-			// past client timeouts (>120s) under multi-agent hook load even
-			// though the durable local write above already succeeded.
-			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-				defer cancel()
-				_ = store.Commit(ctx, rec)
-			}()
+			// Commit itself only inserts into SQLite l2_vault (~1ms; ONNX embedding
+			// already runs asynchronously inside Commit). Try synchronously with a
+			// 2s bound so immediate read-after-write via search_memory / fts-search
+			// is 100% deterministic; fall back to background only on SQLite lock contention.
+			cctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			commitErr := store.Commit(cctx, rec)
+			cancel()
+			if commitErr != nil {
+				go func() {
+					bgCtx, bgCancel := context.WithTimeout(context.Background(), 30*time.Second)
+					defer bgCancel()
+					_ = store.Commit(bgCtx, rec)
+				}()
+			}
 		}
 	}
 

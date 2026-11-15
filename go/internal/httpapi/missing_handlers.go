@@ -73,21 +73,46 @@ func (s *Server) handleMemorySearch(w http.ResponseWriter, r *http.Request) {
 		items, err := s.localMemoryQueryResults(query, limit)
 		localCh <- localResult{items: items, err: err}
 	}()
-	// Also search the VectorStore (Ollama-backed semantic search).
+	// Also search the VectorStore (FTS5 synchronous index + semantic vectors) so
+	// newly committed add_memory / facts/add records are immediately resolvable
+	// before async ONNX embedding finishes.
 	vectorCh := make(chan []map[string]any, 1)
 	go func() {
 		var out []map[string]any
+		seen := map[string]bool{}
 		if tools.GlobalVectorStore != nil {
-			if records, vErr := tools.GlobalVectorStore.SemanticSearch(sctx, query, limit); vErr == nil {
-				for _, rec := range records {
-					out = append(out, map[string]any{
-						"id":       rec.ID,
-						"content":  rec.Content,
-						"category": rec.Category,
-						"kind":     rec.Kind,
-						"tags":     rec.Tags,
-						"source":   "vectorstore",
-					})
+			if fts, fErr := memorystore.NewFTSMemorySearch(tools.GlobalVectorStore.DB()); fErr == nil {
+				if ftsResp, sErr := fts.Search(sctx, query, false, limit, 0); sErr == nil {
+					for _, hit := range ftsResp.Results {
+						rec := hit.Record
+						seen[rec.ID] = true
+						out = append(out, map[string]any{
+							"id":       rec.ID,
+							"content":  rec.Content,
+							"category": rec.Category,
+							"kind":     rec.Kind,
+							"tags":     rec.Tags,
+							"source":   "l2-fts",
+						})
+					}
+				}
+			}
+			if len(out) < limit {
+				if records, vErr := tools.GlobalVectorStore.SemanticSearch(sctx, query, limit); vErr == nil {
+					for _, rec := range records {
+						if seen[rec.ID] {
+							continue
+						}
+						seen[rec.ID] = true
+						out = append(out, map[string]any{
+							"id":       rec.ID,
+							"content":  rec.Content,
+							"category": rec.Category,
+							"kind":     rec.Kind,
+							"tags":     rec.Tags,
+							"source":   "vectorstore",
+						})
+					}
 				}
 			}
 		}

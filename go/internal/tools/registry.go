@@ -95,9 +95,14 @@ func NewRegistry() *Registry {
 	r.Register("hello_world", HandleHelloWorld)
 	r.Register("codebase_search", HandleCodebaseSearch)
 	r.Register("codebase_outline", HandleCodebaseOutline)
+	r.Register("repograph_search", HandleRepographSearch)
+	r.Register("repograph_find_references", HandleRepographFindReferences)
+	r.Register("repograph_definitions", HandleRepographDefinitions)
+	r.Register("repograph_stats", HandleRepographStats)
 	// TN-native memory tools — same backend as /api/memory/* HTTP API and tn_memory_store pi extension
 	r.Register("add_memory", HandleAddMemory)
 	r.Register("search_memory", HandleSearchMemory)
+	r.Register("memory_fts_search", HandleMemoryFTSSearch)
 	r.Register("delete_memory", HandleDeleteMemory)
 	r.Register("memory_stats", HandleMemoryStats)
 	// Core memory scratchpad tools — Letta-style key/value store backed by GlobalVectorStore
@@ -132,6 +137,8 @@ func NewRegistry() *Registry {
 	r.Register("mcp_call_tool", HandleMCPCallTool)
 	r.Register("mcp_server_test", HandleMCPServerTest)
 	r.Register("inspect_window_ui", HandleInspectWindowUI)
+	r.Register("session_bus", HandleSessionBus)
+	r.Register("harness_doctor", HandleHarnessDoctor)
 	// Stdio↔router parity for the remaining console/autopilot tools.
 	r.Register("billing_status", HandleBillingStatus)
 	r.Register("system_status", HandleSystemStatus)

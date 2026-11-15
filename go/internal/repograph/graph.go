@@ -408,43 +408,167 @@ func (rgs *RepoGraphService) GetGraph() *Graph {
 	return rgs.graph
 }
 
-// FindReferences finds all nodes that reference the given symbol.
+// FindReferences finds all nodes and call/usage sites that reference the given symbol.
 func (rgs *RepoGraphService) FindReferences(symbolName string) []*Node {
-	rgs.mu.RLock()
-	defer rgs.mu.RUnlock()
+	symbolName = strings.TrimSpace(symbolName)
+	if symbolName == "" {
+		return nil
+	}
 
+	rgs.mu.RLock()
 	if rgs.graph == nil {
+		rgs.mu.RUnlock()
 		return nil
 	}
 
 	var refs []*Node
-	// 1. Find the target node(s) with this name (the definitions)
+	seen := make(map[string]bool)
+	defLines := make(map[string]bool)
 	var targets []string
+	fileSymbols := make(map[string][]*Node)
+	var fileNodes []*Node
+
 	for id, node := range rgs.graph.Nodes {
-		if node.Type != NodeFile && node.Type != NodeImport && node.Name == symbolName {
+		if node.Type == NodeFile {
+			fileNodes = append(fileNodes, node)
+			continue
+		}
+		if node.Type == NodeImport {
+			continue
+		}
+		fileSymbols[node.Path] = append(fileSymbols[node.Path], node)
+		if node.Name == symbolName {
 			targets = append(targets, id)
+			if node.LineStart > 0 {
+				defLines[node.Path+":"+itoa(node.LineStart)] = true
+			}
 		}
 	}
 
-	if len(targets) == 0 {
-		return nil
-	}
-
-	// 2. Find all edges that point to these targets
-	seen := make(map[string]bool)
+	// 1. Include explicit graph edges pointing directly to target symbol IDs.
 	for _, targetID := range targets {
 		for _, edge := range rgs.graph.Edges {
 			if edge.To == targetID {
-				if fromNode, ok := rgs.graph.Nodes[edge.From]; ok {
-					if !seen[edge.From] {
-						refs = append(refs, fromNode)
-						seen[edge.From] = true
-					}
+				if fromNode, ok := rgs.graph.Nodes[edge.From]; ok && !seen[edge.From] {
+					refs = append(refs, fromNode)
+					seen[edge.From] = true
 				}
 			}
 		}
 	}
+	root := rgs.root
+	rgs.mu.RUnlock()
+
+	if root == "" || len(fileNodes) == 0 {
+		return refs
+	}
+
+	sort.Slice(fileNodes, func(i, j int) bool {
+		return fileNodes[i].Path < fileNodes[j].Path
+	})
+	for p := range fileSymbols {
+		syms := fileSymbols[p]
+		sort.Slice(syms, func(i, j int) bool {
+			return syms[i].LineStart < syms[j].LineStart
+		})
+	}
+
+	wordRe, err := regexp.Compile(`\b` + regexp.QuoteMeta(symbolName) + `\b`)
+	if err != nil {
+		return refs
+	}
+
+	const maxRefs = 200
+	for _, fNode := range fileNodes {
+		if len(refs) >= maxRefs {
+			break
+		}
+		absPath := filepath.Join(root, filepath.FromSlash(fNode.Path))
+		raw, readErr := os.ReadFile(absPath)
+		if readErr != nil {
+			continue
+		}
+		content := string(raw)
+		if !strings.Contains(content, symbolName) {
+			continue
+		}
+
+		scanner := bufio.NewScanner(strings.NewReader(content))
+		lineNum := 0
+		for scanner.Scan() && len(refs) < maxRefs {
+			lineNum++
+			line := scanner.Text()
+			if !strings.Contains(line, symbolName) {
+				continue
+			}
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "* ") {
+				continue
+			}
+			lineKey := fNode.Path + ":" + itoa(lineNum)
+			if defLines[lineKey] {
+				continue
+			}
+			if !wordRe.MatchString(line) {
+				continue
+			}
+			refID := lineKey + "#" + symbolName
+			if seen[refID] {
+				continue
+			}
+			seen[refID] = true
+
+			enclosingName := symbolName
+			refType := NodeType("reference")
+			for _, sym := range fileSymbols[fNode.Path] {
+				if sym.LineStart <= lineNum {
+					enclosingName = sym.Name
+					refType = sym.Type
+				} else {
+					break
+				}
+			}
+			snippet := trimmed
+			if len(snippet) > 140 {
+				snippet = snippet[:140]
+			}
+			refs = append(refs, &Node{
+				ID:         refID,
+				Type:       refType,
+				Name:       enclosingName,
+				Path:       fNode.Path,
+				Package:    fNode.Package,
+				Language:   fNode.Language,
+				LineStart:  lineNum,
+				DocComment: snippet,
+			})
+		}
+	}
+
 	return refs
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := false
+	if n < 0 {
+		neg = true
+		n = -n
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
 }
 
 // FindDependents returns all files that depend on the given file.

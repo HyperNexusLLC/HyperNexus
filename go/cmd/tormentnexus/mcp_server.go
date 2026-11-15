@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/buildinfo"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/lockfile"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/mcpimpl"
@@ -181,6 +182,7 @@ type MCPServer struct {
 	tnKernelURL  string
 	tools        []ToolDefinition
 	rootRegistry *roottools.Registry
+	parityOnly   bool
 
 	// mergedMu guards the last-good merged tool inventory. tools/list must not
 	// degrade to the static fallback just because the kernel was slow to answer
@@ -192,10 +194,16 @@ type MCPServer struct {
 	mergedOK    bool
 }
 
+func isParityOnlyEnv() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("HYPERNEXUS_MCP_PARITY_ONLY")))
+	return v == "1" || v == "true" || v == "yes"
+}
+
 func NewMCPServer(tnKernelURL string) *MCPServer {
 	s := &MCPServer{
 		tnKernelURL:  tnKernelURL,
 		rootRegistry: roottools.NewRegistry(),
+		parityOnly:   isParityOnlyEnv(),
 	}
 	s.registerTools()
 	return s
@@ -463,6 +471,91 @@ func (s *MCPServer) registerTools() {
 			Description: "List all built-in Go accessory tools",
 			InputSchema: InputSchema{Type: "object", Properties: emptyProperties},
 		},
+		// ── RepoGraph AST, Fast FTS5 Memory, Session Bus & Harness Doctor ──
+		{
+			Name:        "repograph_search",
+			Description: "Search codebase AST symbols via RepoGraph",
+			InputSchema: InputSchema{
+				Type: "object",
+				Properties: map[string]PropertySchema{
+					"query": {Type: "string", Description: "Symbol name or search query"},
+					"limit": {Type: "integer", Description: "Max results (default 20)"},
+				},
+				Required: []string{"query"},
+			},
+		},
+		{
+			Name:        "repograph_find_references",
+			Description: "Find AST and import references to a symbol across the codebase",
+			InputSchema: InputSchema{
+				Type: "object",
+				Properties: map[string]PropertySchema{
+					"symbol": {Type: "string", Description: "Symbol name to find references for"},
+					"limit":  {Type: "integer", Description: "Max references (default 50)"},
+				},
+				Required: []string{"symbol"},
+			},
+		},
+		{
+			Name:        "repograph_definitions",
+			Description: "Find exact AST symbol definitions in the codebase",
+			InputSchema: InputSchema{
+				Type: "object",
+				Properties: map[string]PropertySchema{
+					"symbol": {Type: "string", Description: "Symbol name"},
+				},
+				Required: []string{"symbol"},
+			},
+		},
+		{
+			Name:        "repograph_stats",
+			Description: "Return RepoGraph node, edge, and file counts",
+			InputSchema: InputSchema{Type: "object", Properties: emptyProperties},
+		},
+		{
+			Name:        "memory_fts_search",
+			Description: "Fast BM25 FTS5 full-text search across L2/L3 memories returning structured JSON",
+			InputSchema: InputSchema{
+				Type: "object",
+				Properties: map[string]PropertySchema{
+					"query":        {Type: "string", Description: "Search query (identifiers, versions, phrases, AND/OR/NOT)"},
+					"limit":        {Type: "integer", Description: "Max results (default 20)"},
+					"offset":       {Type: "integer", Description: "Result offset"},
+					"include_cold": {Type: "boolean", Description: "Include L3 cold archive"},
+				},
+				Required: []string{"query"},
+			},
+		},
+		{
+			Name:        "session_bus",
+			Description: "Cross-session coordination bus: register, sessions, send, inbox, reply, or thread",
+			InputSchema: InputSchema{
+				Type: "object",
+				Properties: map[string]PropertySchema{
+					"action":      {Type: "string", Description: "register | sessions | send | inbox | reply | thread"},
+					"id":          {Type: "string", Description: "Session ID (for register, inbox, thread)"},
+					"harness":     {Type: "string", Description: "Harness name (for register)"},
+					"thread":      {Type: "string", Description: "Optional thread label (for register)"},
+					"transport":   {Type: "string", Description: "Transport kind (default bus)"},
+					"from":        {Type: "string", Description: "Sender session ID (for send, reply)"},
+					"to":          {Type: "string", Description: "Recipient session ID or * (for send, reply)"},
+					"text":        {Type: "string", Description: "Message or reply body (for send, reply)"},
+					"in_reply_to": {Type: "string", Description: "Message ID being acknowledged (for reply)"},
+					"status":      {Type: "string", Description: "DONE | BLOCKED | INFO (for reply, default INFO)"},
+				},
+				Required: []string{"action"},
+			},
+		},
+		{
+			Name:        "harness_doctor",
+			Description: "Inspect 39-harness / 33-matrix readiness from the HyperNexus kernel",
+			InputSchema: InputSchema{
+				Type: "object",
+				Properties: map[string]PropertySchema{
+					"harness": {Type: "string", Description: "Optional harness ID filter"},
+				},
+			},
+		},
 	}
 
 	// ─── Root Go Accessory Tools (Always-On) ───
@@ -495,10 +588,14 @@ func (s *MCPServer) HandleRequest(req MCPRequest) MCPResponse {
 
 	switch req.Method {
 	case "initialize":
+		ver := strings.TrimSpace(buildinfo.Version)
+		if ver == "" {
+			ver = "1.0.0"
+		}
 		resp.Result = map[string]any{
 			"protocolVersion": "2024-11-05",
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
-			"serverInfo":      map[string]any{"name": "hypernexus", "version": "1.0.0"},
+			"serverInfo":      map[string]any{"name": "hypernexus", "version": ver},
 		}
 	case "notifications/initialized":
 		resp.Result = map[string]any{}
@@ -634,7 +731,9 @@ func (s *MCPServer) callTool(name string, args map[string]any) ToolResult {
 		}
 		data, _ := json.MarshalIndent(names, "", "  ")
 		return ToolResult{Content: []TextContent{{Type: "text", Text: string(data)}}}
-	case "memory_scratchpad_get", "memory_scratchpad_set", "memory_scratchpad_append", "memory_extract_relations":
+	case "memory_scratchpad_get", "memory_scratchpad_set", "memory_scratchpad_append", "memory_extract_relations",
+		"repograph_search", "repograph_find_references", "repograph_definitions", "repograph_stats",
+		"memory_fts_search", "session_bus", "harness_doctor":
 		return tnKernelCallNativeTool(s.tnKernelURL, name, args)
 	default:
 		// 1. Try root registry tools first
@@ -660,6 +759,10 @@ func (s *MCPServer) callTool(name string, args map[string]any) ToolResult {
 
 // ─── PowerShell-based Windows Tools ───
 
+func mcpPSQuote(s string) string {
+	return strings.ReplaceAll(s, "'", "''")
+}
+
 func runPowershell(script string) string {
 	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
 	out, err := cmd.Output()
@@ -682,6 +785,11 @@ func killProcess(pid int) ToolResult {
 }
 
 func simulateInput(keys, windowTitle string) ToolResult {
+	if strings.TrimSpace(windowTitle) == "" {
+		return ToolResult{Content: []TextContent{{Type: "text", Text: "windowTitle is required — refusing to send keys to an arbitrary focused window"}}, IsError: true}
+	}
+	escWin := mcpPSQuote(windowTitle)
+	escKeys := escapeSendKeys(mcpPSQuote(keys))
 	script := fmt.Sprintf(`
 Add-Type -AssemblyName System.Windows.Forms
 if ('%s') {
@@ -690,7 +798,7 @@ if ('%s') {
 }
 [System.Windows.Forms.SendKeys]::SendWait('%s')
 "Sent: %s"
-`, windowTitle, windowTitle, escapeSendKeys(keys), keys)
+`, escWin, escWin, escKeys, mcpPSQuote(keys))
 	out := runPowershell(script)
 	return ToolResult{Content: []TextContent{{Type: "text", Text: out}}}
 }
@@ -715,7 +823,7 @@ func inspectWindowUI(args map[string]any) ToolResult {
 	windowTitle, _ := args["windowTitle"].(string)
 	filter := ""
 	if windowTitle != "" {
-		filter = fmt.Sprintf(` | Where-Object { $_.MainWindowTitle -like '*%s*' }`, windowTitle)
+		filter = fmt.Sprintf(` | Where-Object { $_.MainWindowTitle -like '*%s*' }`, mcpPSQuote(windowTitle))
 	}
 	script := fmt.Sprintf(`Add-Type -AssemblyName UIAutomationClient; $p = Get-Process%s | Select-Object -First 1; if (!$p) { 'No matching window found'; return }; $r = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition); $el = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition); 'Window found: ' + $p.MainWindowTitle`, filter)
 	out := runPowershell(script)
@@ -731,26 +839,41 @@ func detectChatState(args map[string]any) ToolResult {
 func setChatInput(args map[string]any) ToolResult {
 	text, _ := args["text"].(string)
 	windowTitle, _ := args["windowTitle"].(string)
+	if strings.TrimSpace(windowTitle) == "" {
+		return ToolResult{Content: []TextContent{{Type: "text", Text: "windowTitle is required — refusing to type into an arbitrary focused window"}}, IsError: true}
+	}
+	escWin := mcpPSQuote(windowTitle)
+	escText := escapeSendKeys(mcpPSQuote(text))
 	script := fmt.Sprintf(`
 Add-Type -AssemblyName System.Windows.Forms
 $shell = New-Object -ComObject WScript.Shell
-if ('%s') { $shell.AppActivate((Get-Process | Where-Object { $_.MainWindowTitle -like '*%s*' } | Select-Object -First 1).Id) | Out-Null; Start-Sleep -Milliseconds 300 }
+$target = Get-Process | Where-Object { $_.MainWindowTitle -like '*%s*' } | Select-Object -First 1
+if (-not $target) { 'ERROR: no window matching ''%s'' — not typing'; exit }
+$shell.AppActivate($target.Id) | Out-Null
+Start-Sleep -Milliseconds 300
 $shell.SendKeys('%s')
 "Set text (%d chars) in chat input"
-`, windowTitle, windowTitle, escapeSendKeys(text), len(text))
+`, escWin, escWin, escText, len(text))
 	out := runPowershell(script)
 	return ToolResult{Content: []TextContent{{Type: "text", Text: out}}}
 }
 
 func submitChatInput(args map[string]any) ToolResult {
 	windowTitle, _ := args["windowTitle"].(string)
+	if strings.TrimSpace(windowTitle) == "" {
+		return ToolResult{Content: []TextContent{{Type: "text", Text: "windowTitle is required — refusing to submit into an arbitrary focused window"}}, IsError: true}
+	}
+	escWin := mcpPSQuote(windowTitle)
 	script := fmt.Sprintf(`
 Add-Type -AssemblyName System.Windows.Forms
 $shell = New-Object -ComObject WScript.Shell
-if ('%s') { $shell.AppActivate((Get-Process | Where-Object { $_.MainWindowTitle -like '*%s*' } | Select-Object -First 1).Id) | Out-Null; Start-Sleep -Milliseconds 300 }
+$target = Get-Process | Where-Object { $_.MainWindowTitle -like '*%s*' } | Select-Object -First 1
+if (-not $target) { 'ERROR: no window matching ''%s'' — not submitting'; exit }
+$shell.AppActivate($target.Id) | Out-Null
+Start-Sleep -Milliseconds 300
 [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
 "Submitted chat"
-`, windowTitle, windowTitle)
+`, escWin, escWin)
 	out := runPowershell(script)
 	return ToolResult{Content: []TextContent{{Type: "text", Text: out}}}
 }
@@ -760,7 +883,8 @@ func clickActionButtons(args map[string]any) ToolResult {
 	windowTitle, _ := args["windowTitle"].(string)
 	script := ""
 	if labels != "" && windowTitle != "" {
-		script = fmt.Sprintf(`$shell = New-Object -ComObject WScript.Shell; $shell.AppActivate((Get-Process | Where-Object { $_.MainWindowTitle -like '*%s*' } | Select-Object -First 1).Id) | Out-Null; Start-Sleep -Milliseconds 200; 'Focused window: %s'; 'Labels: %s'`, windowTitle, windowTitle, labels)
+		escWin := mcpPSQuote(windowTitle)
+		script = fmt.Sprintf(`$shell = New-Object -ComObject WScript.Shell; $target = Get-Process | Where-Object { $_.MainWindowTitle -like '*%s*' } | Select-Object -First 1; if ($target) { $shell.AppActivate($target.Id) | Out-Null; Start-Sleep -Milliseconds 200 }; 'Focused window: %s'; 'Labels: %s'`, escWin, escWin, mcpPSQuote(labels))
 	} else {
 		script = `'No specific labels or window targeted'`
 	}
@@ -771,6 +895,26 @@ func clickActionButtons(args map[string]any) ToolResult {
 func advanceChat(args map[string]any) ToolResult {
 	bumpText, _ := args["bumpText"].(string)
 	windowTitle, _ := args["windowTitle"].(string)
+	execute, _ := args["execute"].(bool)
+	if execute && strings.TrimSpace(windowTitle) != "" {
+		settings, _ := loadSettings()
+		if bumpText == "" {
+			bumpText = settings.BumpText
+		}
+		for _, label := range settings.ActionLabels {
+			res := clickChatButton(map[string]any{"label": label, "windowTitle": windowTitle})
+			if len(res.Content) > 0 && strings.HasPrefix(res.Content[0].Text, "Clicked:") {
+				return ToolResult{Content: []TextContent{{Type: "text", Text: fmt.Sprintf("Advance chat (%s): %s", windowTitle, res.Content[0].Text)}}}
+			}
+		}
+		if bumpText != "" {
+			_ = setChatInput(map[string]any{"text": bumpText, "windowTitle": windowTitle})
+			sub := submitChatInput(map[string]any{"windowTitle": windowTitle})
+			if len(sub.Content) > 0 {
+				return ToolResult{Content: []TextContent{{Type: "text", Text: fmt.Sprintf("Advance chat (%s): typed bump '%s' (%s)", windowTitle, bumpText, sub.Content[0].Text)}}}
+			}
+		}
+	}
 	parts := []string{}
 	if windowTitle != "" {
 		parts = append(parts, fmt.Sprintf("window: %s", windowTitle))
@@ -864,22 +1008,33 @@ func tnKernelCallNativeTool(baseURL string, name string, args map[string]any) To
 	return result.Data
 }
 
-func tnKernelCallTool(baseURL string, args map[string]any) ToolResult {
+func buildMCPCallToolPayload(args map[string]any) map[string]any {
 	serverName, _ := args["serverName"].(string)
 	toolName, _ := args["toolName"].(string)
-	argsStr, _ := args["arguments"].(string)
+	if toolName == "" {
+		toolName, _ = args["name"].(string)
+	}
 
 	payload := map[string]any{
 		"serverName": serverName,
 		"toolName":   toolName,
 	}
-	if argsStr != "" {
-		var parsed map[string]any
-		if err := json.Unmarshal([]byte(argsStr), &parsed); err == nil {
-			payload["arguments"] = parsed
+	switch rawArgs := args["arguments"].(type) {
+	case map[string]any:
+		payload["arguments"] = rawArgs
+	case string:
+		if strings.TrimSpace(rawArgs) != "" {
+			var parsed map[string]any
+			if err := json.Unmarshal([]byte(rawArgs), &parsed); err == nil {
+				payload["arguments"] = parsed
+			}
 		}
 	}
+	return payload
+}
 
+func tnKernelCallTool(baseURL string, args map[string]any) ToolResult {
+	payload := buildMCPCallToolPayload(args)
 	body, _ := json.Marshal(payload)
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Post(baseURL+"/api/mcp/tools/call", "application/json", strings.NewReader(string(body)))
@@ -925,6 +1080,38 @@ const upstreamToolsCacheTTL = 15 * time.Second
 // 3s timeout. A missing inventory is far worse than a slow tools/list.
 const upstreamToolsFetchTimeout = 8 * time.Second
 
+var parityBlockedShellTools = map[string]bool{
+	"bash":              true,
+	"powershell":        true,
+	"run_shell_command": true,
+	"cmd":               true,
+	"sh":                true,
+}
+
+func filterToolsForParity(list []ToolDefinition) []ToolDefinition {
+	out := make([]ToolDefinition, 0, len(list))
+	for _, t := range list {
+		if parityBlockedShellTools[strings.ToLower(t.Name)] {
+			continue
+		}
+		if len(t.Description) > 120 {
+			t.Description = t.Description[:117] + "..."
+		}
+		if len(t.InputSchema.Properties) > 0 {
+			props := make(map[string]PropertySchema, len(t.InputSchema.Properties))
+			for k, p := range t.InputSchema.Properties {
+				if len(p.Description) > 80 {
+					p.Description = p.Description[:77] + "..."
+				}
+				props[k] = p
+			}
+			t.InputSchema.Properties = props
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
 func (s *MCPServer) getMergedTools() []ToolDefinition {
 	s.mergedMu.Lock()
 	if s.mergedOK && time.Since(s.mergedAt) < upstreamToolsCacheTTL {
@@ -952,6 +1139,9 @@ func (s *MCPServer) getMergedTools() []ToolDefinition {
 		if hadCache {
 			log.Printf("[MCP] Serving last-good merged tool list (%d tools)", len(cached))
 			return cached
+		}
+		if s.parityOnly {
+			return filterToolsForParity(merged)
 		}
 		return merged
 	}
@@ -982,6 +1172,10 @@ func (s *MCPServer) getMergedTools() []ToolDefinition {
 		}
 		localIdx[ut.Name] = len(merged)
 		merged = append(merged, ut)
+	}
+
+	if s.parityOnly {
+		merged = filterToolsForParity(merged)
 	}
 
 	s.mergedMu.Lock()
@@ -1123,7 +1317,13 @@ func cmdMCP(args []string) int {
 	log.Printf("[MCP] HyperNexus MCP Server starting (TN Kernel: %s)", tnKernelURL)
 
 	server := NewMCPServer(tnKernelURL)
+	for _, a := range args {
+		if a == "--parity-only" {
+			server.parityOnly = true
+		}
+	}
 	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 	writer := bufio.NewWriter(os.Stdout)
 	var writeMu sync.Mutex
 	// Bound concurrent dispatches. A single slow upstream tool call must not
