@@ -3,14 +3,14 @@ import * as http from "http";
 
 let statusBarItem: vscode.StatusBarItem;
 let connected = false;
-let serverUrl = "http://localhost:8080/mcp";
+let serverUrl = "http://127.0.0.1:7778";
 
 export function activate(context: vscode.ExtensionContext) {
 	console.log("HyperNexus extension activated");
 
 	// Load configuration
 	const config = vscode.workspace.getConfiguration("hypernexus");
-	serverUrl = config.get<string>("serverUrl", "http://localhost:8080/mcp");
+	serverUrl = config.get<string>("serverUrl", "http://127.0.0.1:7778");
 	const autoConnect = config.get<boolean>("autoConnect", true);
 
 	// Create status bar item
@@ -56,7 +56,7 @@ export function activate(context: vscode.ExtensionContext) {
 				const newConfig = vscode.workspace.getConfiguration("hypernexus");
 				serverUrl = newConfig.get<string>(
 					"serverUrl",
-					"http://localhost:8080/mcp",
+					"http://127.0.0.1:7778",
 				);
 			}
 		}),
@@ -124,7 +124,7 @@ async function saveMemory() {
 	});
 
 	try {
-		await makeRequest("/api/memory/store", "POST", {
+		await makeRequest("/api/memory/facts/add", "POST", {
 			title,
 			content: selection || editor.document.getText(),
 			tags: tags ? tags.split(",").map((t) => t.trim()) : [],
@@ -153,12 +153,17 @@ async function searchMemory() {
 		const response = await makeRequest(
 			`/api/memory/search?query=${encodeURIComponent(query)}&limit=10`,
 		);
-		if (response.results && response.results.length > 0) {
-			const items: vscode.QuickPickItem[] = response.results.map((r: any) => ({
-				label: r.title,
-				description: r.content.substring(0, 100),
-				detail: r.tags?.join(", "),
-			}));
+		const rawItems = Array.isArray(response?.results) ? response.results : Array.isArray(response?.data) ? response.data : [];
+		if (rawItems.length > 0) {
+			const items: vscode.QuickPickItem[] = rawItems.map((entry: any) => {
+				const r = entry?.record ?? entry ?? {};
+				const tags = Array.isArray(r.tags) ? r.tags.join(", ") : typeof r.tags === "string" ? r.tags : Array.isArray(r.metadata?.tags) ? r.metadata.tags.join(", ") : "";
+				return {
+					label: String(r.title ?? r.metadata?.title ?? r.category ?? r.id ?? "Memory"),
+					description: String(r.content ?? r.text ?? "").substring(0, 120),
+					detail: tags,
+				};
+			});
 			const selected = await vscode.window.showQuickPick(items, {
 				placeHolder: "Select a memory to insert",
 			});
@@ -206,7 +211,7 @@ HyperNexus Status:
 
 function openDashboard() {
 	const dashboardUrl =
-		serverUrl.replace("/mcp", "").replace(":8080", ":7779") + "/dashboard";
+		serverUrl.replace(/\/mcp\/?$/, "").replace(/:(7778|8080)(?=\/|$)/, ":7779") + "/dashboard";
 	vscode.env.openExternal(vscode.Uri.parse(dashboardUrl));
 }
 

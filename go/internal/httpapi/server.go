@@ -1489,6 +1489,13 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/memory/handoff", s.handleMemoryHandoffCompat)
 	s.mux.HandleFunc("/api/code/symbols", s.handleCodeSymbolsCompat)
 	s.mux.HandleFunc("/api/code/repomap", s.handleCodeRepomapCompat)
+	s.mux.HandleFunc("/api/memory/scratchpad", s.handleMemoryScratchpadCompat)
+	s.mux.HandleFunc("/api/memory/store", guard(s.handleMemoryStoreCompat))
+	s.mux.HandleFunc("/api/memory/status", s.handleMemoryStatusCompat)
+	s.mux.HandleFunc("/api/memory/purge", guard(s.handleMemoryPurgeCompat))
+	s.mux.HandleFunc("/api/agent/session/context", s.handleAgentSessionContextCompat)
+	s.mux.HandleFunc("/api/workflows/run", s.handleWorkflowRunCompat)
+	s.mux.HandleFunc("/api/tasks", s.handleTasksCompat)
 	s.mux.HandleFunc("/api/graph", s.handleGraphGet)
 	s.mux.HandleFunc("/api/graph/rebuild", s.handleGraphRebuild)
 	s.mux.HandleFunc("/api/graph/consumers", s.handleGraphConsumers)
@@ -8305,10 +8312,7 @@ func (s *Server) handleWorkflowStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData4, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "workflow.start"}})
 		return
 	}
-	id := strings.TrimSpace(fmt.Sprint(payload["id"]))
-	if id == "" {
-		id = strings.TrimSpace(fmt.Sprint(payload["workflowId"]))
-	}
+	id := compatFirstNonEmpty(stringValue(payload["id"]), stringValue(payload["workflowId"]), stringValue(payload["name"]))
 	wf, ok := s.workflowEngine.Get(id)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "error": "workflow not found: " + id})

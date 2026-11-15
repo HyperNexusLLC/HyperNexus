@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { trpc } from "@/utils/trpc";
-import { normalizeMetricsData } from './metrics-page-normalizers';
+import { normalizeKernelObservability, normalizeMetricsData } from './metrics-page-normalizers';
 
 interface RoutingRow {
     timestamp?: number;
@@ -44,6 +44,16 @@ const asProviderRows = (body: unknown): ProviderRow[] => {
     return Array.isArray(providers) ? (providers as ProviderRow[]) : [];
 };
 
+const fetchJsonOrNull = async (url: string): Promise<unknown> => {
+    try {
+        const res = await fetch(url);
+        if (!res || !res.ok) return null;
+        return await res.json();
+    } catch {
+        return null;
+    }
+};
+
 export default function MetricsPage() {
     const { data, error, isLoading } = trpc.metrics.getStats.useQuery(
         { windowMs: 3600000 },
@@ -52,28 +62,33 @@ export default function MetricsPage() {
     const [routing, setRouting] = React.useState<RoutingRow[]>([]);
     const [providers, setProviders] = React.useState<ProviderRow[]>([]);
     const [localStats, setLocalStats] = React.useState<unknown>(null);
+    const [obsSummary, setObsSummary] = React.useState<unknown>(null);
+    const [obsLatency, setObsLatency] = React.useState<unknown>(null);
 
     React.useEffect(() => {
         let cancelled = false;
         const load = async () => {
             try {
-                const [routingRes, providerRes, statsRes] = await Promise.all([
-                    fetch("/api/go/api/metrics/routing-history?limit=20"),
-                    fetch("/api/go/api/metrics/provider-breakdown"),
-                    fetch("/api/go/api/metrics/stats?windowMs=3600000"),
+                const [routingBody, providerBody, statsBody, summaryBody, latencyBody] = await Promise.all([
+                    fetchJsonOrNull("/api/go/api/metrics/routing-history?limit=20"),
+                    fetchJsonOrNull("/api/go/api/metrics/provider-breakdown"),
+                    fetchJsonOrNull("/api/go/api/metrics/stats?windowMs=3600000"),
+                    fetchJsonOrNull("/api/go/api/observability/summary"),
+                    fetchJsonOrNull("/api/go/api/observability/latency?limit=12"),
                 ]);
-                const routingBody = await routingRes.json();
-                const providerBody = await providerRes.json();
-                const statsBody = await statsRes.json();
                 if (cancelled) return;
                 setRouting(asRows(routingBody));
                 setProviders(asProviderRows(providerBody));
-                setLocalStats(statsBody?.data ?? null);
+                setLocalStats((statsBody as { data?: unknown } | null)?.data ?? null);
+                setObsSummary(summaryBody);
+                setObsLatency(latencyBody);
             } catch {
                 if (!cancelled) {
                     setRouting([]);
                     setProviders([]);
                     setLocalStats(null);
+                    setObsSummary(null);
+                    setObsLatency(null);
                 }
             }
         };
@@ -92,9 +107,15 @@ export default function MetricsPage() {
         return `${b} B`;
     };
 
+    const formatHitRate = (pct: number | null, hits: number, misses: number) => {
+        if (pct === null) return `${hits} hits / ${misses} misses`;
+        return `${pct.toFixed(1)}% (${hits.toLocaleString()}h / ${misses.toLocaleString()}m)`;
+    };
+
     // Prefer live tRPC stats; fall back to the kernel's local metrics store.
     const statsSource = (data ?? localStats) as Record<string, unknown> | null;
     const normalized = normalizeMetricsData(statsSource);
+    const kernelObs = normalizeKernelObservability(obsSummary, obsLatency);
     const providerRows = providers.length > 0
         ? providers
         : ((statsSource as { providerBreakdown?: ProviderRow[] } | null)?.providerBreakdown ?? []);
@@ -105,7 +126,7 @@ export default function MetricsPage() {
             <div className="flex flex-col gap-2">
                 <h1 className="text-3xl font-bold tracking-tight">📊 Metrics</h1>
                 <p className="text-muted-foreground">
-                    System performance telemetry and resource monitoring.
+                    System performance telemetry, cache hit-rates, and per-route HTTP latency histograms.
                 </p>
             </div>
 
@@ -117,6 +138,60 @@ export default function MetricsPage() {
 
             {isLoading && (
                 <div className="text-muted-foreground animate-pulse">Loading metrics...</div>
+            )}
+
+            {/* Kernel Cache, Memory & RepoGraph Telemetry (live from /api/observability/summary) */}
+            {kernelObs.available && (
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4" data-testid="kernel-observability-cards">
+                    <div className="bg-card border rounded-lg p-4" title="SQLite L2 vault rows, FTS5 indexed documents, and core scratchpad keys">
+                        <div className="text-sm text-muted-foreground">L2 Vault / FTS5</div>
+                        <div className="text-2xl font-bold">
+                            {kernelObs.memory.l2Vault.toLocaleString()} / {kernelObs.memory.ftsIndexed.toLocaleString()}
+                        </div>
+                        <div className="text-xs text-muted-foreground mt-1">
+                            {kernelObs.memory.scratchpadKeys.toLocaleString()} scratchpad keys
+                        </div>
+                    </div>
+                    <div className="bg-card border rounded-lg p-4" title="Live RepoGraph indexed files, AST symbols, and dependency edges">
+                        <div className="text-sm text-muted-foreground">RepoGraph Index</div>
+                        <div className="text-2xl font-bold">
+                            {kernelObs.repograph.symbolCount.toLocaleString()} symbols
+                        </div>
+                        <div className="text-xs text-muted-foreground mt-1">
+                            {kernelObs.repograph.fileCount.toLocaleString()} files · {kernelObs.repograph.edgeCount.toLocaleString()} edges
+                        </div>
+                    </div>
+                    <div className="bg-card border rounded-lg p-4" title="In-memory mtime-keyed memories.json cache hit rate">
+                        <div className="text-sm text-muted-foreground">Agent Memory Cache</div>
+                        <div className="text-2xl font-bold">
+                            {kernelObs.caches.memoriesJson.hitRatePct !== null
+                                ? `${kernelObs.caches.memoriesJson.hitRatePct.toFixed(1)}%`
+                                : 'Warm'}
+                        </div>
+                        <div className="text-xs text-muted-foreground mt-1">
+                            {formatHitRate(
+                                kernelObs.caches.memoriesJson.hitRatePct,
+                                kernelObs.caches.memoriesJson.hits,
+                                kernelObs.caches.memoriesJson.misses,
+                            )}
+                        </div>
+                    </div>
+                    <div className="bg-card border rounded-lg p-4" title="Vector matrix & MiniLM embedding cache hit rates">
+                        <div className="text-sm text-muted-foreground">Vector &amp; Embed Caches</div>
+                        <div className="text-2xl font-bold">
+                            {kernelObs.caches.vecCache.hitRatePct !== null
+                                ? `${kernelObs.caches.vecCache.hitRatePct.toFixed(1)}% vec`
+                                : `${kernelObs.caches.embedCache.entries} emb`}
+                        </div>
+                        <div className="text-xs text-muted-foreground mt-1">
+                            Embed: {formatHitRate(
+                                kernelObs.caches.embedCache.hitRatePct,
+                                kernelObs.caches.embedCache.hits,
+                                kernelObs.caches.embedCache.misses,
+                            )}
+                        </div>
+                    </div>
+                </div>
             )}
 
             {showStats && (
@@ -194,6 +269,48 @@ export default function MetricsPage() {
                         </div>
                     )}
                 </>
+            )}
+
+            {/* Kernel HTTP Endpoint Latency Histogram (/api/observability/latency) */}
+            {kernelObs.routes.length > 0 && (
+                <div className="bg-card border rounded-lg p-6" data-testid="kernel-latency-histogram">
+                    <div className="flex items-center justify-between mb-4">
+                        <h2 className="text-lg font-semibold">Kernel HTTP Endpoint Latency (p50 / p95 / p99)</h2>
+                        <span className="text-xs text-muted-foreground">
+                            {kernelObs.totalTrackedRequests.toLocaleString()} requests · {kernelObs.totalTrackedErrors.toLocaleString()} errors
+                        </span>
+                    </div>
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                            <thead>
+                                <tr className="text-left text-muted-foreground border-b">
+                                    <th className="py-2 pr-3">Route</th>
+                                    <th className="py-2 pr-3">Calls</th>
+                                    <th className="py-2 pr-3">p50</th>
+                                    <th className="py-2 pr-3">p95</th>
+                                    <th className="py-2 pr-3">p99</th>
+                                    <th className="py-2 pr-3">Max</th>
+                                    <th className="py-2">Errors</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {kernelObs.routes.map((row) => (
+                                    <tr key={row.route} className="border-b border-border/50">
+                                        <td className="py-2 pr-3 font-mono text-xs">{row.route}</td>
+                                        <td className="py-2 pr-3">{row.count.toLocaleString()}</td>
+                                        <td className="py-2 pr-3">{row.p50Ms.toFixed(1)}ms</td>
+                                        <td className="py-2 pr-3">{row.p95Ms.toFixed(1)}ms</td>
+                                        <td className="py-2 pr-3">{row.p99Ms.toFixed(1)}ms</td>
+                                        <td className="py-2 pr-3 text-muted-foreground">{row.maxMs.toFixed(1)}ms</td>
+                                        <td className={`py-2 ${row.errors > 0 ? 'text-red-400' : 'text-green-400'}`}>
+                                            {row.errors}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
             )}
 
             {/* Provider Breakdown */}

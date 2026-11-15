@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { normalizeMetricsData } from './metrics-page-normalizers';
+import { normalizeKernelObservability, normalizeMetricsData } from './metrics-page-normalizers';
 
 describe('metrics page normalizers', () => {
   it('normalizes malformed metrics payload into safe defaults', () => {
@@ -59,5 +59,51 @@ describe('metrics page normalizers', () => {
       firstSeriesTime: null,
       lastSeriesTime: null,
     });
+  });
+
+  it('normalizes kernel observability summary and latency histogram payloads', () => {
+    const obs = normalizeKernelObservability(
+      {
+        ok: true,
+        version: '1.0.77',
+        uptimeSec: 320,
+        memory: { l2Vault: 920, ftsIndexed: 920, scratchpadKeys: 48 },
+        repograph: { built: true, fileCount: 810, symbolCount: 4120, edgeCount: 1930 },
+        caches: {
+          memoriesJson: { hits: 18, misses: 2, entries: 14500 },
+          embedCache: { hits: 45, misses: 5, entries: 50 },
+          vecCache: { hits: 9, loads: 1, rows: 920 },
+        },
+      },
+      {
+        ok: true,
+        data: {
+          totalRequests: 140,
+          totalErrors: 1,
+          routes: [
+            { route: 'GET /api/memory/fts-search', count: 42, errors: 0, p50Ms: 1.4, p95Ms: 4.8, p99Ms: 6.1, maxMs: 8.2, avgMs: 2.0 },
+            { route: '', count: 99 },
+          ],
+        },
+      },
+    );
+
+    expect(obs.available).toBe(true);
+    expect(obs.version).toBe('1.0.77');
+    expect(obs.memory).toEqual({ l2Vault: 920, ftsIndexed: 920, scratchpadKeys: 48 });
+    expect(obs.repograph).toEqual({ built: true, fileCount: 810, symbolCount: 4120, edgeCount: 1930 });
+    expect(obs.caches.memoriesJson.hitRatePct).toBe(90);
+    expect(obs.caches.embedCache.hitRatePct).toBe(90);
+    expect(obs.caches.vecCache).toEqual({ hits: 9, misses: 1, entries: 920, hitRatePct: 90 });
+    expect(obs.totalTrackedRequests).toBe(140);
+    expect(obs.routes).toHaveLength(1);
+    expect(obs.routes[0].route).toBe('GET /api/memory/fts-search');
+  });
+
+  it('marks kernel observability unavailable when payloads are null/offline', () => {
+    const obs = normalizeKernelObservability(null, null);
+    expect(obs.available).toBe(false);
+    expect(obs.caches.memoriesJson.hitRatePct).toBeNull();
+    expect(obs.routes).toEqual([]);
   });
 });

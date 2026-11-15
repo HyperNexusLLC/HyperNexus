@@ -149,7 +149,7 @@ async function saveMemory() {
 	});
 
 	try {
-		await makeRequest("/api/memory/store", "POST", {
+		await makeRequest("/api/memory/facts/add", "POST", {
 			title,
 			content: selection || editor.document.getText(),
 			tags: tags ? tags.split(",").map((t) => t.trim()) : [],
@@ -177,12 +177,17 @@ async function searchMemory() {
 		const response = await makeRequest(
 			`/api/memory/search?query=${encodeURIComponent(query)}&limit=10`,
 		);
-		if (response.results && response.results.length > 0) {
-			const items: vscode.QuickPickItem[] = response.results.map((r: any) => ({
-				label: r.title,
-				description: r.content.substring(0, 100),
-				detail: r.tags?.join(", "),
-			}));
+		const rawItems = Array.isArray(response?.results) ? response.results : Array.isArray(response?.data) ? response.data : [];
+		if (rawItems.length > 0) {
+			const items: vscode.QuickPickItem[] = rawItems.map((entry: any) => {
+				const r = entry?.record ?? entry ?? {};
+				const tags = Array.isArray(r.tags) ? r.tags.join(", ") : typeof r.tags === "string" ? r.tags : Array.isArray(r.metadata?.tags) ? r.metadata.tags.join(", ") : "";
+				return {
+					label: String(r.title ?? r.metadata?.title ?? r.category ?? r.id ?? "Memory"),
+					description: String(r.content ?? r.text ?? "").substring(0, 120),
+					detail: tags,
+				};
+			});
 			const selected = await vscode.window.showQuickPick(items, {
 				placeHolder: "Select a memory to insert",
 			});
@@ -232,7 +237,7 @@ HyperNexus Status:
 }
 
 function openDashboard() {
-	const dashboardUrl = serverUrl.replace(/\/mcp\/?$/, "") + "/dashboard";
+	const dashboardUrl = serverUrl.replace(/\/mcp\/?$/, "").replace(/:(7778|8080)(?=\/|$)/, ":7779") + "/dashboard";
 	vscode.env.openExternal(vscode.Uri.parse(dashboardUrl));
 }
 
@@ -264,18 +269,36 @@ async function searchCode() {
 	if (!query) return;
 
 	try {
-		const response = await makeRequest(
-			`/api/memory/fts-search?q=${encodeURIComponent(query)}&limit=10`,
-		);
-		const list = response?.data ?? response ?? [];
+		let response = await makeRequest(
+			`/api/repograph/search?q=${encodeURIComponent(query)}&limit=15`,
+		).catch(() => null);
+		let list = response?.data ?? response ?? [];
+		if (!Array.isArray(list) || list.length === 0) {
+			response = await makeRequest(`/api/memory/fts-search?q=${encodeURIComponent(query)}&limit=10`);
+			list = response?.data ?? response ?? [];
+		}
 		if (Array.isArray(list) && list.length > 0) {
-			const items: vscode.QuickPickItem[] = list.slice(0, 10).map((r: any) => ({
-				label: String(r.title ?? r.file ?? "result"),
-				description: JSON.stringify(r).substring(0, 100),
-			}));
-			await vscode.window.showQuickPick(items, {
-				placeHolder: "Matching results",
+			const items = list.slice(0, 15).map((entry: any) => {
+				const r = entry?.record ?? entry ?? {};
+				const loc = r.file ? `${r.file}${r.line ? `:${r.line}` : ""}` : "";
+				return {
+					label: String(r.name ? `${r.kind ? `[${r.kind}] ` : ""}${r.name}` : (r.title ?? r.file ?? r.id ?? "result")),
+					description: loc || String(r.content ?? "").substring(0, 100),
+					detail: String(r.signature ?? r.tags ?? ""),
+					_file: r.file,
+					_line: Number(r.line || 1),
+				};
 			});
+			const picked = await vscode.window.showQuickPick(items, {
+				placeHolder: "Select a symbol or result to jump to file",
+			});
+			if (picked && picked._file) {
+				const wsFolder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+				const targetUri = vscode.Uri.file(wsFolder && !picked._file.includes(":") && !picked._file.startsWith("/") ? `${wsFolder}/${picked._file}` : picked._file);
+				const doc = await vscode.workspace.openTextDocument(targetUri);
+				const lineIdx = Math.max(0, picked._line - 1);
+				await vscode.window.showTextDocument(doc, { selection: new vscode.Range(lineIdx, 0, lineIdx, 0) });
+			}
 		} else {
 			vscode.window.showInformationMessage("No code results found");
 		}
@@ -356,7 +379,12 @@ async function dispatchAgent() {
 
 	const payload = await vscode.window.showInputBox({
 		prompt: `Payload for ${verb}`,
-		placeHolder: verb === "chat" ? "Message text" : "JSON arguments",
+		placeHolder:
+			verb === "tool"
+				? '{"name":"system_status","args":{}} or tool name'
+				: verb === "swarm"
+					? "Swarm goal description"
+					: "Message text",
 	});
 	if (payload === undefined) return;
 
@@ -364,12 +392,26 @@ async function dispatchAgent() {
 	const model = config.get<string>("model", "muse-spark-1.3-contributor");
 
 	try {
-		const endpoint =
-			verb === "chat" ? "/api/agent/chat" : `/api/agent/${verb}/start`;
-		const body =
-			verb === "chat"
-				? { message: payload, model }
-				: { arguments: payload, model };
+		let endpoint = "/api/agent/chat";
+		let body: Record<string, any> = { message: payload, model };
+		if (verb === "tool") {
+			endpoint = "/api/agent/tool";
+			try {
+				const parsed = JSON.parse(payload);
+				body =
+					parsed && typeof parsed === "object" && parsed.name
+						? parsed
+						: { name: "system_status", args: parsed ?? {} };
+			} catch {
+				body = { name: payload.trim() || "system_status", args: {} };
+			}
+		} else if (verb === "swarm") {
+			endpoint = "/api/agent/swarm/start";
+			body = { goal: payload, maxTurns: 5, model };
+		} else if (verb === "broadcast") {
+			endpoint = "/api/agent/a2a/broadcast";
+			body = { sender: "vscode-hypernexus", content: payload, message: payload };
+		}
 		const response = await makeRequest(endpoint, "POST", body);
 		vscode.window.showInformationMessage(
 			`Agent ${verb} dispatched: ${JSON.stringify(response).substring(0, 300)}`,
