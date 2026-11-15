@@ -215,8 +215,9 @@ type Server struct {
 	commercialWrapper *commercial.CommercialWrapper
 	auditor           *commercial.Auditor
 
-	latencyOnce sync.Once
-	latency     *latencyTracker
+	latencyOnce   sync.Once
+	latency       *latencyTracker
+	archiveLoadMu sync.Mutex
 }
 
 // eventBusAdapter wraps *eventbus.EventBus so it satisfies the string-based
@@ -444,9 +445,10 @@ type ImportedSessionRecord struct {
 	DiscoveredAt      int64                   `json:"discoveredAt"`
 	ImportedAt        int64                   `json:"importedAt"`
 	LastModifiedAt    *int64                  `json:"lastModifiedAt"`
-	CreatedAt         int64                   `json:"createdAt"`
-	UpdatedAt         int64                   `json:"updatedAt"`
-	ParsedMemories    []ImportedSessionMemory `json:"parsedMemories"`
+	CreatedAt             int64                   `json:"createdAt"`
+	UpdatedAt             int64                   `json:"updatedAt"`
+	ParsedMemories        []ImportedSessionMemory `json:"parsedMemories"`
+	archiveTranscriptPath string
 }
 
 type ImportedSessionMaintenanceStats struct {
@@ -934,7 +936,8 @@ func (s *Server) PreWarmCaches() {
 		}
 	}()
 	go func() {
-		// Warm the startup status cache
+		// Warm imported session archive index (lazy metadata-only scan) + startup status cache
+		_, _ = s.loadArchivedImportedSessionRecords()
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		if status, err := s.buildStartupStatus(ctx); err == nil {
@@ -2673,8 +2676,54 @@ func (s *Server) handleSupervisorSessionCatalog(w http.ResponseWriter, r *http.R
 	s.handleSessionBridgeCall(w, r, http.MethodGet, "session.catalog", nil)
 }
 
+func filterImportedSessionRecords(records []ImportedSessionRecord, query, sourceTool string) []ImportedSessionRecord {
+	q := strings.ToLower(strings.TrimSpace(query))
+	st := strings.ToLower(strings.TrimSpace(sourceTool))
+	if q == "" && st == "" {
+		return records
+	}
+	filtered := make([]ImportedSessionRecord, 0, len(records))
+	for _, rec := range records {
+		if st != "" && !strings.Contains(strings.ToLower(rec.SourceTool), st) {
+			continue
+		}
+		if q != "" {
+			titleStr := ""
+			if rec.Title != nil {
+				titleStr = strings.ToLower(*rec.Title)
+			}
+			excerptStr := ""
+			if rec.Excerpt != nil {
+				excerptStr = strings.ToLower(*rec.Excerpt)
+			}
+			workDir := ""
+			if rec.WorkingDirectory != nil {
+				workDir = strings.ToLower(*rec.WorkingDirectory)
+			}
+			if !strings.Contains(strings.ToLower(rec.ID), q) &&
+				!strings.Contains(titleStr, q) &&
+				!strings.Contains(excerptStr, q) &&
+				!strings.Contains(strings.ToLower(rec.SourceTool), q) &&
+				!strings.Contains(strings.ToLower(rec.SourcePath), q) &&
+				!strings.Contains(workDir, q) {
+				continue
+			}
+		}
+		filtered = append(filtered, rec)
+	}
+	return filtered
+}
+
 func (s *Server) handleImportedSessionList(w http.ResponseWriter, r *http.Request) {
 	limit := strings.TrimSpace(r.URL.Query().Get("limit"))
+	queryFilter := strings.TrimSpace(r.URL.Query().Get("query"))
+	if queryFilter == "" {
+		queryFilter = strings.TrimSpace(r.URL.Query().Get("q"))
+	}
+	sourceToolFilter := strings.TrimSpace(r.URL.Query().Get("sourceTool"))
+	if sourceToolFilter == "" {
+		sourceToolFilter = strings.TrimSpace(r.URL.Query().Get("source_tool"))
+	}
 	parsedLimit := 50
 	var err error
 	if limit != "" {
@@ -2698,6 +2747,10 @@ func (s *Server) handleImportedSessionList(w http.ResponseWriter, r *http.Reques
 	var importedSessions []ImportedSessionRecord
 	upstreamBase, bridgeErr := s.callUpstreamJSON(r.Context(), "session.importedList", map[string]any{"limit": parsedLimit}, &importedSessions)
 	if bridgeErr == nil {
+		importedSessions = filterImportedSessionRecords(importedSessions, queryFilter, sourceToolFilter)
+		if parsedLimit < len(importedSessions) {
+			importedSessions = importedSessions[:parsedLimit]
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": true,
 			"data":    importedSessions,
@@ -2710,12 +2763,13 @@ func (s *Server) handleImportedSessionList(w http.ResponseWriter, r *http.Reques
 	}
 
 	if archivedRecords, archiveErr := s.loadArchivedImportedSessionRecords(); archiveErr == nil && len(archivedRecords) > 0 {
-		if parsedLimit < len(archivedRecords) {
-			archivedRecords = archivedRecords[:parsedLimit]
+		matched := filterImportedSessionRecords(archivedRecords, queryFilter, sourceToolFilter)
+		if parsedLimit < len(matched) {
+			matched = matched[:parsedLimit]
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": true,
-			"data":    archivedRecords,
+			"data":    matched,
 			"bridge": map[string]any{
 				"fallback":  "go-sessionimport",
 				"procedure": "session.importedList",
@@ -2734,7 +2788,7 @@ func (s *Server) handleImportedSessionList(w http.ResponseWriter, r *http.Reques
 		})
 		return
 	}
-	fallbackSessions := s.importedSessionFallbackRecords(candidates)
+	fallbackSessions := filterImportedSessionRecords(s.importedSessionFallbackRecords(candidates), queryFilter, sourceToolFilter)
 	if parsedLimit < len(fallbackSessions) {
 		fallbackSessions = fallbackSessions[:parsedLimit]
 	}
@@ -2778,9 +2832,13 @@ func (s *Server) handleImportedSessionGet(w http.ResponseWriter, r *http.Request
 			if record.ID != importedID {
 				continue
 			}
+			hydrated, hydErr := hydrateArchivedImportedSessionRecord(record)
+			if hydErr != nil {
+				continue
+			}
 			writeJSON(w, http.StatusOK, map[string]any{
 				"success": true,
-				"data":    record,
+				"data":    hydrated,
 				"bridge": map[string]any{
 					"fallback":  "go-sessionimport",
 					"procedure": "session.importedGet",
@@ -17264,65 +17322,85 @@ func toolToHarnessID(toolType string) string {
 	}
 }
 
+var (
+	cachedExecutionShellsOnce sync.Once
+	cachedExecutionShellsTpl  []map[string]any
+)
+
 func localExecutionShells() []map[string]any {
-	isWindows := runtime.GOOS == "windows"
-	gitBashPath := filepath.Join("C:\\", "Program Files", "Git", "bin", "bash.exe")
-	shells := []map[string]any{
-		{
-			"id":           "pwsh",
-			"name":         "PowerShell 7",
-			"family":       "powershell",
-			"installed":    lookupPathExists("pwsh"),
-			"verified":     lookupPathExists("pwsh"),
-			"resolvedPath": lookupPath("pwsh"),
-			"version":      nil,
-			"preferred":    false,
-			"notes":        []string{"Preferred hypernexus shell on Windows for general command execution and structured scripting."},
-		},
-		{
-			"id":           "powershell",
-			"name":         "Windows PowerShell",
-			"family":       "powershell",
-			"installed":    lookupPathExists("powershell"),
-			"verified":     lookupPathExists("powershell"),
-			"resolvedPath": lookupPath("powershell"),
-			"version":      nil,
-			"preferred":    false,
-			"notes":        []string{"Useful legacy fallback when PowerShell 7 is unavailable."},
-		},
-		{
-			"id":           "cmd",
-			"name":         "Command Prompt",
-			"family":       "cmd",
-			"installed":    isWindows,
-			"verified":     isWindows,
-			"resolvedPath": lookupPath("cmd"),
-			"version":      nil,
-			"preferred":    false,
-			"notes":        []string{"Lowest-common-denominator Windows shell for compatibility-only flows."},
-		},
-		{
-			"id":           "git-bash",
-			"name":         "Git Bash",
-			"family":       "posix",
-			"installed":    fileExists(gitBashPath),
-			"verified":     fileExists(gitBashPath),
-			"resolvedPath": nullableExistingPath(gitBashPath),
-			"version":      nil,
-			"preferred":    false,
-			"notes":        []string{"POSIX-friendly shell for lightweight Unix tooling without a full Cygwin install."},
-		},
-		{
-			"id":           "wsl",
-			"name":         "Windows Subsystem for Linux",
-			"family":       "wsl",
-			"installed":    lookupPathExists("wsl"),
-			"verified":     lookupPathExists("wsl"),
-			"resolvedPath": lookupPath("wsl"),
-			"version":      nil,
-			"preferred":    false,
-			"notes":        []string{"Best fit for Linux-native commands when WSL is installed and configured."},
-		},
+	cachedExecutionShellsOnce.Do(func() {
+		isWindows := runtime.GOOS == "windows"
+		gitBashPath := filepath.Join("C:\\", "Program Files", "Git", "bin", "bash.exe")
+		pwshPath := lookupPath("pwsh")
+		powershellPath := lookupPath("powershell")
+		cmdPath := lookupPath("cmd")
+		gitBashExisting := nullableExistingPath(gitBashPath)
+		wslPath := lookupPath("wsl")
+		cachedExecutionShellsTpl = []map[string]any{
+			{
+				"id":           "pwsh",
+				"name":         "PowerShell 7",
+				"family":       "powershell",
+				"installed":    pwshPath != nil,
+				"verified":     pwshPath != nil,
+				"resolvedPath": pwshPath,
+				"version":      nil,
+				"preferred":    false,
+				"notes":        []string{"Preferred hypernexus shell on Windows for general command execution and structured scripting."},
+			},
+			{
+				"id":           "powershell",
+				"name":         "Windows PowerShell",
+				"family":       "powershell",
+				"installed":    powershellPath != nil,
+				"verified":     powershellPath != nil,
+				"resolvedPath": powershellPath,
+				"version":      nil,
+				"preferred":    false,
+				"notes":        []string{"Useful legacy fallback when PowerShell 7 is unavailable."},
+			},
+			{
+				"id":           "cmd",
+				"name":         "Command Prompt",
+				"family":       "cmd",
+				"installed":    isWindows,
+				"verified":     isWindows,
+				"resolvedPath": cmdPath,
+				"version":      nil,
+				"preferred":    false,
+				"notes":        []string{"Lowest-common-denominator Windows shell for compatibility-only flows."},
+			},
+			{
+				"id":           "git-bash",
+				"name":         "Git Bash",
+				"family":       "posix",
+				"installed":    gitBashExisting != nil,
+				"verified":     gitBashExisting != nil,
+				"resolvedPath": gitBashExisting,
+				"version":      nil,
+				"preferred":    false,
+				"notes":        []string{"POSIX-friendly shell for lightweight Unix tooling without a full Cygwin install."},
+			},
+			{
+				"id":           "wsl",
+				"name":         "Windows Subsystem for Linux",
+				"family":       "wsl",
+				"installed":    wslPath != nil,
+				"verified":     wslPath != nil,
+				"resolvedPath": wslPath,
+				"version":      nil,
+				"preferred":    false,
+				"notes":        []string{"Best fit for Linux-native commands when WSL is installed and configured."},
+			},
+		}
+	})
+	shells := make([]map[string]any, len(cachedExecutionShellsTpl))
+	for i, src := range cachedExecutionShellsTpl {
+		clone := make(map[string]any, len(src))
+		for k, v := range src {
+			clone[k] = v
+		}
+		shells[i] = clone
 	}
 	return shells
 }
@@ -20389,10 +20467,9 @@ func (s *Server) scanValidatedImportSources() ([]sessionimport.ValidationResult,
 		homeDir = s.cfg.MainConfigDir
 	}
 	scanner := sessionimport.NewScanner(s.cfg.WorkspaceRoot, homeDir, 50)
-	results, scanErr := scanner.ScanValidated()
+	candidates, results, scanErr := scanner.ScanWithCandidates()
 	if scanErr == nil && s.importCache != nil {
-		// Cache both candidates and validated results
-		candidates, _ := scanner.Scan()
+		// Cache both candidates and validated results from a single filesystem pass
 		s.importCache.set(candidates, results)
 	}
 	return results, scanErr
@@ -20434,10 +20511,50 @@ func readGzipText(filePath string) (string, error) {
 	return string(decoded), nil
 }
 
+func readGzipTextPrefix(filePath string, maxBytes int64) (string, error) {
+	f, err := os.Open(filePath)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	reader, err := gzip.NewReader(f)
+	if err != nil {
+		return "", err
+	}
+	defer reader.Close()
+	decoded, err := io.ReadAll(io.LimitReader(reader, maxBytes))
+	if err != nil {
+		return "", err
+	}
+	return string(decoded), nil
+}
+
+func hydrateArchivedImportedSessionRecord(record ImportedSessionRecord) (ImportedSessionRecord, error) {
+	if record.Transcript != "" || record.archiveTranscriptPath == "" {
+		return record, nil
+	}
+	transcript, err := readGzipText(record.archiveTranscriptPath)
+	if err != nil {
+		return ImportedSessionRecord{}, err
+	}
+	record.Transcript = transcript
+	if record.Excerpt == nil && strings.TrimSpace(transcript) != "" {
+		excerptText := transcript
+		if len(excerptText) > 240 {
+			excerptText = excerptText[:240]
+		}
+		record.Excerpt = &excerptText
+	}
+	return record, nil
+}
+
 func archivedImportedSessionRecord(archive importedSessionArchiveFile, metadataPath string) (ImportedSessionRecord, error) {
 	transcriptPath := strings.TrimSuffix(metadataPath, ".meta.json.gz") + ".txt.gz"
-	transcript, err := readGzipText(transcriptPath)
-	if err != nil {
+	info, err := os.Stat(transcriptPath)
+	if err != nil || info.IsDir() {
+		if err == nil {
+			err = fs.ErrInvalid
+		}
 		return ImportedSessionRecord{}, err
 	}
 
@@ -20459,12 +20576,18 @@ func archivedImportedSessionRecord(archive importedSessionArchiveFile, metadataP
 	}
 
 	excerpt := archive.Excerpt
-	if excerpt == nil && strings.TrimSpace(transcript) != "" {
-		excerptText := transcript
-		if len(excerptText) > 240 {
-			excerptText = excerptText[:240]
+	if excerpt == nil {
+		prefix, prefixErr := readGzipTextPrefix(transcriptPath, 512)
+		if prefixErr != nil {
+			return ImportedSessionRecord{}, prefixErr
 		}
-		excerpt = &excerptText
+		if strings.TrimSpace(prefix) != "" {
+			excerptText := prefix
+			if len(excerptText) > 240 {
+				excerptText = excerptText[:240]
+			}
+			excerpt = &excerptText
+		}
 	}
 
 	importedAt := archive.ArchivedAt
@@ -20490,24 +20613,25 @@ func archivedImportedSessionRecord(archive importedSessionArchiveFile, metadataP
 	}
 
 	return ImportedSessionRecord{
-		ID:                sessionID,
-		SourceTool:        archive.SourceTool,
-		SourcePath:        archive.SourcePath,
-		ExternalSessionID: nil,
-		Title:             title,
-		SessionFormat:     archive.SessionFormat,
-		Transcript:        transcript,
-		Excerpt:           excerpt,
-		WorkingDirectory:  archive.WorkingDirectory,
-		TranscriptHash:    transcriptHash,
-		NormalizedSession: normalized,
-		Metadata:          metadata,
-		DiscoveredAt:      importedAt,
-		ImportedAt:        importedAt,
-		LastModifiedAt:    &importedAt,
-		CreatedAt:         importedAt,
-		UpdatedAt:         importedAt,
-		ParsedMemories:    []ImportedSessionMemory{},
+		ID:                    sessionID,
+		SourceTool:            archive.SourceTool,
+		SourcePath:            archive.SourcePath,
+		ExternalSessionID:     nil,
+		Title:                 title,
+		SessionFormat:         archive.SessionFormat,
+		Transcript:            "",
+		Excerpt:               excerpt,
+		WorkingDirectory:      archive.WorkingDirectory,
+		TranscriptHash:        transcriptHash,
+		NormalizedSession:     normalized,
+		Metadata:              metadata,
+		DiscoveredAt:          importedAt,
+		ImportedAt:            importedAt,
+		LastModifiedAt:        &importedAt,
+		CreatedAt:             importedAt,
+		UpdatedAt:             importedAt,
+		ParsedMemories:        []ImportedSessionMemory{},
+		archiveTranscriptPath: transcriptPath,
 	}, nil
 }
 
@@ -20518,6 +20642,15 @@ func (s *Server) loadArchivedImportedSessionRecords() ([]ImportedSessionRecord, 
 			return typed, nil
 		}
 	}
+
+	s.archiveLoadMu.Lock()
+	defer s.archiveLoadMu.Unlock()
+	if cached, ok := s.cacheService.Get("imported:archive:records"); ok {
+		if typed, ok := cached.([]ImportedSessionRecord); ok {
+			return typed, nil
+		}
+	}
+
 	archiveRoot := s.importedSessionsArchiveRoot()
 	if _, err := os.Stat(archiveRoot); err != nil {
 		if os.IsNotExist(err) {

@@ -227,8 +227,8 @@ var defaultIntentClusters = []intentCluster{
 		tools:    []string{"apply_search_replace", "read_file", "edit", "write_file", "read", "write"},
 	},
 	{
-		keywords: []string{"session", "sessions", "context", "bootstrap", "goal", "objective", "swarm", "bus", "fleet", "worker", "coordinator", "harness", "doctor"},
-		tools:    []string{"session_context", "session_bus", "harness_doctor"},
+		keywords: []string{"session", "sessions", "context", "bootstrap", "goal", "objective", "swarm", "bus", "fleet", "worker", "coordinator", "harness", "doctor", "imported", "resume", "transcript", "transcripts"},
+		tools:    []string{"session_context", "imported_sessions", "session_bus", "harness_doctor"},
 	},
 	{
 		keywords: []string{"status", "health", "latency", "observability", "metrics", "billing", "quota", "mcp", "server", "servers", "tool", "tools"},

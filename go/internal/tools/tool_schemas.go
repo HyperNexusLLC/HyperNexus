@@ -204,6 +204,17 @@ var nativeToolCatalog = map[string]ToolMeta{
 		Description: "Return kernel health, memory/RepoGraph counts, cache hit-rates, and route latencies",
 		Schema:      obj(map[string]any{}),
 	},
+	"imported_sessions": {
+		Name:        "imported_sessions",
+		Description: "List, search, inspect, or scan cross-harness imported sessions and transcripts",
+		Schema: obj(map[string]any{
+			"action":      str("list (default) | get | stats | docs | scan"),
+			"id":          str("Imported session ID (required for action=get)"),
+			"query":       str("Optional search query filter (for action=list)"),
+			"source_tool": str("Optional harness/tool filter, e.g. antigravity, claude-code, pi, codex"),
+			"limit":       integer("Max sessions to return (default 20, for action=list)"),
+		}),
+	},
 	"delete_memory": {
 		Name:        "delete_memory",
 		Description: "Delete an L2 vault memory by ID",

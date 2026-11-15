@@ -63,6 +63,7 @@ func TestMCPServerInitializeVersionAndParityMode(t *testing.T) {
 		"tool_context",
 		"memory_maintenance",
 		"observability_summary",
+		"imported_sessions",
 	} {
 		if _, exists := seen[reqName]; !exists {
 			t.Fatalf("missing expected tool %q in default mode", reqName)
@@ -83,7 +84,7 @@ func TestMCPServerInitializeVersionAndParityMode(t *testing.T) {
 			t.Fatalf("parity-only mode did not compact description on %q (%d chars)", td.Name, len(td.Description))
 		}
 	}
-	for _, keepName := range []string{"session_context", "tool_context", "memory_maintenance", "observability_summary", "repograph_search", "memory_fts_search"} {
+	for _, keepName := range []string{"session_context", "tool_context", "memory_maintenance", "observability_summary", "imported_sessions", "repograph_search", "memory_fts_search"} {
 		if !paritySeen[keepName] {
 			t.Fatalf("parity-only mode unexpectedly omitted %q", keepName)
 		}

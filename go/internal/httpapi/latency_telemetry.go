@@ -253,8 +253,15 @@ func (s *Server) handleObservabilityLatency(w http.ResponseWriter, r *http.Reque
 			limit = n
 		}
 	}
+	summary := s.latencySummary(limit)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"success": true,
-		"data":    s.latencySummary(limit),
+		"success":       true,
+		"data":          summary,
+		"trackedRoutes": summary["trackedRoutes"],
+		"totalRequests": summary["totalRequests"],
+		"totalErrors":   summary["totalErrors"],
+		"peakP95Ms":     summary["peakP95Ms"],
+		"topRoutes":     summary["topRoutes"],
+		"routes":        summary["routes"],
 	})
 }
