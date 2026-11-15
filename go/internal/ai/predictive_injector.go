@@ -215,24 +215,24 @@ type intentCluster struct {
 
 var defaultIntentClusters = []intentCluster{
 	{
-		keywords: []string{"memory", "recall", "remember", "fact", "facts", "scratchpad", "handoff", "history", "prior", "fts", "vault"},
-		tools:    []string{"search_memory", "memory_fts_search", "add_memory", "memory_scratchpad_get", "memory_scratchpad_set", "memory_stats"},
+		keywords: []string{"memory", "recall", "remember", "fact", "facts", "scratchpad", "handoff", "history", "prior", "fts", "vault", "compact", "compaction", "maintenance", "dedup"},
+		tools:    []string{"search_memory", "memory_fts_search", "add_memory", "memory_scratchpad_get", "memory_scratchpad_set", "memory_maintenance", "memory_stats"},
 	},
 	{
 		keywords: []string{"code", "symbol", "symbols", "reference", "references", "definition", "definitions", "ast", "repograph", "repomap", "search", "grep", "find"},
-		tools:    []string{"repograph_search", "repograph_find_references", "repograph_definitions", "repomap", "codebase_search", "grep"},
+		tools:    []string{"repograph_search", "repograph_find_references", "repograph_definitions", "tool_context", "repomap", "codebase_search", "grep"},
 	},
 	{
 		keywords: []string{"edit", "patch", "fix", "replace", "write", "refactor", "file", "read"},
 		tools:    []string{"apply_search_replace", "read_file", "edit", "write_file", "read", "write"},
 	},
 	{
-		keywords: []string{"session", "sessions", "swarm", "bus", "fleet", "worker", "coordinator", "harness", "doctor"},
-		tools:    []string{"session_bus", "harness_doctor"},
+		keywords: []string{"session", "sessions", "context", "bootstrap", "goal", "objective", "swarm", "bus", "fleet", "worker", "coordinator", "harness", "doctor"},
+		tools:    []string{"session_context", "session_bus", "harness_doctor"},
 	},
 	{
 		keywords: []string{"status", "health", "latency", "observability", "metrics", "billing", "quota", "mcp", "server", "servers", "tool", "tools"},
-		tools:    []string{"system_status", "billing_status", "mcp_list_tools", "mcp_call_tool", "mcp_status"},
+		tools:    []string{"observability_summary", "system_status", "billing_status", "mcp_list_tools", "mcp_call_tool", "mcp_status", "tool_context"},
 	},
 }
 

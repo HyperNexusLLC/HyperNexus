@@ -1,0 +1,148 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/memorystore"
+)
+
+func TestAddMemoryTitleArrayTagsAndUnwrapSearch(t *testing.T) {
+	vs, err := memorystore.NewVectorStore(filepath.Join(t.TempDir(), "test_v81.db"))
+	if err != nil {
+		t.Fatalf("NewVectorStore: %v", err)
+	}
+	defer vs.Close()
+
+	prevVS := GlobalVectorStore
+	GlobalVectorStore = vs
+	defer func() { GlobalVectorStore = prevVS }()
+
+	ctx := context.Background()
+	addResp, err := HandleAddMemory(ctx, map[string]interface{}{
+		"title":    "v1.0.81 Inventory Cache",
+		"content":  "Eliminated repeated SQLite opens and disk writes on /api/mcp/tools",
+		"tags":     []interface{}{"v1.0.81", "performance", "mcp"},
+		"category": "architecture",
+	})
+	if err != nil || addResp.IsError {
+		t.Fatalf("HandleAddMemory failed: %v %#v", err, addResp)
+	}
+	if !strings.Contains(addResp.Content[0].Text, "v1.0.81,performance,mcp") {
+		t.Fatalf("expected array tags coerced to CSV, got %q", addResp.Content[0].Text)
+	}
+
+	searchResp, err := HandleSearchMemory(ctx, map[string]interface{}{
+		"query": "Inventory Cache SQLite",
+		"tag":   "performance",
+	})
+	if err != nil || searchResp.IsError {
+		t.Fatalf("HandleSearchMemory failed: %v %#v", err, searchResp)
+	}
+	txt := searchResp.Content[0].Text
+	if !strings.Contains(txt, "v1.0.81 Inventory Cache: Eliminated repeated SQLite opens") {
+		t.Fatalf("expected unwrapped title+content in search_memory output, got %q", txt)
+	}
+	if strings.Contains(txt, `"timestamp":`) {
+		t.Fatalf("expected JSON wrapper stripped in search_memory output, got %q", txt)
+	}
+}
+
+func TestKernelBridgeSessionToolMaintenanceObservabilityAndDoctorAliases(t *testing.T) {
+	var savedBody map[string]any
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/sessions/context":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data": map[string]any{
+					"activeGoal":    r.URL.Query().Get("activeGoal"),
+					"lastObjective": r.URL.Query().Get("lastObjective"),
+				},
+			})
+		case "/api/memory/context/save":
+			_ = json.NewDecoder(r.Body).Decode(&savedBody)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "saved": savedBody})
+		case "/api/tools/context":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success":  true,
+				"toolName": r.URL.Query().Get("toolName"),
+			})
+		case "/api/memory/maintenance":
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "compacted": true})
+		case "/api/observability/summary":
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "success": true})
+		case "/api/harness/doctor":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data": map[string]any{
+					"harnesses": []map[string]any{
+						{"name": "antigravity", "aliases": []string{"antigravity-gui"}, "status": "ok"},
+						{"name": "pi", "aliases": []string{"pi-cli"}, "status": "ok"},
+					},
+					"counts": map[string]any{"total": 39, "ok": 39, "partial": 0},
+					"matrix33": map[string]any{
+						"total": 33,
+						"ok":    33,
+						"entries": []map[string]any{
+							{"harness": "antigravity-gui", "addon": "antigravity", "status": "ok"},
+						},
+					},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	t.Setenv("HYPERNEXUS_URL", ts.URL)
+	reg := NewRegistry()
+	ctx := context.Background()
+
+	// 1. session_context get & set
+	getRes, err := reg.Execute(ctx, "session_context", map[string]interface{}{"goal": "ship v1.0.81"})
+	if err != nil || !strings.Contains(getRes.Content[0].Text, "ship v1.0.81") {
+		t.Fatalf("session_context get failed: %v %#v", err, getRes)
+	}
+	setRes, err := reg.Execute(ctx, "session_context", map[string]interface{}{"action": "set", "goal": "g81", "objective": "o81"})
+	if err != nil || savedBody["goal"] != "g81" || savedBody["objective"] != "o81" {
+		t.Fatalf("session_context set failed: %v body=%#v res=%#v", err, savedBody, setRes)
+	}
+
+	// 2. tool_context
+	tcRes, err := reg.Execute(ctx, "tool_context", map[string]interface{}{"toolName": "repograph_search"})
+	if err != nil || !strings.Contains(tcRes.Content[0].Text, "repograph_search") {
+		t.Fatalf("tool_context failed: %v %#v", err, tcRes)
+	}
+
+	// 3. memory_maintenance
+	mmRes, err := reg.Execute(ctx, "memory_maintenance", map[string]interface{}{"prune_noise": true})
+	if err != nil || !strings.Contains(mmRes.Content[0].Text, `"compacted":true`) {
+		t.Fatalf("memory_maintenance failed: %v %#v", err, mmRes)
+	}
+
+	// 4. observability_summary
+	obsRes, err := reg.Execute(ctx, "observability_summary", map[string]interface{}{})
+	if err != nil || !strings.Contains(obsRes.Content[0].Text, `"ok":true`) {
+		t.Fatalf("observability_summary failed: %v %#v", err, obsRes)
+	}
+
+	// 5. harness_doctor alias matching + counts/summary
+	docRes, err := reg.Execute(ctx, "harness_doctor", map[string]interface{}{"harness": "antigravity-gui"})
+	if err != nil {
+		t.Fatalf("harness_doctor failed: %v", err)
+	}
+	var docJSON map[string]any
+	if err := json.Unmarshal([]byte(docRes.Content[0].Text), &docJSON); err != nil {
+		t.Fatalf("unmarshal harness_doctor: %v", err)
+	}
+	if docJSON["count"] != float64(1) || docJSON["summary"] == nil {
+		t.Fatalf("expected count=1 and non-nil summary for alias filter antigravity-gui, got %#v", docJSON)
+	}
+}

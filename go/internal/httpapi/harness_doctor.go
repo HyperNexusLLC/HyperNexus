@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/cache"
 )
 
 // harnessReport is one addon's integration surface as found on disk.
@@ -121,11 +123,7 @@ func scanHarnessAddons(addonsDir string) []harnessReport {
 	return reports
 }
 
-func (s *Server) handleHarnessDoctor(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
-		return
-	}
+func (s *Server) buildHarnessDoctorPayload() map[string]any {
 	reports := scanHarnessAddons(filepath.Join(s.cfg.WorkspaceRoot, "addons"))
 	ok, partial := 0, 0
 	byName := make(map[string]harnessReport, len(reports))
@@ -159,11 +157,13 @@ func (s *Server) handleHarnessDoctor(w http.ResponseWriter, r *http.Request) {
 			"swarm":     rep.Swarm,
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	counts := map[string]any{"total": len(reports), "ok": ok, "partial": partial}
+	return map[string]any{
 		"success": true,
 		"data": map[string]any{
 			"harnesses": reports,
-			"counts":    map[string]any{"total": len(reports), "ok": ok, "partial": partial},
+			"counts":    counts,
+			"summary":   counts,
 			"matrix33": map[string]any{
 				"total":   len(canonical33Harnesses),
 				"ok":      matrixOK,
@@ -172,5 +172,28 @@ func (s *Server) handleHarnessDoctor(w http.ResponseWriter, r *http.Request) {
 			},
 			"note": strings.TrimSpace("layout scan only; run addons/<h>/bin/test-*-ext.mjs for battery verdicts"),
 		},
-	})
+	}
+}
+
+func (s *Server) handleHarnessDoctor(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+	if r.URL.Query().Get("fresh") == "1" || s.cacheService == nil {
+		payload := s.buildHarnessDoctorPayload()
+		if s.cacheService != nil {
+			s.cacheService.SetTTL("harness:doctor", payload, 10000)
+		}
+		writeJSON(w, http.StatusOK, payload)
+		return
+	}
+	val, err := cache.Cached(s.cacheService, "harness:doctor", func() (interface{}, error) {
+		return s.buildHarnessDoctorPayload(), nil
+	}, 10000)
+	if err != nil {
+		writeJSON(w, http.StatusOK, s.buildHarnessDoctorPayload())
+		return
+	}
+	writeJSON(w, http.StatusOK, val)
 }

@@ -7,11 +7,13 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	_ "github.com/glebarez/go-sqlite"
 
-	"gitlab.com/HyperNexusLLC/HyperNexus/internal/database")
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/database"
+)
 
 type ServerEntry struct {
 	UUID               string            `json:"uuid"`
@@ -74,30 +76,123 @@ type InventoryCacheSnapshot struct {
 	RuntimeOverlay []RuntimeOverlayServer `json:"runtimeOverlay,omitempty"`
 }
 
+type inventoryFileSig struct {
+	exists bool
+	size   int64
+	mtime  int64
+}
+
+type inventorySourceKey struct {
+	workspaceRoot string
+	mainConfigDir string
+	cachePath     string
+	mcpJSONC      inventoryFileSig
+	mcpJSON       inventoryFileSig
+	dbFile        inventoryFileSig
+	dbWAL         inventoryFileSig
+	cacheFile     inventoryFileSig
+}
+
+type cachedSnapshotEntry struct {
+	sig      inventoryFileSig
+	snapshot InventoryCacheSnapshot
+}
+
+var (
+	inventoryRAMMu   sync.RWMutex
+	liveInvRAMCache  = map[string]struct {
+		key inventorySourceKey
+		inv Inventory
+	}{}
+	snapshotRAMCache = map[string]cachedSnapshotEntry{}
+)
+
+func statFileSig(path string) inventoryFileSig {
+	if strings.TrimSpace(path) == "" {
+		return inventoryFileSig{}
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return inventoryFileSig{}
+	}
+	return inventoryFileSig{
+		exists: true,
+		size:   st.Size(),
+		mtime:  st.ModTime().UnixNano(),
+	}
+}
+
+func buildInventorySourceKey(workspaceRoot, mainConfigDir, cachePath string) inventorySourceKey {
+	return inventorySourceKey{
+		workspaceRoot: workspaceRoot,
+		mainConfigDir: mainConfigDir,
+		cachePath:     cachePath,
+		mcpJSONC:      statFileSig(filepath.Join(mainConfigDir, "mcp.jsonc")),
+		mcpJSON:       statFileSig(filepath.Join(mainConfigDir, "mcp.json")),
+		dbFile:        statFileSig(filepath.Join(workspaceRoot, "hypernexus.db")),
+		dbWAL:         statFileSig(filepath.Join(workspaceRoot, "hypernexus.db-wal")),
+		cacheFile:     statFileSig(cachePath),
+	}
+}
+
+func cloneSnapshotValue(src InventoryCacheSnapshot) *InventoryCacheSnapshot {
+	return &InventoryCacheSnapshot{
+		Version:        src.Version,
+		CachedAt:       src.CachedAt,
+		Inventory:      cloneInventoryValue(src.Inventory),
+		RuntimeOverlay: cloneRuntimeOverlayServers(src.RuntimeOverlay),
+	}
+}
+
 func LoadInventory(workspaceRoot, mainConfigDir string) (*Inventory, error) {
 	return LoadInventoryWithCache(workspaceRoot, mainConfigDir, "")
 }
 
 func LoadInventoryWithCache(workspaceRoot, mainConfigDir, cachePath string) (*Inventory, error) {
+	mapKey := workspaceRoot + "\x00" + mainConfigDir + "\x00" + cachePath
+	srcKey := buildInventorySourceKey(workspaceRoot, mainConfigDir, cachePath)
+
+	inventoryRAMMu.RLock()
+	if hit, ok := liveInvRAMCache[mapKey]; ok && hit.key == srcKey {
+		cloned := cloneInventoryValue(hit.inv)
+		inventoryRAMMu.RUnlock()
+		return &cloned, nil
+	}
+	inventoryRAMMu.RUnlock()
+
 	liveInventory, err := loadLiveInventory(workspaceRoot, mainConfigDir)
 	if err != nil {
 		return nil, err
 	}
+	var resolved *Inventory
 	if hasInventoryContents(liveInventory) {
 		if cachePath != "" {
 			persistedAt := time.Now().UTC().Format(time.RFC3339)
 			liveInventory.CachedAt = persistedAt
 			_ = saveInventoryCache(cachePath, liveInventory, persistedAt)
 		}
-		return liveInventory, nil
-	}
-	if cachePath != "" {
-		cached, err := loadInventoryCache(cachePath)
-		if err == nil && cached != nil {
-			return cached, nil
+		resolved = liveInventory
+	} else if cachePath != "" {
+		if cached, cacheErr := loadInventoryCache(cachePath); cacheErr == nil && cached != nil {
+			resolved = cached
 		}
 	}
-	return liveInventory, nil
+	if resolved == nil {
+		resolved = liveInventory
+	}
+
+	postKey := buildInventorySourceKey(workspaceRoot, mainConfigDir, cachePath)
+	inventoryRAMMu.Lock()
+	liveInvRAMCache[mapKey] = struct {
+		key inventorySourceKey
+		inv Inventory
+	}{
+		key: postKey,
+		inv: cloneInventoryValue(*resolved),
+	}
+	inventoryRAMMu.Unlock()
+
+	return resolved, nil
 }
 
 func SyncInventoryCacheFromLiveSources(workspaceRoot, mainConfigDir, cachePath string) (*Inventory, error) {
@@ -174,6 +269,17 @@ func SyncRuntimeOverlayCache(cachePath string, overlay []RuntimeOverlayServer) e
 }
 
 func LoadInventoryCacheSnapshot(cachePath string) (*InventoryCacheSnapshot, error) {
+	sig := statFileSig(cachePath)
+	if sig.exists {
+		inventoryRAMMu.RLock()
+		if hit, ok := snapshotRAMCache[cachePath]; ok && hit.sig == sig {
+			cloned := cloneSnapshotValue(hit.snapshot)
+			inventoryRAMMu.RUnlock()
+			return cloned, nil
+		}
+		inventoryRAMMu.RUnlock()
+	}
+
 	data, err := os.ReadFile(cachePath)
 	if err != nil {
 		return nil, err
@@ -186,6 +292,15 @@ func LoadInventoryCacheSnapshot(cachePath string) (*InventoryCacheSnapshot, erro
 		snapshot.Version = 1
 	}
 	sortInventory(&snapshot.Inventory)
+
+	if postSig := statFileSig(cachePath); postSig.exists {
+		inventoryRAMMu.Lock()
+		snapshotRAMCache[cachePath] = cachedSnapshotEntry{
+			sig:      postSig,
+			snapshot: *cloneSnapshotValue(snapshot),
+		}
+		inventoryRAMMu.Unlock()
+	}
 	return &snapshot, nil
 }
 
@@ -231,8 +346,13 @@ func loadLiveInventory(workspaceRoot, mainConfigDir string) (*Inventory, error) 
 	}
 
 	dbPath := filepath.Join(workspaceRoot, "hypernexus.db")
-	db, err := database.Open("sqlite", dbPath)
-	if err == nil {
+	var db *sql.DB
+	if st, statErr := os.Stat(dbPath); statErr == nil && st.Size() > 0 {
+		db, err = database.Open("sqlite", dbPath)
+	} else {
+		err = os.ErrNotExist
+	}
+	if err == nil && db != nil {
 		db.Exec("PRAGMA journal_mode=WAL")
 		db.Exec("PRAGMA busy_timeout=5000")
 		defer db.Close()
@@ -414,7 +534,18 @@ func writeInventoryCacheSnapshot(cachePath string, snapshot *InventoryCacheSnaps
 	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(cachePath, data, 0o644)
+	if err := os.WriteFile(cachePath, data, 0o644); err != nil {
+		return err
+	}
+	if postSig := statFileSig(cachePath); postSig.exists {
+		inventoryRAMMu.Lock()
+		snapshotRAMCache[cachePath] = cachedSnapshotEntry{
+			sig:      postSig,
+			snapshot: *cloneSnapshotValue(*snapshot),
+		}
+		inventoryRAMMu.Unlock()
+	}
+	return nil
 }
 
 func removeInventoryCache(cachePath string) error {
@@ -425,6 +556,9 @@ func removeInventoryCache(cachePath string) error {
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	inventoryRAMMu.Lock()
+	delete(snapshotRAMCache, cachePath)
+	inventoryRAMMu.Unlock()
 	return nil
 }
 

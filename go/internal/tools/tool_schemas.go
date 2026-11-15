@@ -92,11 +92,12 @@ var nativeToolCatalog = map[string]ToolMeta{
 		Name:        "add_memory",
 		Description: "Store a structured memory in the L2 vector vault",
 		Schema: obj(map[string]any{
-			"content":     str("Memory content (required)"),
-			"tags":        str("Comma-separated tags"),
-			"category":    str("Category (default general)"),
-			"importance":  number("Importance 0-1 (default 0.5)"),
-			"session_id":  str("Session identifier"),
+			"title":      str("Optional short memory title"),
+			"content":    str("Memory content (required)"),
+			"tags":       str("Comma-separated tags"),
+			"category":   str("Category (default general)"),
+			"importance": number("Importance 0-1 (default 0.5)"),
+			"session_id": str("Session identifier"),
 		}, "content"),
 	},
 	"search_memory": {
@@ -172,6 +173,36 @@ var nativeToolCatalog = map[string]ToolMeta{
 		Schema: obj(map[string]any{
 			"harness": str("Optional harness ID filter"),
 		}),
+	},
+	"session_context": {
+		Name:        "session_context",
+		Description: "Get L1/L2 session bootstrap context or set active goal and objective",
+		Schema: obj(map[string]any{
+			"action":    str("get (default) | set"),
+			"goal":      str("Active session goal (optional hint for get, saved on set)"),
+			"objective": str("Current objective (optional hint for get, saved on set)"),
+		}),
+	},
+	"tool_context": {
+		Name:        "tool_context",
+		Description: "Fetch JIT RepoGraph symbol paths and L2 usage context for a tool",
+		Schema: obj(map[string]any{
+			"toolName":      str("Target tool or symbol name"),
+			"activeGoal":    str("Optional active goal context"),
+			"lastObjective": str("Optional last objective context"),
+		}, "toolName"),
+	},
+	"memory_maintenance": {
+		Name:        "memory_maintenance",
+		Description: "Run lossless memory deduplication/compaction and L2/L3 consolidation",
+		Schema: obj(map[string]any{
+			"prune_noise": boolean("Prune pure zero-info hook/telemetry noise (default true)"),
+		}),
+	},
+	"observability_summary": {
+		Name:        "observability_summary",
+		Description: "Return kernel health, memory/RepoGraph counts, cache hit-rates, and route latencies",
+		Schema:      obj(map[string]any{}),
 	},
 	"delete_memory": {
 		Name:        "delete_memory",

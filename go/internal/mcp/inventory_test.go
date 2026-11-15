@@ -249,3 +249,45 @@ func TestSyncRuntimeOverlayCachePersistsOverlayWithoutInventory(t *testing.T) {
 		t.Fatalf("expected overlay-only cache file to be removed after clear, stat err=%v", err)
 	}
 }
+
+func TestLoadInventoryWithCacheSkipsRedundantDiskWriteOnUnchangedSources(t *testing.T) {
+	workspace := t.TempDir()
+	configDir := t.TempDir()
+	cachePath := filepath.Join(t.TempDir(), "mcp_inventory_cache.json")
+
+	cfg1 := `{"mcpServers":{"s1":{"command":"node","args":["a.js"],"_meta":{"tools":[{"name":"t1","description":"d1","inputSchema":{"type":"object"}}]}}}` + "}"
+	if err := os.WriteFile(filepath.Join(configDir, "mcp.json"), []byte(cfg1), 0o644); err != nil {
+		t.Fatalf("write mcp.json: %v", err)
+	}
+
+	first, err := LoadInventoryWithCache(workspace, configDir, cachePath)
+	if err != nil || len(first.Tools) != 1 {
+		t.Fatalf("first LoadInventoryWithCache failed: %v %#v", err, first)
+	}
+	st1, err := os.Stat(cachePath)
+	if err != nil {
+		t.Fatalf("stat cachePath: %v", err)
+	}
+
+	second, err := LoadInventoryWithCache(workspace, configDir, cachePath)
+	if err != nil || len(second.Tools) != 1 {
+		t.Fatalf("second LoadInventoryWithCache failed: %v %#v", err, second)
+	}
+	st2, err := os.Stat(cachePath)
+	if err != nil {
+		t.Fatalf("stat cachePath second: %v", err)
+	}
+	if !st1.ModTime().Equal(st2.ModTime()) || st1.Size() != st2.Size() {
+		t.Fatalf("expected unchanged cache file on RAM cache hit, got mtime %v -> %v", st1.ModTime(), st2.ModTime())
+	}
+
+	// Mutating mcp.json must invalidate RAM cache immediately.
+	cfg2 := `{"mcpServers":{"s1":{"command":"node","args":["a.js"],"_meta":{"tools":[{"name":"t1","description":"d1","inputSchema":{"type":"object"}},{"name":"t2","description":"d2","inputSchema":{"type":"object"}}]}}}` + "}"
+	if err := os.WriteFile(filepath.Join(configDir, "mcp.json"), []byte(cfg2), 0o644); err != nil {
+		t.Fatalf("rewrite mcp.json: %v", err)
+	}
+	third, err := LoadInventoryWithCache(workspace, configDir, cachePath)
+	if err != nil || len(third.Tools) != 2 {
+		t.Fatalf("expected invalidated cache to pick up 2 tools, got err=%v tools=%#v", err, third)
+	}
+}

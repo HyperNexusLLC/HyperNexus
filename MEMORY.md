@@ -1,6 +1,11 @@
 # MEMORY.md â€” Multi-Agent Insights
 
 ## Critical Architecture Lessons
+### Fingerprinted `LoadInventoryWithCache` RAM cache, array `tags` in MCP `add_memory` & `T9b` schema parity (`2026-11-15, v1.0.81`)
+
+- **Never rewrite `mcp_inventory_cache.json` or reopen `hypernexus.db` on read-path hits (`go/internal/mcp/inventory.go`)**: `LoadInventoryWithCache` previously called `loadLiveInventory` (`database.Open("sqlite", "hypernexus.db")` + WAL pragma) and `saveInventoryCache` (`os.WriteFile`) on every read request (`/api/mcp/tools`, `/api/mcp/servers`, `/api/sessions/context`, `/api/tools/context`), followed immediately by `LoadInventoryCacheSnapshot` re-reading the file it just wrote. Fingerprinting `(exists, size, mtime)` of `mcp.jsonc`, `mcp.json`, `hypernexus.db`, `hypernexus.db-wal`, and `cachePath` makes steady-state inventory reads `0ms` in RAM while still invalidating immediately when any config/DB file mutates.
+- **Coerce `tags` from both `string` and `[]any` in Go MCP handlers & keep `mcp_server.go` / `tool_schemas.go` property sets identical**: LLMs frequently pass `"tags": ["a", "b"]` even when a schema says CSV string; `coerceTagsString` prevents silent tag loss. Keep every tool's `Properties` keys identical between `go/internal/tools/tool_schemas.go` and `go/cmd/tormentnexus/mcp_server.go` (`bin/test-codewhale-ext.mjs` `T9b` enforces stdio-vs-router schema parity).
+
 ### Hook/streaming telemetry deduplication, lossless `memories.json` compaction & Go `-p 2 -gcflags=all=-c=2` on Windows (`2026-11-15, v1.0.80`)
 
 - **Never persist raw `pre-tool-use`, read-only `post-tool-use`, or streaming `message.part.delta` events into durable `memories.json` (`agent_memory_local.go`, `hn-hook-lib.mjs`, `mimo`)**: Unfiltered lifecycle hooks in Muse Code and MiMo previously inflated `.hypernexus/agent_memory/memories.json` to `85,141` records (`61.38 MB`) when only `6,177` unique records existed (`92.7%` redundant). Short-circuit zero-information lifecycle/delta noise before disk I/O, coalesce repeated hook/observation records in-place (`metadata.occurrences`), while keeping explicit `source == "memory_fact"` writes append-preserving (`TestAgentMemoryWriteIsAtomicAndLeavesNoTempFile`), and run `POST /api/memory/maintenance` (`localCompactAgentMemories`) for lossless store compaction.
