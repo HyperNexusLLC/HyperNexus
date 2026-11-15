@@ -11,7 +11,6 @@ import (
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/interop"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/memorystore"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/mesh"
-	"gitlab.com/HyperNexusLLC/HyperNexus/internal/cache"
 )
 
 type StartupBlockingReason struct {
@@ -34,10 +33,7 @@ func (s *Server) handleStartupStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Cache startup status for 5s (dashboard polls every 5s)
-	val, err := cache.Cached(s.cacheService, "startup:status", func() (interface{}, error) {
-		return s.buildStartupStatus(r.Context())
-	}, 30000)
+	val, err := s.cachedOrFreshStartupStatus(r.Context())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
 		return
@@ -45,7 +41,7 @@ func (s *Server) handleStartupStatus(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
-		"data":   val,
+		"data":    val,
 	})
 }
 

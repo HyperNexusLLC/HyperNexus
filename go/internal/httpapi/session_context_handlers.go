@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
-	"gitlab.com/HyperNexusLLC/HyperNexus/internal/cache"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/interop"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/memorystore"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/tools"
@@ -41,20 +41,51 @@ func (s *Server) activeVectorStore() *memorystore.VectorStore {
 	return tools.GlobalVectorStore
 }
 
+const (
+	startupStatusFreshTTLMS = 60000
+	startupStatusStaleTTLMS = 300000
+)
+
+func (s *Server) storeStartupStatusCache(st StartupStatus) {
+	if s.cacheService == nil {
+		return
+	}
+	s.cacheService.SetTTL("startup:status", st, startupStatusFreshTTLMS)
+	s.cacheService.SetTTL("startup:status:stale", st, startupStatusStaleTTLMS)
+}
+
 func (s *Server) cachedOrFreshStartupStatus(ctx context.Context) (StartupStatus, error) {
 	if strings.TrimSpace(os.Getenv("HYPERNEXUS_TRPC_UPSTREAM")) != "" || s.cacheService == nil {
 		return s.buildStartupStatus(ctx)
 	}
-	val, err := cache.Cached(s.cacheService, "startup:status", func() (interface{}, error) {
-		return s.buildStartupStatus(ctx)
-	}, 15000)
+	if cached, ok := s.cacheService.Get("startup:status"); ok {
+		if st, okCast := cached.(StartupStatus); okCast {
+			st.Uptime = time.Since(s.startedAt).Milliseconds()
+			return st, nil
+		}
+	}
+	if stale, ok := s.cacheService.Get("startup:status:stale"); ok {
+		if st, okCast := stale.(StartupStatus); okCast {
+			if s.startupRefreshRunning.CompareAndSwap(false, true) {
+				go func() {
+					defer s.startupRefreshRunning.Store(false)
+					bgCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+					defer cancel()
+					if fresh, err := s.buildStartupStatus(bgCtx); err == nil {
+						s.storeStartupStatusCache(fresh)
+					}
+				}()
+			}
+			st.Uptime = time.Since(s.startedAt).Milliseconds()
+			return st, nil
+		}
+	}
+	built, err := s.buildStartupStatus(ctx)
 	if err != nil {
 		return StartupStatus{}, err
 	}
-	if st, ok := val.(StartupStatus); ok {
-		return st, nil
-	}
-	return s.buildStartupStatus(ctx)
+	s.storeStartupStatusCache(built)
+	return built, nil
 }
 
 func compactPromptSnippet(raw string, maxRunes int) string {

@@ -60,6 +60,23 @@ func TestGenerateIncludesTestsWhenRequested(t *testing.T) {
 	}
 }
 
+func TestGenerateSkipsGeneratedAndRuntimeDirsAndOversizedBundles(t *testing.T) {
+	dir := t.TempDir()
+	mustWrite(t, filepath.Join(dir, "core.go"), "package main\n\nfunc CoreEngine() {}\n")
+	mustWrite(t, filepath.Join(dir, "vendor", "dep.go"), "package dep\n\nfunc Vendored() {}\n")
+	mustWrite(t, filepath.Join(dir, ".hypernexus", "profile.js"), "function BrowserProfile() {}\n")
+	mustWrite(t, filepath.Join(dir, "mcpimpl", "gen.go"), "package mcpimpl\n\nfunc GeneratedStub() {}\n")
+	mustWrite(t, filepath.Join(dir, "bundle.js"), "function HugeBundle() {}\n"+strings.Repeat("// padding\n", 60000))
+
+	result, err := Generate(context.Background(), Options{BaseDir: dir, MaxFiles: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Entries) != 1 || result.Entries[0].Path != "core.go" {
+		t.Fatalf("expected only core.go in repomap, got %#v", result.Entries)
+	}
+}
+
 func mustWrite(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

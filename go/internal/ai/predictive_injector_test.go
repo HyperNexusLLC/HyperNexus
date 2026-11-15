@@ -76,3 +76,28 @@ func TestPredictToolsUsesConfiguredEndpointWhenHealthy(t *testing.T) {
 		t.Fatalf("unexpected LLM prediction result: %v", got)
 	}
 }
+
+func TestPredictToolsDefaultOfflinePortsNeverStallForeground(t *testing.T) {
+	t.Setenv("HYPERNEXUS_PREDICT_LLM_URL", "")
+	// Simulate an expired probe window >60s after boot so foreground call exercises refresh path.
+	defaultPredictLastProbeNano.Store(time.Now().Add(-5 * time.Minute).UnixNano())
+	for _, ep := range defaultPredictEndpoints {
+		defaultPredictVerified.Store(ep, false)
+		predictUnreachableUntil.Delete(ep)
+	}
+
+	start := time.Now()
+	got, err := PredictTools(context.Background(), "resume imported session transcript and check latency", []string{
+		"session_context", "imported_sessions", "observability_summary", "echo",
+	})
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if elapsed > 20*time.Millisecond {
+		t.Fatalf("foreground PredictTools stalled %v on unconfigured default ports (expected <20ms)", elapsed)
+	}
+	if len(got) == 0 {
+		t.Fatalf("expected lexical predictions on unconfigured default ports")
+	}
+}

@@ -56,6 +56,59 @@ type sessionBusReply struct {
 	TS        int64  `json:"ts"`
 }
 
+type sessionBusAck struct {
+	ID  string `json:"id"`
+	Msg string `json:"msg"`
+	TS  int64  `json:"ts"`
+}
+
+func parseBusSinceParam(raw string) int64 {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0
+	}
+	if n, err := strconv.ParseInt(s, 10, 64); err == nil && n > 0 {
+		if n < 100_000_000_000 {
+			return n * 1000
+		}
+		return n
+	}
+	if strings.HasSuffix(strings.ToLower(s), "d") {
+		if days, err := strconv.ParseFloat(strings.TrimSpace(s[:len(s)-1]), 64); err == nil && days > 0 {
+			dur := time.Duration(days * float64(24*time.Hour))
+			return time.Now().Add(-dur).UnixMilli()
+		}
+	}
+	if dur, err := time.ParseDuration(s); err == nil && dur > 0 {
+		return time.Now().Add(-dur).UnixMilli()
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t.UnixMilli()
+	}
+	return 0
+}
+
+func parseBusLimitParam(raw string) int {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
+}
+
+func parseBusBoolParam(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
 func newBusToken(prefix string) string {
 	var b [3]byte
 	_, _ = rand.Read(b[:])
@@ -223,31 +276,35 @@ func (s *Server) handleSessionBusSend(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleSessionBusInbox(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
-		return
-	}
-	id := strings.TrimSpace(r.URL.Query().Get("id"))
-	if id == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "id query parameter is required"})
-		return
-	}
-	msgEntries, err := busPrefix(r.Context(), "bus:msg:")
+func (s *Server) computePendingBusMessages(ctx context.Context, id string, sinceTS int64, excludeSelf bool) ([]sessionBusMessage, error) {
+	msgEntries, err := busPrefix(ctx, "bus:msg:")
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
-		return
+		return nil, err
 	}
-	outEntries, err := busPrefix(r.Context(), "bus:out:")
+	outEntries, err := busPrefix(ctx, "bus:out:")
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
-		return
+		return nil, err
+	}
+	ackEntries, err := busPrefix(ctx, "bus:ack:"+id+":")
+	if err != nil {
+		return nil, err
 	}
 	outs := decodeBusSlice[sessionBusReply](outEntries)
-	replied := make(map[string]bool, len(outs))
+	repliedAny := make(map[string]bool, len(outs))
+	repliedByMe := make(map[string]bool)
 	for _, o := range outs {
 		if o.InReplyTo != "" {
-			replied[o.InReplyTo] = true
+			repliedAny[o.InReplyTo] = true
+			if o.From == id {
+				repliedByMe[o.InReplyTo] = true
+			}
+		}
+	}
+	acks := decodeBusSlice[sessionBusAck](ackEntries)
+	ackedByMe := make(map[string]bool, len(acks))
+	for _, a := range acks {
+		if a.Msg != "" {
+			ackedByMe[a.Msg] = true
 		}
 	}
 	msgs := decodeBusSlice[sessionBusMessage](msgEntries)
@@ -256,7 +313,20 @@ func (s *Server) handleSessionBusInbox(w http.ResponseWriter, r *http.Request) {
 		if m.To != id && m.To != "*" {
 			continue
 		}
-		if replied[m.Msg] && m.To != "*" {
+		if excludeSelf && m.From == id {
+			continue
+		}
+		if sinceTS > 0 && m.TS < sinceTS {
+			continue
+		}
+		if ackedByMe[m.Msg] {
+			continue
+		}
+		if m.To == "*" {
+			if repliedByMe[m.Msg] {
+				continue
+			}
+		} else if repliedAny[m.Msg] {
 			continue
 		}
 		pending = append(pending, m)
@@ -264,12 +334,108 @@ func (s *Server) handleSessionBusInbox(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(pending, func(i, j int) bool {
 		return pending[i].TS < pending[j].TS
 	})
-	writeJSON(w, http.StatusOK, map[string]any{
+	return pending, nil
+}
+
+func (s *Server) handleSessionBusInbox(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+		return
+	}
+	q := r.URL.Query()
+	id := strings.TrimSpace(q.Get("id"))
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "id query parameter is required"})
+		return
+	}
+	limit := parseBusLimitParam(q.Get("limit"))
+	sinceTS := parseBusSinceParam(q.Get("since"))
+	excludeSelf := parseBusBoolParam(q.Get("excludeSelf")) || parseBusBoolParam(q.Get("exclude_self"))
+
+	pending, err := s.computePendingBusMessages(r.Context(), id, sinceTS, excludeSelf)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	totalPending := len(pending)
+	if limit > 0 && len(pending) > limit {
+		pending = pending[len(pending)-limit:]
+	}
+	resp := map[string]any{
 		"ok":       true,
 		"id":       id,
 		"pending":  len(pending),
 		"messages": pending,
 		"via":      "scratch",
+	}
+	if limit > 0 || totalPending != len(pending) {
+		resp["totalPending"] = totalPending
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleSessionBusAck(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+		return
+	}
+	var body struct {
+		ID          string   `json:"id"`
+		Msg         string   `json:"msg"`
+		Msgs        []string `json:"msgs"`
+		All         bool     `json:"all"`
+		Since       string   `json:"since"`
+		ExcludeSelf bool     `json:"excludeSelf"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid JSON body"})
+		return
+	}
+	id := strings.TrimSpace(body.ID)
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "id is required"})
+		return
+	}
+	targetSet := map[string]bool{}
+	targetList := make([]string, 0, 8)
+	addTarget := func(m string) {
+		m = strings.TrimSpace(m)
+		if m != "" && !targetSet[m] {
+			targetSet[m] = true
+			targetList = append(targetList, m)
+		}
+	}
+	addTarget(body.Msg)
+	for _, m := range body.Msgs {
+		addTarget(m)
+	}
+	if body.All {
+		pending, err := s.computePendingBusMessages(r.Context(), id, parseBusSinceParam(body.Since), body.ExcludeSelf)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		for _, m := range pending {
+			addTarget(m.Msg)
+		}
+	} else if len(targetList) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "msg, msgs, or all=true is required"})
+		return
+	}
+	now := time.Now().UnixMilli()
+	for _, msgID := range targetList {
+		rec := sessionBusAck{ID: id, Msg: msgID, TS: now}
+		if err := busPut(r.Context(), "bus:ack:"+id+":"+msgID, rec); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":    true,
+		"id":    id,
+		"acked": len(targetList),
+		"msgs":  targetList,
+		"via":   "scratch",
 	})
 }
 
@@ -341,11 +507,16 @@ func (s *Server) handleSessionBusThread(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
 		return
 	}
-	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	q := r.URL.Query()
+	id := strings.TrimSpace(q.Get("id"))
 	if id == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "id query parameter is required"})
 		return
 	}
+	limit := parseBusLimitParam(q.Get("limit"))
+	sinceTS := parseBusSinceParam(q.Get("since"))
+	excludeBroadcast := parseBusBoolParam(q.Get("excludeBroadcast")) || parseBusBoolParam(q.Get("exclude_broadcast"))
+
 	msgEntries, err := busPrefix(r.Context(), "bus:msg:")
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
@@ -365,6 +536,12 @@ func (s *Server) handleSessionBusThread(w http.ResponseWriter, r *http.Request) 
 		if m.From != id && m.To != id && m.To != "*" {
 			continue
 		}
+		if excludeBroadcast && m.To == "*" && m.From != id {
+			continue
+		}
+		if sinceTS > 0 && m.TS < sinceTS {
+			continue
+		}
 		rows = append(rows, threadRow{
 			ts: m.TS,
 			item: map[string]any{
@@ -379,6 +556,9 @@ func (s *Server) handleSessionBusThread(w http.ResponseWriter, r *http.Request) 
 	}
 	for _, o := range decodeBusSlice[sessionBusReply](outEntries) {
 		if o.From != id && o.To != id {
+			continue
+		}
+		if sinceTS > 0 && o.TS < sinceTS {
 			continue
 		}
 		rows = append(rows, threadRow{
@@ -398,15 +578,23 @@ func (s *Server) handleSessionBusThread(w http.ResponseWriter, r *http.Request) 
 	sort.Slice(rows, func(i, j int) bool {
 		return rows[i].ts < rows[j].ts
 	})
+	totalEntries := len(rows)
+	if limit > 0 && len(rows) > limit {
+		rows = rows[len(rows)-limit:]
+	}
 	thread := make([]map[string]any, 0, len(rows))
 	for _, r := range rows {
 		thread = append(thread, r.item)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"ok":      true,
 		"id":      id,
 		"entries": len(thread),
 		"thread":  thread,
 		"via":     "scratch",
-	})
+	}
+	if limit > 0 || totalEntries != len(thread) {
+		resp["totalEntries"] = totalEntries
+	}
+	writeJSON(w, http.StatusOK, resp)
 }

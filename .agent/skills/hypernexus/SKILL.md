@@ -35,6 +35,19 @@ HyperNexus is a local AI control plane running a Go kernel on port 7778 (dashboa
 | `hypernexus_system_status` | Kernel + memory + MCP health |
 | `hypernexus_billing_status` | Provider quotas & costs |
 
+## Go-Native MCP Server Tools (`hypernexus mcp`, 71 default / 69 `--parity-only`)
+
+| Tool | Purpose |
+|---|---|
+| `session_context` | Get L1/L2 session bootstrap context (`<10ms`) or set active `goal` & `objective` |
+| `imported_sessions` | List, search (`query`, `source_tool`), lazily hydrate (`get`), or scan archived sessions |
+| `session_bus` | Cross-session bus (`register`, `sessions`, `send`, `inbox`, `reply`, `ack`, `thread` with `limit`/`since`/`exclude_self`) |
+| `tool_context` | JIT RepoGraph symbol paths and L2 usage context for any tool or symbol |
+| `memory_fts_search` / `search_memory` / `add_memory` | Fast FTS5 (`~15ms`) + hybrid vector/L2 memory recall & storage |
+| `memory_maintenance` / `memory_stats` | Lossless memory deduplication/compaction and L1/L2/L3 tier counts |
+| `observability_summary` / `harness_doctor` | Kernel health, cache hit-rates, route latency percentiles, and 39-harness readiness |
+| `repograph_search` / `repograph_find_references` / `repograph_definitions` / `repomap` | AST symbol graph search, references, definitions, and cached ranked repo maps |
+
 ## HTTP API (port 7778)
 
 ```bash

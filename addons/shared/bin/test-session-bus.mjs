@@ -32,6 +32,8 @@ check("bus validates required flags", () => {
   assert.match(run(BUS, ["register", "--id", "s1"]).stderr, /--harness/);
   assert.match(run(BUS, ["send", "--from", "a", "--to", "b"]).stderr, /--text/);
   assert.match(run(BUS, ["inbox"]).stderr, /--id/);
+  assert.match(run(BUS, ["ack"]).stderr, /--id/);
+  assert.match(run(BUS, ["ack", "--id", "s1"]).stderr, /--msg.*--all/);
   assert.match(run(BUS, ["reply", "--from", "a", "--to", "b", "--text", "x", "--status", "MAYBE"]).stderr, /DONE\|BLOCKED\|INFO/);
 });
 check("bus defaults to scratchpad transport with watcher", () => {
@@ -117,6 +119,24 @@ if (!(await kernelHealthy())) {
   r = run(BUS, ["sessions"]);
   assert.ok(JSON.parse(r.stdout).sessions.some((s) => s.id === me), "session not registered");
   passed += 1; process.stdout.write("PASS live sessions lists registry\n");
+
+  // Per-recipient broadcast ack + --exclude-self + --limit
+  r = run(BUS, ["send", "--from", me, "--to", "*", "--text", "broadcast self-test " + me]);
+  assert.equal(r.status, 0, r.stderr);
+  const bmsg = JSON.parse(r.stdout).msg;
+  r = run(BUS, ["inbox", "--id", me, "--exclude-self"]);
+  assert.ok(!JSON.parse(r.stdout).messages.some((m) => m.msg === bmsg), "--exclude-self should omit sender's own broadcast");
+  r = run(BUS, ["inbox", "--id", peer]);
+  assert.ok(JSON.parse(r.stdout).messages.some((m) => m.msg === bmsg), "peer should see broadcast before ack");
+  r = run(BUS, ["ack", "--id", me, "--msg", bmsg]);
+  assert.equal(r.status, 0, r.stderr);
+  r = run(BUS, ["inbox", "--id", me]);
+  assert.ok(!JSON.parse(r.stdout).messages.some((m) => m.msg === bmsg), "broadcast should clear for acking recipient");
+  r = run(BUS, ["inbox", "--id", peer, "--limit", "5"]);
+  assert.ok(JSON.parse(r.stdout).messages.some((m) => m.msg === bmsg), "broadcast must remain pending for un-acked peer");
+  r = run(BUS, ["ack", "--id", peer, "--msg", bmsg]);
+  assert.equal(r.status, 0, r.stderr);
+  passed += 1; process.stdout.write("PASS live per-recipient broadcast ack + exclude-self + limit\n");
 }
 
 process.stdout.write(`\n${passed} hermetic+live checks passed\n`);
