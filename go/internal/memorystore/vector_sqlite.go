@@ -1069,42 +1069,64 @@ func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, li
 	`
 	useFTS := false
 	if queryText != "" {
-		cleanQuery := strings.TrimSpace(queryText)
-		if cleanQuery != "" {
-			// Try FTS5 MATCH query first
-			ftsQuery := sqlQuery + " AND id IN (SELECT id FROM l2_vault_fts WHERE content MATCH ?)"
-			var ftsArgs []interface{}
-			ftsArgs = append(ftsArgs, cleanQuery)
-			if filterKind != "" {
-				ftsQuery += " AND memory_kind = ?"
-				ftsArgs = append(ftsArgs, filterKind)
-			}
-			if filterCategory != "" {
-				ftsQuery += " AND category = ?"
-				ftsArgs = append(ftsArgs, filterCategory)
-			}
-			ftsQuery += " ORDER BY (memory_type = 'archive') ASC, importance DESC, heat_score DESC, created_at DESC LIMIT ?"
-			ftsArgs = append(ftsArgs, limit)
+		cleanExpr := NormalizeFTS5Query(queryText)
+		if cleanExpr != "" {
+			runVaultFTS := func(expr string) ([]controlplane.L2VaultRecord, []string, error) {
+				ftsQuery := sqlQuery + " AND id IN (SELECT id FROM l2_vault_fts WHERE content MATCH ?)"
+				var ftsArgs []interface{}
+				ftsArgs = append(ftsArgs, expr)
+				if filterKind != "" {
+					ftsQuery += " AND memory_kind = ?"
+					ftsArgs = append(ftsArgs, filterKind)
+				}
+				if filterCategory != "" {
+					ftsQuery += " AND category = ?"
+					ftsArgs = append(ftsArgs, filterCategory)
+				}
+				ftsQuery += " ORDER BY (memory_type = 'archive') ASC, importance DESC, heat_score DESC, created_at DESC LIMIT ?"
+				ftsArgs = append(ftsArgs, limit)
 
-			rows, err := s.db.QueryContext(ctx, ftsQuery, ftsArgs...)
-			if err == nil {
+				rows, qErr := s.db.QueryContext(ctx, ftsQuery, ftsArgs...)
+				if qErr != nil {
+					return nil, nil, qErr
+				}
 				defer rows.Close()
-				useFTS = true
-				var results []controlplane.L2VaultRecord
-				var heatIDs []string
+				var res []controlplane.L2VaultRecord
+				var hIDs []string
 				for rows.Next() {
 					var r controlplane.L2VaultRecord
 					var mType string
-					if err := rows.Scan(&r.ID, &r.SessionID, &mType, &r.Kind, &r.Category, &r.Tags, &r.SourceURL, &r.Content, &r.Importance, &r.HeatScore, &r.LastAccessedAt, &r.CreatedAt); err != nil {
-						return nil, nil, err
+					if sErr := rows.Scan(&r.ID, &r.SessionID, &mType, &r.Kind, &r.Category, &r.Tags, &r.SourceURL, &r.Content, &r.Importance, &r.HeatScore, &r.LastAccessedAt, &r.CreatedAt); sErr != nil {
+						return nil, nil, sErr
 					}
 					r.Type = controlplane.MemoryType(mType)
-					results = append(results, r)
-					heatIDs = append(heatIDs, r.ID)
+					res = append(res, r)
+					hIDs = append(hIDs, r.ID)
 				}
+				if rErr := rows.Err(); rErr != nil {
+					return nil, nil, rErr
+				}
+				return res, hIDs, nil
+			}
+
+			results, heatIDs, ftsErr := runVaultFTS(cleanExpr)
+			if ftsErr != nil {
+				if quoted := safeQuoteAllTokens(queryText); quoted != "" && quoted != cleanExpr {
+					results, heatIDs, ftsErr = runVaultFTS(quoted)
+				}
+			}
+			if ftsErr == nil && len(results) == 0 {
+				if orExpr := buildORFallbackFTS5Query(queryText); orExpr != "" && orExpr != cleanExpr {
+					if orRes, orHeat, orErr := runVaultFTS(orExpr); orErr == nil {
+						results, heatIDs = orRes, orHeat
+					}
+				}
+			}
+			if ftsErr == nil {
+				useFTS = true
 				if len(results) == 0 {
-					results, err = s.fallbackL3Search(ctx, results, queryText, limit)
-					return results, nil, err
+					l3Res, l3Err := s.fallbackL3Search(ctx, results, queryText, limit)
+					return l3Res, nil, l3Err
 				}
 				return results, heatIDs, nil
 			}

@@ -1,13 +1,36 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-const TN_KERNEL_BASE =
-	process.env.TORMENTNEXUS_TN_KERNEL_URL || "http://127.0.0.1:7778";
+function ensureLoopbackNoProxy(): void {
+	for (const envKey of ["NO_PROXY", "no_proxy"]) {
+		const existing = (process.env[envKey] || "")
+			.split(",")
+			.map((entry) => entry.trim())
+			.filter(Boolean);
+		const merged = new Set(existing);
+		for (const host of ["127.0.0.1", "localhost", "::1"]) {
+			merged.add(host);
+		}
+		process.env[envKey] = Array.from(merged).join(",");
+	}
+}
+
+ensureLoopbackNoProxy();
+
+function resolveKernelBase(): string {
+	const raw =
+		process.env.HYPERNEXUS_GO_API_BASE ||
+		process.env.HYPERNEXUS_TN_KERNEL_URL ||
+		process.env.TORMENTNEXUS_TN_KERNEL_URL ||
+		process.env.TORMENTNEXUS_GO_API_BASE ||
+		"http://127.0.0.1:7778";
+	return raw.replace(/\/+$/, "");
+}
 
 /**
  * TN Kernel reverse proxy.
  *
  * Browser requests to /api/go/<path> are forwarded to the TN Kernel
- * at TN_KERNEL_BASE/<path>.  The path is passed through verbatim so
+ * at <kernelBase>/<path>. The path is passed through verbatim so
  * that callers can target any kernel endpoint — e.g. /api/go/health
  * → http://127.0.0.1:7778/health, or /api/go/api/mcp/status →
  * http://127.0.0.1:7778/api/mcp/status.
@@ -26,7 +49,7 @@ function remapPath(path: string): string {
 		"api/logs-metrics": "api/metrics/stats",
 		"api/observability": "api/pulse/status",
 		"api/mesh": "api/mesh/status",
-		"api/runtime": "api/runtime/status"
+		"api/runtime": "api/runtime/status",
 	};
 	if (map[path]) {
 		return map[path];
@@ -43,38 +66,76 @@ function remapPath(path: string): string {
 	return path;
 }
 
-export async function GET(
-	request: NextRequest,
-	{ params }: { params: Promise<{ path: string[] }> },
+const FORWARDED_AUTH_HEADERS = [
+	"authorization",
+	"cookie",
+	"x-api-key",
+	"x-hypernexus-token",
+] as const;
+
+function buildUpstreamHeaders(
+	request: Request,
+	hasBody: boolean,
+): Record<string, string> {
+	const headers: Record<string, string> = {
+		accept: request.headers.get("accept") || "application/json",
+	};
+	for (const headerName of FORWARDED_AUTH_HEADERS) {
+		const value = request.headers.get(headerName);
+		if (value) {
+			headers[headerName] = value;
+		}
+	}
+	if (hasBody) {
+		headers["content-type"] =
+			request.headers.get("content-type") || "application/json";
+	}
+	return headers;
+}
+
+function resolveSearch(request: NextRequest | Request): string {
+	if ("nextUrl" in request && request.nextUrl) {
+		return request.nextUrl.search || "";
+	}
+	return new URL(request.url).search || "";
+}
+
+async function proxyKernelRequest(
+	method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+	request: NextRequest | Request,
+	context: { params: Promise<{ path: string[] }> },
 ) {
-	const resolvedParams = await params;
+	const resolvedParams = await context.params;
 	const pathSegments = resolvedParams.path.join("/");
-	const search = request.nextUrl.search || "";
-	const targetURL = `${TN_KERNEL_BASE}/${remapPath(pathSegments)}${search}`;
+	const search = resolveSearch(request);
+	const targetURL = `${resolveKernelBase()}/${remapPath(pathSegments)}${search}`;
 
 	try {
+		let body: string | undefined;
+		if (method !== "GET") {
+			const raw = await request.text();
+			if (raw.length > 0) {
+				body = raw;
+			}
+		}
+
+		const timeoutMs = method === "GET" ? 5000 : 10000;
 		const response = await fetch(targetURL, {
-			headers: {
-				accept: "application/json",
-				...Object.fromEntries(
-					Object.entries(request.headers).filter(([key]) =>
-						["authorization", "cookie"].includes(key.toLowerCase()),
-					),
-				),
-			},
-			signal: AbortSignal.timeout(5000),
+			method,
+			headers: buildUpstreamHeaders(request, body !== undefined),
+			body,
+			signal: AbortSignal.timeout(timeoutMs),
 		});
 
-		const contentType = response.headers.get("content-type") || "";
-		if (contentType.includes("application/json")) {
+		const respContentType = response.headers.get("content-type") || "";
+		if (respContentType.includes("application/json")) {
 			const data = await response.json();
 			return NextResponse.json(data, { status: response.status });
 		}
-		// Non-JSON response — pass through as text
 		const text = await response.text();
 		return new NextResponse(text, {
 			status: response.status,
-			headers: { "content-type": contentType },
+			headers: respContentType ? { "content-type": respContentType } : undefined,
 		});
 	} catch (error) {
 		const message =
@@ -86,47 +147,37 @@ export async function GET(
 	}
 }
 
+export async function GET(
+	request: NextRequest,
+	context: { params: Promise<{ path: string[] }> },
+) {
+	return proxyKernelRequest("GET", request, context);
+}
+
 export async function POST(
 	request: NextRequest,
-	{ params }: { params: Promise<{ path: string[] }> },
+	context: { params: Promise<{ path: string[] }> },
 ) {
-	const resolvedParams = await params;
-	const pathSegments = resolvedParams.path.join("/");
-	const search = request.nextUrl.search || "";
-	const targetURL = `${TN_KERNEL_BASE}/${remapPath(pathSegments)}${search}`;
+	return proxyKernelRequest("POST", request, context);
+}
 
-	try {
-		let body: string | null = null;
-		const contentType = request.headers.get("content-type") || "";
-		if (contentType.includes("application/json")) {
-			body = await request.text();
-		}
+export async function PUT(
+	request: NextRequest,
+	context: { params: Promise<{ path: string[] }> },
+) {
+	return proxyKernelRequest("PUT", request, context);
+}
 
-		const response = await fetch(targetURL, {
-			method: "POST",
-			headers: {
-				"content-type": contentType || "application/json",
-			},
-			body,
-			signal: AbortSignal.timeout(10000),
-		});
+export async function PATCH(
+	request: NextRequest,
+	context: { params: Promise<{ path: string[] }> },
+) {
+	return proxyKernelRequest("PATCH", request, context);
+}
 
-		const respContentType = response.headers.get("content-type") || "";
-		if (respContentType.includes("application/json")) {
-			const data = await response.json();
-			return NextResponse.json(data, { status: response.status });
-		}
-		const text = await response.text();
-		return new NextResponse(text, {
-			status: response.status,
-			headers: { "content-type": respContentType },
-		});
-	} catch (error) {
-		const message =
-			error instanceof Error ? error.message : "TN Kernel unreachable";
-		return NextResponse.json(
-			{ success: false, error: message, kernelURL: targetURL },
-			{ status: 502 },
-		);
-	}
+export async function DELETE(
+	request: NextRequest,
+	context: { params: Promise<{ path: string[] }> },
+) {
+	return proxyKernelRequest("DELETE", request, context);
 }

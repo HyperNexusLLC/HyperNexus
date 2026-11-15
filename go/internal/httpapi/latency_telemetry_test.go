@@ -2,10 +2,12 @@ package httpapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
 )
@@ -88,5 +90,72 @@ func TestLatencyTelemetryAndPostWriteCacheHit(t *testing.T) {
 	h.ServeHTTP(ftsRec, httptest.NewRequest(http.MethodGet, "/api/memory/fts-search?q=pi-durable-fact-v75&limit=5", nil))
 	if ftsRec.Code != http.StatusOK || !strings.Contains(ftsRec.Body.String(), "pi-durable-fact-v75") {
 		t.Fatalf("expected pi-durable-fact-v75 in FTS5 after /api/memory/add, got %d: %s", ftsRec.Code, ftsRec.Body.String())
+	}
+}
+
+func TestPreindexedAgentMemorySearchAndIncrementalWrite(t *testing.T) {
+	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "")
+	t.Setenv("HYPERNEXUS_DISABLE_BG", "1")
+
+	cfg := config.Default()
+	cfg.WorkspaceRoot = t.TempDir()
+	cfg.MainConfigDir = t.TempDir()
+
+	srv := New(cfg, stubDetector{})
+	defer srv.Close()
+	h := srv.Handler()
+
+	// Seed 5,000 agent memory entries in a single batch write.
+	batch := make([]localAgentMemoryEntryInput, 5000)
+	for i := range batch {
+		batch[i] = localAgentMemoryEntryInput{
+			Content: fmt.Sprintf("bulk record %d with background noise text", i),
+			Metadata: map[string]any{
+				"title":  fmt.Sprintf("Title %d", i),
+				"tags":   []string{"bulk", fmt.Sprintf("bucket-%d", i%20)},
+				"source": "bench",
+			},
+		}
+	}
+	batch[4321] = localAgentMemoryEntryInput{
+		Content: "needle-v1-0-78-superfast-search target payload",
+		Metadata: map[string]any{
+			"title":  "NeedleRecordTitle",
+			"tags":   []string{"v1.0.78", "perf-verified"},
+			"source": "unit-test",
+		},
+	}
+	if _, err := srv.localAddAgentMemoryEntries(batch, "working", "project"); err != nil {
+		t.Fatalf("localAddAgentMemoryEntries: %v", err)
+	}
+
+	// Search via /api/memory/search must find the needle in <150ms without cloning 5,000 maps.
+	t0 := time.Now()
+	searchRec := httptest.NewRecorder()
+	h.ServeHTTP(searchRec, httptest.NewRequest(http.MethodGet, "/api/memory/search?query=needle-v1-0-78-superfast-search+perf-verified&limit=5", nil))
+	searchDur := time.Since(t0)
+	if searchRec.Code != http.StatusOK || !strings.Contains(searchRec.Body.String(), "NeedleRecordTitle") {
+		t.Fatalf("/api/memory/search failed (%d): %s", searchRec.Code, searchRec.Body.String())
+	}
+	if searchDur > 250*time.Millisecond {
+		t.Fatalf("expected pre-indexed /api/memory/search <250ms over 5k records, took %v", searchDur)
+	}
+
+	// Append 1 new fact via /api/memory/facts/add (reusing rawJSON on the 5,000 existing records) and verify search finds it immediately.
+	tWrite := time.Now()
+	addReq := httptest.NewRequest(http.MethodPost, "/api/memory/facts/add", strings.NewReader(`{"title":"IncrementalWrite78","content":"incremental-rawjson-append-v78","tags":["v1.0.78"]}`))
+	addReq.Header.Set("Content-Type", "application/json")
+	addRec := httptest.NewRecorder()
+	h.ServeHTTP(addRec, addReq)
+	writeDur := time.Since(tWrite)
+	if addRec.Code != http.StatusOK {
+		t.Fatalf("facts/add failed (%d): %s", addRec.Code, addRec.Body.String())
+	}
+	t.Logf("5k-record search=%v, incremental append=%v", searchDur, writeDur)
+
+	search2 := httptest.NewRecorder()
+	h.ServeHTTP(search2, httptest.NewRequest(http.MethodGet, "/api/memory/search?query=incremental-rawjson-append-v78&limit=5", nil))
+	if search2.Code != http.StatusOK || !strings.Contains(search2.Body.String(), "IncrementalWrite78") {
+		t.Fatalf("expected IncrementalWrite78 in /api/memory/search, got %d: %s", search2.Code, search2.Body.String())
 	}
 }

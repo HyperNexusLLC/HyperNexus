@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -106,6 +108,7 @@ var agentMemoryCache struct {
 	modTime time.Time
 	size    int64
 	records []localAgentMemoryRecord
+	stats   map[string]any
 }
 var (
 	agentMemCacheHits   atomic.Uint64
@@ -133,7 +136,96 @@ func AgentMemoryCacheStats() map[string]any {
 	return out
 }
 
-func cachedAgentMemories(path string) ([]localAgentMemoryRecord, bool) {
+func appendAnyLower(sb *strings.Builder, v any) {
+	switch val := v.(type) {
+	case nil:
+		return
+	case string:
+		if val != "" {
+			sb.WriteByte(' ')
+			sb.WriteString(strings.ToLower(val))
+		}
+	case []string:
+		for _, s := range val {
+			if s != "" {
+				sb.WriteByte(' ')
+				sb.WriteString(strings.ToLower(s))
+			}
+		}
+	case []any:
+		for _, elem := range val {
+			appendAnyLower(sb, elem)
+		}
+	case map[string]any:
+		for k, mv := range val {
+			sb.WriteByte(' ')
+			sb.WriteString(strings.ToLower(k))
+			appendAnyLower(sb, mv)
+		}
+	case float64:
+		sb.WriteByte(' ')
+		sb.WriteString(strconv.FormatFloat(val, 'f', -1, 64))
+	case int:
+		sb.WriteByte(' ')
+		sb.WriteString(strconv.Itoa(val))
+	case bool:
+		if val {
+			sb.WriteString(" true")
+		} else {
+			sb.WriteString(" false")
+		}
+	}
+}
+
+func buildAgentMemoryLowerDoc(rec localAgentMemoryRecord) string {
+	var sb strings.Builder
+	sb.Grow(len(rec.Content) + 128)
+	sb.WriteString(strings.ToLower(rec.Content))
+	if rec.Type != "" {
+		sb.WriteByte(' ')
+		sb.WriteString(strings.ToLower(rec.Type))
+	}
+	if rec.Namespace != "" {
+		sb.WriteByte(' ')
+		sb.WriteString(strings.ToLower(rec.Namespace))
+	}
+	if len(rec.Metadata) > 0 {
+		appendAnyLower(&sb, rec.Metadata)
+	}
+	return sb.String()
+}
+
+func computeAgentMemoryRawSig(rec localAgentMemoryRecord) string {
+	return rec.ID + "\x00" + rec.AccessedAt + "\x00" + rec.CreatedAt + "\x00" + rec.Type + "\x00" + rec.Namespace + "\x00" + strconv.Itoa(rec.AccessCount) + "\x00" + strconv.Itoa(len(rec.Content)) + "\x00" + strconv.Itoa(len(rec.Metadata))
+}
+
+func hydrateAgentMemoryRecord(rec *localAgentMemoryRecord) {
+	if !rec.sortTimeSet {
+		if parsed, ok := localAgentMemoryTime(rec.CreatedAt); ok {
+			rec.sortTime = parsed
+		}
+		rec.sortTimeSet = true
+	}
+	if rec.lowerDoc == "" {
+		rec.lowerDoc = buildAgentMemoryLowerDoc(*rec)
+	}
+}
+
+func invalidateAgentMemoryRecordCache(rec *localAgentMemoryRecord) {
+	rec.lowerDoc = ""
+	rec.sortTimeSet = false
+	rec.rawJSON = nil
+	rec.rawJSONSig = ""
+}
+
+func localAgentMemoryLowerDoc(rec localAgentMemoryRecord) string {
+	if rec.lowerDoc != "" {
+		return rec.lowerDoc
+	}
+	return buildAgentMemoryLowerDoc(rec)
+}
+
+func cachedAgentMemoriesView(path string) ([]localAgentMemoryRecord, bool) {
 	st, err := os.Stat(path)
 	if err != nil {
 		agentMemCacheMisses.Add(1)
@@ -147,9 +239,44 @@ func cachedAgentMemories(path string) ([]localAgentMemoryRecord, bool) {
 		return nil, false
 	}
 	agentMemCacheHits.Add(1)
-	out := make([]localAgentMemoryRecord, len(c.records))
-	copy(out, c.records)
+	return c.records, true
+}
+
+func cachedAgentMemories(path string) ([]localAgentMemoryRecord, bool) {
+	view, ok := cachedAgentMemoriesView(path)
+	if !ok {
+		return nil, false
+	}
+	out := make([]localAgentMemoryRecord, len(view))
+	copy(out, view)
 	return out, true
+}
+
+func cachedAgentMemoryStats(path string) (map[string]any, bool) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, false
+	}
+	agentMemoryCacheMu.RLock()
+	defer agentMemoryCacheMu.RUnlock()
+	c := agentMemoryCache
+	if c.path != path || c.size != st.Size() || !c.modTime.Equal(st.ModTime()) || c.stats == nil {
+		return nil, false
+	}
+	return cloneMap(c.stats), true
+}
+
+func storeAgentMemoryStatsCache(path string, stats map[string]any) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return
+	}
+	cp := cloneMap(stats)
+	agentMemoryCacheMu.Lock()
+	if agentMemoryCache.path == path && agentMemoryCache.size == st.Size() && agentMemoryCache.modTime.Equal(st.ModTime()) {
+		agentMemoryCache.stats = cp
+	}
+	agentMemoryCacheMu.Unlock()
 }
 
 func storeAgentMemoriesCache(path string, records []localAgentMemoryRecord) {
@@ -159,11 +286,15 @@ func storeAgentMemoriesCache(path string, records []localAgentMemoryRecord) {
 	}
 	cp := make([]localAgentMemoryRecord, len(records))
 	copy(cp, records)
+	for i := range cp {
+		hydrateAgentMemoryRecord(&cp[i])
+	}
 	agentMemoryCacheMu.Lock()
 	agentMemoryCache.path = path
 	agentMemoryCache.modTime = st.ModTime()
 	agentMemoryCache.size = st.Size()
 	agentMemoryCache.records = cp
+	agentMemoryCache.stats = nil
 	agentMemoryCacheMu.Unlock()
 	agentMemCacheWrites.Add(1)
 }
@@ -174,15 +305,30 @@ func (s *Server) localWriteAgentMemories(records []localAgentMemoryRecord) error
 		return err
 	}
 
-	snapshot := map[string]any{
-		"version":  1,
-		"savedAt":  time.Now().UTC().Format(time.RFC3339Nano),
-		"memories": records,
+	var buf bytes.Buffer
+	buf.Grow(len(records)*512 + 128)
+	buf.WriteString(`{"memories":[`)
+	for i := range records {
+		hydrateAgentMemoryRecord(&records[i])
+		sig := computeAgentMemoryRawSig(records[i])
+		if len(records[i].rawJSON) == 0 || records[i].rawJSONSig != sig {
+			b, err := json.Marshal(records[i])
+			if err != nil {
+				return err
+			}
+			records[i].rawJSON = b
+			records[i].rawJSONSig = sig
+		}
+		if i > 0 {
+			buf.WriteByte(',')
+		}
+		buf.Write(records[i].rawJSON)
 	}
-	raw, err := json.Marshal(snapshot)
-	if err != nil {
-		return err
-	}
+	buf.WriteString(`],"savedAt":"`)
+	buf.WriteString(time.Now().UTC().Format(time.RFC3339Nano))
+	buf.WriteString(`","version":1}`)
+	raw := buf.Bytes()
+
 	// Atomic replace: write a temp file in the same directory, then rename.
 	// Compact JSON (not indented): this store is rewritten on every mutation and
 	// under multi-agent load the indent whitespace is pure CPU/IO waste.
@@ -287,9 +433,14 @@ func localAgentMemoryTokens(query string) []string {
 }
 
 func (s *Server) localFilteredAgentMemoryRecords(memoryType, namespace string, tags []string) ([]localAgentMemoryRecord, error) {
-	records, err := s.localAgentMemories()
+	records, err := s.localAgentMemoriesView()
 	if err != nil {
 		return nil, err
+	}
+	if memoryType == "" && namespace == "" && len(tags) == 0 {
+		out := make([]localAgentMemoryRecord, len(records))
+		copy(out, records)
+		return out, nil
 	}
 
 	filtered := make([]localAgentMemoryRecord, 0, len(records))
@@ -324,16 +475,26 @@ func (s *Server) localRecentAgentMemoryRecords(limit int, options localAgentMemo
 }
 
 func (s *Server) localSearchAgentMemoryRecords(query string, options localAgentMemorySearchOptions) ([]localAgentMemoryRecord, error) {
-	records, err := s.localFilteredAgentMemoryRecords(options.Type, options.Namespace, options.Tags)
+	records, err := s.localAgentMemoriesView()
 	if err != nil {
 		return nil, err
 	}
 
 	tokens := localAgentMemoryTokens(query)
-	scored := make([]scoredLocalAgentMemory, 0, len(records))
+	hasQuery := strings.TrimSpace(query) != ""
+	scored := make([]scoredLocalAgentMemory, 0, 64)
 	for _, record := range records {
-		score := localScoreText(localAgentMemorySearchDocument(record), tokens)
-		if strings.TrimSpace(query) != "" && score <= 0 {
+		if options.Type != "" && record.Type != options.Type {
+			continue
+		}
+		if options.Namespace != "" && record.Namespace != options.Namespace {
+			continue
+		}
+		if !localAgentMemoryHasAnyTag(record, options.Tags) {
+			continue
+		}
+		score := localScorePrelowered(localAgentMemoryLowerDoc(record), tokens)
+		if hasQuery && score <= 0 {
 			continue
 		}
 		scored = append(scored, scoredLocalAgentMemory{record: record, score: score})
@@ -531,10 +692,11 @@ func (s *Server) localAgentMemoryStatsCompact() (map[string]any, error) {
 	caches := map[string]any{
 		"memoriesJson": AgentMemoryCacheStats(),
 		"embedCache": map[string]any{
-			"entries":    embEntries,
-			"maxEntries": embMax,
-			"hits":       embHits,
-			"misses":     embMisses,
+			"entries":     embEntries,
+			"maxEntries":  embMax,
+			"hits":        embHits,
+			"misses":      embMisses,
+			"modelLoaded": memorystore.EmbedderAvailable(),
 		},
 	}
 	if s.memoryReactor != nil && s.memoryReactor.VectorStore() != nil {

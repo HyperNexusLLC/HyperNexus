@@ -127,8 +127,6 @@ func (s *Server) localMemoryQueryResults(query string, limit int) ([]map[string]
 	if err != nil {
 		return nil, err
 	}
-	// Merge agent-memory store (where addFact/observations/prompts/summaries write).
-	// Without this, facts stored via localAddFactMemory are invisible to search.
 	seenIDs := map[string]struct{}{}
 	for _, m := range memories {
 		if id := stringValue(m["uuid"]); id != "" {
@@ -138,72 +136,66 @@ func (s *Server) localMemoryQueryResults(query string, limit int) ([]map[string]
 			seenIDs[id] = struct{}{}
 		}
 	}
-	if agentRecords, agentErr := s.localAgentMemories(); agentErr == nil {
-		for _, rec := range agentRecords {
-			if _, dup := seenIDs[rec.ID]; dup {
-				continue
-			}
-			seenIDs[rec.ID] = struct{}{}
-			meta := cloneMap(rec.Metadata)
-			if meta == nil {
-				meta = map[string]any{}
-			}
-			if _, ok := meta["memoryKind"]; !ok {
-				meta["memoryKind"] = "agent_memory"
-			}
-			memories = append(memories, map[string]any{
-				"uuid":      rec.ID,
-				"id":        rec.ID,
-				"content":   rec.Content,
-				"title":     stringValue(meta["title"]),
-				"source":    stringValue(meta["source"]),
-				"metadata":  meta,
-				"userId":    "default",
-				"agentId":   rec.Namespace,
-				"createdAt": rec.CreatedAt,
-				"type":      rec.Type,
-				"namespace": rec.Namespace,
-			})
-		}
-	}
+
 	tokens := localUniqueStrings(nil, strings.Fields(strings.ToLower(strings.TrimSpace(query)))...)
 	if len(tokens) == 0 && strings.TrimSpace(query) != "" {
 		tokens = []string{strings.ToLower(strings.TrimSpace(query))}
 	}
-	type scoredRecord struct {
-		record map[string]any
-		score  int
-		time   time.Time
+	hasQuery := strings.TrimSpace(query) != ""
+
+	type scoredCandidate struct {
+		isAgent  bool
+		agentIdx int
+		ctxMap   map[string]any
+		ctxID    string
+		score    int
+		time     time.Time
 	}
-	scored := make([]scoredRecord, 0, len(memories))
+	scored := make([]scoredCandidate, 0, 64)
+
+	// 1. Score explicit memory contexts (small list)
 	for index, memory := range memories {
-		record := cloneMap(memory)
-		id := localMemoryContextID(record, index+1)
-		score := localScoreText(localMemorySearchDocument(record), tokens)
-		if strings.TrimSpace(query) != "" && score <= 0 {
+		id := localMemoryContextID(memory, index+1)
+		score := localScoreText(localMemorySearchDocument(memory), tokens)
+		if hasQuery && score <= 0 {
 			continue
 		}
-		createdAt, _ := time.Parse(time.RFC3339, localMemoryContextCreatedAt(record))
-		metadata, _ := record["metadata"].(map[string]any)
-		resultMetadata := cloneMap(metadata)
-		resultMetadata["title"] = stringValue(record["title"])
-		resultMetadata["source"] = stringValue(record["source"])
-		resultMetadata["url"] = stringValue(record["url"])
-		resultMetadata["createdAt"] = localMemoryContextCreatedAt(record)
-		resultMetadata["userId"] = stringValue(record["userId"])
-		resultMetadata["agentId"] = stringValue(record["agentId"])
-		scored = append(scored, scoredRecord{
-			record: map[string]any{
-				"id":       id,
-				"title":    stringValue(record["title"]),
-				"content":  stringValue(record["content"]),
-				"metadata": resultMetadata,
-				"score":    score,
-			},
-			score: score,
-			time:  createdAt,
+		createdAt, _ := time.Parse(time.RFC3339, localMemoryContextCreatedAt(memory))
+		scored = append(scored, scoredCandidate{
+			isAgent: false,
+			ctxMap:  memory,
+			ctxID:   id,
+			score:   score,
+			time:    createdAt,
 		})
 	}
+
+	// 2. Zero-allocation scan over cached agent_memory records (85k+ records)
+	var agentRecords []localAgentMemoryRecord
+	if ar, agentErr := s.localAgentMemoriesView(); agentErr == nil {
+		agentRecords = ar
+		for idx, rec := range agentRecords {
+			if rec.ID != "" {
+				if _, dup := seenIDs[rec.ID]; dup {
+					continue
+				}
+			}
+			score := localScorePrelowered(localAgentMemoryLowerDoc(rec), tokens)
+			if hasQuery && score <= 0 {
+				continue
+			}
+			if rec.ID != "" {
+				seenIDs[rec.ID] = struct{}{}
+			}
+			scored = append(scored, scoredCandidate{
+				isAgent:  true,
+				agentIdx: idx,
+				score:    score,
+				time:     localAgentMemorySortTime(rec),
+			})
+		}
+	}
+
 	sort.Slice(scored, func(i, j int) bool {
 		if scored[i].score == scored[j].score {
 			return scored[i].time.After(scored[j].time)
@@ -213,9 +205,52 @@ func (s *Server) localMemoryQueryResults(query string, limit int) ([]map[string]
 	if limit <= 0 || limit > len(scored) {
 		limit = len(scored)
 	}
+
+	// 3. Clone maps ONLY for the top `limit` matching winners
 	results := make([]map[string]any, 0, limit)
 	for _, item := range scored[:limit] {
-		results = append(results, item.record)
+		if item.isAgent {
+			rec := agentRecords[item.agentIdx]
+			meta := cloneMap(rec.Metadata)
+			if meta == nil {
+				meta = map[string]any{}
+			}
+			if _, ok := meta["memoryKind"]; !ok {
+				meta["memoryKind"] = "agent_memory"
+			}
+			title := stringValue(meta["title"])
+			source := stringValue(meta["source"])
+			meta["title"] = title
+			meta["source"] = source
+			meta["url"] = ""
+			meta["createdAt"] = rec.CreatedAt
+			meta["userId"] = "default"
+			meta["agentId"] = rec.Namespace
+			results = append(results, map[string]any{
+				"id":       rec.ID,
+				"title":    title,
+				"content":  rec.Content,
+				"metadata": meta,
+				"score":    item.score,
+			})
+			continue
+		}
+		record := cloneMap(item.ctxMap)
+		metadata, _ := record["metadata"].(map[string]any)
+		resultMetadata := cloneMap(metadata)
+		resultMetadata["title"] = stringValue(record["title"])
+		resultMetadata["source"] = stringValue(record["source"])
+		resultMetadata["url"] = stringValue(record["url"])
+		resultMetadata["createdAt"] = localMemoryContextCreatedAt(record)
+		resultMetadata["userId"] = stringValue(record["userId"])
+		resultMetadata["agentId"] = stringValue(record["agentId"])
+		results = append(results, map[string]any{
+			"id":       item.ctxID,
+			"title":    stringValue(record["title"]),
+			"content":  stringValue(record["content"]),
+			"metadata": resultMetadata,
+			"score":    item.score,
+		})
 	}
 	return results, nil
 }

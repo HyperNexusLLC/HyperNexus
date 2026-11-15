@@ -72,6 +72,7 @@ func (s *Server) localUpdateAgentMemory(id string, content *string, title *strin
 			continue
 		}
 		found = true
+		records[i].Metadata = cloneMap(records[i].Metadata)
 		if content != nil && strings.TrimSpace(*content) != "" {
 			records[i].Content = strings.TrimSpace(*content)
 		}
@@ -85,6 +86,7 @@ func (s *Server) localUpdateAgentMemory(id string, content *string, title *strin
 			records[i].Metadata["tags"] = localUniqueStrings(nil, tags...)
 		}
 		records[i].AccessedAt = nowISO
+		invalidateAgentMemoryRecordCache(&records[i])
 		updatedRec = records[i]
 		break
 	}
@@ -652,10 +654,11 @@ func (s *Server) handleObservabilitySummary(w http.ResponseWriter, r *http.Reque
 	caches := map[string]any{
 		"memoriesJson": AgentMemoryCacheStats(),
 		"embedCache": map[string]any{
-			"entries":    embEntries,
-			"maxEntries": embMax,
-			"hits":       embHits,
-			"misses":     embMisses,
+			"entries":     embEntries,
+			"maxEntries":  embMax,
+			"hits":        embHits,
+			"misses":      embMisses,
+			"modelLoaded": memorystore.EmbedderAvailable(),
 		},
 	}
 	if s.memoryReactor != nil && s.memoryReactor.VectorStore() != nil {

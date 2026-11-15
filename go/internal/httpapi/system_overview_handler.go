@@ -42,10 +42,11 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 	caches := map[string]any{
 		"memoriesJson": AgentMemoryCacheStats(),
 		"embedCache": map[string]any{
-			"entries":    embEntries,
-			"maxEntries": embMax,
-			"hits":       embHits,
-			"misses":     embMisses,
+			"entries":     embEntries,
+			"maxEntries":  embMax,
+			"hits":        embHits,
+			"misses":      embMisses,
+			"modelLoaded": memorystore.EmbedderAvailable(),
 		},
 	}
 	if s.memoryReactor != nil && s.memoryReactor.VectorStore() != nil {

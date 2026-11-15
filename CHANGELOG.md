@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.78] - 2026-11-15
+
+### Added
+- **Pre-indexed `memories.json` search, `O(1)` sort-time cache & incremental `rawJSON` writer (`go/internal/httpapi/server.go`, `agent_memory_local.go`, `memory_context_local.go`, `compat_routes.go`, `system_overview_handler.go`)**:
+  - Live HTTP latency profiling (`/api/observability/latency`) against the `85,125`-entry (`61.37 MB`) `.hypernexus/agent_memory/memories.json` store surfaced three dominant bottlenecks: `GET /api/memory/search` (`avgMs: 1,417ms` from `170,250` `cloneMap` allocations + `85,125` `json.Marshal` + `strings.ToLower` calls per query), `GET /api/agent/session/context` (`avgMs: 201ms` from `~1.4M` `time.Parse(time.RFC3339, ...)` calls inside `sort.Slice`), and `POST /api/memory/facts/add|store|purge` (`avgMs: 853ms–1,492ms` from reflecting `json.Marshal` over all `85,125` records on every write).
+  - Precomputed `lowerDoc`, `sortTime`/`sortTimeSet`, `rawJSON`, and `rawJSONSig` (`json:"-"`) once on cache hydration (preserving original `json.RawMessage` slices from disk on load), added zero-copy `localAgentMemoriesView()`, cached `stats` inside `agentMemoryCache` (`<1ms`), rewrote `localMemoryQueryResults` and `localSearchAgentMemoryRecords` to score pre-lowered documents with `0` map clones on non-matching records (`cloneMap` runs only on top-`limit` winners), and rewrote `localWriteAgentMemories` to stream cached `rawJSON` slices into a pre-sized `bytes.Buffer` (marshaling only newly added or mutated records).
+- **Full-verb Next.js `/api/go/[...path]` reverse proxy (`apps/web/src/app/api/go/[...path]/route.ts` & `route.test.ts`)**: added `PUT`, `PATCH`, and `DELETE` exports alongside `GET`/`POST`, fixed `Headers` forwarding (`request.headers.get(...)` for `authorization`, `cookie`, `x-api-key`, and `x-hypernexus-token`, replacing `Object.entries(request.headers)` which always evaluated to `{}` on `Headers` instances), added `HYPERNEXUS_GO_API_BASE` support and loopback `NO_PROXY` hardening, and added Vitest unit coverage (`route.test.ts`).
+
+### Fixed
+- **Remaining raw FTS5 `MATCH ?` punctuation traps in `VectorStore.SemanticSearch` fallback & `L3ColdArchive.SearchCold` (`go/internal/memorystore/vector_sqlite.go`, `cold_archive.go`)**: when `model.onnx` is not downloaded locally, `SemanticSearch`'s keyword fallback (`vector_sqlite.go`) and `SearchCold` (`cold_archive.go`) previously passed raw unquoted `cleanQuery` to `MATCH ?` without checking `rows.Err()`, silently returning `0` hits on dotted/hyphenated/punctuated queries (`v1.0.78`, `session-bus`, `meta/muse-spark-1.3-contributor`, `127.0.0.1:7778`). Both now sanitize via `NormalizeFTS5Query` + `rows.Err()` + `safeQuoteAllTokens` + `buildORFallbackFTS5Query` (`TestSemanticSearchAndColdArchivePunctuatedQueriesAndEmbedStats`).
+- **False `embedCache` miss inflation when ONNX model is absent (`go/internal/memorystore/local_embed.go`)**: `localEmbed` previously called `embedCacheGet` before `ensureLocalEmbedder()`, inflating `embedCacheMisses` even when `model.onnx` was absent; reordered check after `ensureLocalEmbedder()`, expanded `localEmbedModelPath()` across `~/.hypernexus`, `~/.tormentnexus`, and `%LOCALAPPDATA%/HyperNexus`, and surfaced `modelLoaded` (`EmbedderAvailable()`) in `embedCache` telemetry.
+
+---
+
 ## [1.0.77] - 2026-11-15
 
 ### Added
