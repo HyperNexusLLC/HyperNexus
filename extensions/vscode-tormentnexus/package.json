@@ -2,7 +2,7 @@
   "name": "tormentnexus",
   "displayName": "TormentNexus - Universal AI Control Plane",
   "description": "Persistent memory, MCP tool routing, and cross-client context sharing for all AI tools",
-  "version": "1.0.0",
+  "version": "1.0.77",
   "publisher": "tormentnexus",
   "repository": {
     "type": "git",
@@ -62,7 +62,7 @@
       "properties": {
         "hypernexus.serverUrl": {
           "type": "string",
-          "default": "http://localhost:8080/mcp",
+          "default": "http://127.0.0.1:7778",
           "description": "HyperNexus MCP Server URL"
         },
         "hypernexus.autoConnect": {
@@ -85,7 +85,9 @@
     "mcpServers": {
       "hypernexus": {
         "command": "hypernexus",
-        "args": ["mcp"],
+        "args": [
+          "mcp"
+        ],
         "env": {
           "HN_EDITION": "corporate"
         }

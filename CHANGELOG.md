@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.77] - 2026-11-15
+
+### Added
+- **7 additional native kernel compatibility routes (`go/internal/httpapi/compat_routes.go` & `server.go`, `763` exact routes, `0` unregistered extension/addon `/api/*` targets)**:
+  - `GET|POST|DELETE /api/memory/scratchpad` (unified single-key/all-key/prefix scratchpad read, write, and delete endpoint),
+  - `POST /api/memory/store` (compatibility alias writing directly into `l2_vault` + `FTS5` and `memories.json`),
+  - `GET /api/memory/status` (live L1 scratchpad, L2 vault/FTS5, L3 cold archive, and `memories.json`/`embedCache`/`vecCache` status),
+  - `POST|DELETE /api/memory/purge` (purge by `id` or `tag` across `l2_vault`, `FTS5`, `scratchpad`, and `memories.json`),
+  - `GET /api/agent/session/context` (`?sessionId=&limit=` session context bundle merging imported sessions, handoff, and recent memories),
+  - `POST /api/workflows/run` (alias to `handleWorkflowStart`), and `GET|POST /api/tasks` (live task list & creator backed by `task:*` scratchpad keys + open `TODO.md` items).
+- **Dashboard `MetricsPage` live Kernel Observability & HTTP Latency UI (`apps/web/src/app/dashboard/metrics/`)**: added `normalizeKernelObservability`, unit tests (`metrics-page-normalizers.test.ts`), and live UI stat cards (`L2 Vault` + `FTS5`, `RepoGraph` files/symbols, `vecCache`/`embedCache`/`memories.json` hit rates, `Scratchpad` keys) plus a sortable HTTP Endpoint Latency table (`p50`/`p95`/`p99`/`max`/`errors`) backed by `/api/go/api/observability/summary` and `/api/go/api/observability/latency?limit=12`.
+- **`meta-muse-key.mjs` `<15ms` cached-key reuse & transient retry (`addons/shared/bin/meta-muse-key.mjs`)**: added `NO_PROXY` loopback guard, `readFreshCachedKey()` (reuses valid cached `.meta.access` when `>2h` TTL remains unless `--doctor`/`--force`/`HN_META_FORCE_MINT=1` or an explicit `--auth` path is passed, eliminating redundant `api.meta.ai` TLS handshakes across parallel harness spawns), and 3-attempt transient network/`5xx` retry on `MINT_URL` (`52/52` `bin/test-meta-muse-key.mjs` tests green).
+
+### Fixed
+- **`handleWorkflowStart` Go `fmt.Sprint(nil)` -> `"<nil>"` lookup bug (`go/internal/httpapi/server.go`)**: `strings.TrimSpace(fmt.Sprint(payload["id"]))` evaluated to `"<nil>"` whenever `payload["id"]` was omitted, preventing `workflowId` and `name` fallbacks from ever running; fixed via `compatFirstNonEmpty(stringValue(payload["id"]), stringValue(payload["workflowId"]), stringValue(payload["name"]))`.
+- **All 3 VS Code extensions (`extensions/vscode-hypernexus`, `extensions/vscode-tormentnexus`, `extensions/vscode`) + `pi` `/tn-session` & `mimo` `hypernexus_workflow`**:
+  - Fixed `searchMemory()` across all 3 VS Code extensions (`response.data` vs `response.results` unwrap so memory search no longer always reports `"No memories found"`), replaced `404 /api/memory/store` with `/api/memory/facts/add`, fixed `openDashboard()` (`:(7778|8080)` -> `:7779/dashboard`), updated `vscode-tormentnexus` default URL from `:8080/mcp` to `http://127.0.0.1:7778`, upgraded `vscode-hypernexus` `searchCode()` to jump-to-definition `/api/repograph/search` and `dispatchAgent()` (`tool` -> `/api/agent/tool`, `swarm` -> `/api/agent/swarm/start`, `broadcast` -> `/api/agent/a2a/broadcast`), and recompiled all `out/extension.js` bundles.
+  - Updated `addons/pi/hypernexus.ts` (`/tn-session` -> `/api/sessions/context` with `/api/agent/session/context` fallback) and `addons/mimo/plugin/hypernexus/index.js` (`hypernexus_workflow` `run` -> `/api/workflows/start`).
+
+---
+
 ## [1.0.76] - 2026-11-15
 
 ### Added

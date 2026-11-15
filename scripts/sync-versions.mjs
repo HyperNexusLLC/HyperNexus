@@ -34,6 +34,7 @@ const patterns = [
   'apps/tormentnexus-extension/pages/*/package.json',
   'apps/tormentnexus-extension/chrome-extension/package.json',
   'cli/mcp-router-cli/package.json',
+  'extensions/vscode*/package.json',
   'addons/copilot/plugin/hypernexus/plugin.json',
   'addons/shared/hypernexus.manifest.json',
 ];

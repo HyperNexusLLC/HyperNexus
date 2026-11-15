@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -161,6 +162,13 @@ func (s *Server) handleRoutesCatalog(w http.ResponseWriter, r *http.Request) {
 		{Path: "/api/memory/update", Category: "memory", Description: "Update an existing memory's content, tags, category, or title across L2 SQLite and local agent-memory."},
 		{Path: "/api/memory/extract-relations", Category: "memory", Description: "Extract knowledge-graph entities and relations from text."},
 		{Path: "/api/memory/handoff", Category: "memory", Description: "Create (POST) or pick up (GET) a cross-session agent-memory handoff artifact."},
+		{Path: "/api/memory/scratchpad", Category: "memory", Description: "Unified GET/POST/DELETE endpoint for core_memory_scratchpad keys."},
+		{Path: "/api/memory/store", Category: "memory", Description: "Compatibility alias for POST /api/memory/facts/add."},
+		{Path: "/api/memory/status", Category: "memory", Description: "Tiered memory counts (l1Count..l4Count) for IDE & extension tree views."},
+		{Path: "/api/memory/purge", Category: "memory", Description: "Compatibility alias for /api/memory/delete."},
+		{Path: "/api/agent/session/context", Category: "sessions", Description: "Compatibility alias for GET /api/sessions/context."},
+		{Path: "/api/workflows/run", Category: "workflows", Description: "Start a workflow by id, workflowId, or name."},
+		{Path: "/api/tasks", Category: "control", Description: "List or record open workspace tasks from scratchpad and TODO.md."},
 		{Path: "/api/repograph/stats", Category: "code", Description: "Fast RepoGraph summary (built state, file/symbol/edge counts)."},
 		{Path: "/api/repograph/search", Category: "code", Description: "Deterministic exact/prefix/substring symbol search over RepoGraph."},
 		{Path: "/api/repograph/definitions", Category: "code", Description: "Resolve exact symbol definitions in RepoGraph."},
@@ -672,4 +680,196 @@ func (s *Server) handleObservabilitySummary(w http.ResponseWriter, r *http.Reque
 		"caches":    caches,
 		"latency":   s.latencySummary(5),
 	})
+}
+
+// handleMemoryScratchpadCompat serves GET (?key=), POST ({key,value,append}), and DELETE (?key=) on /api/memory/scratchpad.
+func (s *Server) handleMemoryScratchpadCompat(w http.ResponseWriter, r *http.Request) {
+	if s.memoryReactor == nil || s.memoryReactor.VectorStore() == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "success": false, "error": "scratchpad store unavailable"})
+		return
+	}
+	vs := s.memoryReactor.VectorStore()
+	switch r.Method {
+	case http.MethodGet:
+		key := strings.TrimSpace(r.URL.Query().Get("key"))
+		if key != "" {
+			val, err := vs.GetScratchpadValue(r.Context(), key)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "success": false, "error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "success": true, "key": key, "value": val, "data": map[string]any{"key": key, "value": val}})
+			return
+		}
+		prefix := strings.TrimSpace(r.URL.Query().Get("prefix"))
+		all, err := vs.GetScratchpadPrefix(r.Context(), prefix)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "success": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "success": true, "count": len(all), "data": all})
+	case http.MethodPost, http.MethodPut:
+		var body struct {
+			Key    string `json:"key"`
+			Value  string `json:"value"`
+			Append bool   `json:"append"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "success": false, "error": "invalid JSON body"})
+			return
+		}
+		k := strings.TrimSpace(body.Key)
+		if k == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "success": false, "error": "key is required"})
+			return
+		}
+		var err error
+		if body.Append {
+			err = vs.AppendScratchpadValue(r.Context(), k, body.Value)
+		} else {
+			err = vs.SetScratchpadValue(r.Context(), k, body.Value)
+		}
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "success": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "success": true, "key": k, "data": map[string]any{"success": true, "key": k}})
+	case http.MethodDelete:
+		k := strings.TrimSpace(r.URL.Query().Get("key"))
+		if k == "" && r.Body != nil {
+			var b struct {
+				Key string `json:"key"`
+			}
+			if json.NewDecoder(r.Body).Decode(&b) == nil {
+				k = strings.TrimSpace(b.Key)
+			}
+		}
+		if k == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "success": false, "error": "key is required"})
+			return
+		}
+		if err := vs.DeleteScratchpadKey(r.Context(), k); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "success": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "success": true, "deletedKey": k})
+	default:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "success": false, "error": "method not allowed"})
+	}
+}
+
+// handleMemoryStoreCompat aliases POST /api/memory/store -> handleMemoryAddFact.
+func (s *Server) handleMemoryStoreCompat(w http.ResponseWriter, r *http.Request) {
+	s.handleMemoryAddFact(w, r)
+}
+
+// handleMemoryStatusCompat serves GET /api/memory/status for VS Code & IDE extensions.
+func (s *Server) handleMemoryStatusCompat(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+	compact, err := s.localAgentMemoryStatsCompact()
+	if err != nil {
+		compact = map[string]any{}
+	}
+	vaultCount, ftsCount, scratchCount := s.collectL2Counts(r.Context())
+	l3Count := 0
+	if s.cfg.ConfigDir != "" {
+		if cold, cErr := memorystore.NewColdArchive(filepath.Join(s.cfg.ConfigDir, "l3_cold_archive.db")); cErr == nil {
+			l3Count, _ = cold.Count(r.Context())
+			_ = cold.Close()
+		}
+	}
+	localTotal := 0
+	switch v := compact["total"].(type) {
+	case int:
+		localTotal = v
+	case float64:
+		localTotal = int(v)
+	}
+	compact["l2Vault"] = vaultCount
+	compact["ftsIndexed"] = ftsCount
+	compact["scratchpadKeys"] = scratchCount
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"success": true,
+		"l1Count": scratchCount,
+		"l2Count": vaultCount,
+		"l3Count": l3Count,
+		"l4Count": localTotal,
+		"data":    compact,
+	})
+}
+
+// handleMemoryPurgeCompat aliases /api/memory/purge -> handleMemoryDeleteCompat.
+func (s *Server) handleMemoryPurgeCompat(w http.ResponseWriter, r *http.Request) {
+	s.handleMemoryDeleteCompat(w, r)
+}
+
+// handleAgentSessionContextCompat aliases GET /api/agent/session/context -> handleSessionContext.
+func (s *Server) handleAgentSessionContextCompat(w http.ResponseWriter, r *http.Request) {
+	s.handleSessionContext(w, r)
+}
+
+// handleWorkflowRunCompat aliases POST /api/workflows/run -> handleWorkflowStart.
+func (s *Server) handleWorkflowRunCompat(w http.ResponseWriter, r *http.Request) {
+	s.handleWorkflowStart(w, r)
+}
+
+// handleTasksCompat serves GET/POST /api/tasks (used by MiMo compaction & fleet task tracking).
+func (s *Server) handleTasksCompat(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		items := make([]map[string]any, 0, 16)
+		if s.memoryReactor != nil && s.memoryReactor.VectorStore() != nil {
+			if spTasks, err := s.memoryReactor.VectorStore().GetScratchpadPrefix(r.Context(), "task:"); err == nil {
+				for k, v := range spTasks {
+					var entry map[string]any
+					if json.Unmarshal([]byte(v), &entry) == nil && entry != nil {
+						if _, ok := entry["id"]; !ok {
+							entry["id"] = strings.TrimPrefix(k, "task:")
+						}
+						items = append(items, entry)
+					} else if strings.TrimSpace(v) != "" {
+						items = append(items, map[string]any{"id": strings.TrimPrefix(k, "task:"), "status": "open", "title": strings.TrimSpace(v), "summary": strings.TrimSpace(v)})
+					}
+				}
+			}
+		}
+		if s.cfg.WorkspaceRoot != "" {
+			if rawTodo, err := os.ReadFile(filepath.Join(s.cfg.WorkspaceRoot, "TODO.md")); err == nil {
+				for idx, line := range strings.Split(string(rawTodo), "\n") {
+					trimmed := strings.TrimSpace(line)
+					if strings.HasPrefix(trimmed, "- [ ] ") && len(items) < 25 {
+						title := strings.TrimSpace(strings.TrimPrefix(trimmed, "- [ ] "))
+						items = append(items, map[string]any{"id": fmt.Sprintf("todo-%d", idx+1), "status": "open", "title": title, "summary": title})
+					}
+				}
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "success": true, "count": len(items), "data": items})
+	case http.MethodPost:
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "success": false, "error": "invalid JSON body"})
+			return
+		}
+		id := compatFirstNonEmpty(stringValue(payload["id"]), fmt.Sprintf("%d", time.Now().UTC().UnixMilli()))
+		title := compatFirstNonEmpty(stringValue(payload["title"]), stringValue(payload["summary"]), stringValue(payload["task"]))
+		if title == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "success": false, "error": "title or summary is required"})
+			return
+		}
+		status := compatFirstNonEmpty(stringValue(payload["status"]), "open")
+		entry := map[string]any{"id": id, "status": status, "title": title, "summary": title, "updatedAt": time.Now().UTC().Format(time.RFC3339)}
+		if s.memoryReactor != nil && s.memoryReactor.VectorStore() != nil {
+			if b, mErr := json.Marshal(entry); mErr == nil {
+				_ = s.memoryReactor.VectorStore().SetScratchpadValue(r.Context(), "task:"+id, string(b))
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "success": true, "data": entry})
+	default:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "success": false, "error": "method not allowed"})
+	}
 }

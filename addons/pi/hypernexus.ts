@@ -2026,7 +2026,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("tn-session", {
     description: "Show current session context (goal, recent turns, active skills)",
     handler: async (_args, ctx) => {
-      const body = await tnJson("/api/agent/session/context").catch(() => null);
+      const body = await tnJson("/api/sessions/context").catch(() => tnJson("/api/agent/session/context").catch(() => null));
       const text = body ? JSON.stringify(body).slice(0, 1500) : "Session context unavailable (kernel offline?).";
       ctx.ui.notify(`🗂️ Session context:\n${text}`, "info");
     },

@@ -123,4 +123,56 @@ func TestCompatRoutesLifecycleAndObservabilitySummary(t *testing.T) {
 	if hoGetRec.Code != http.StatusOK || !strings.Contains(hoGetRec.Body.String(), "v1.0.76 compat handoff") {
 		t.Fatalf("GET /api/memory/handoff unexpected: code=%d body=%s", hoGetRec.Code, hoGetRec.Body.String())
 	}
+
+	// 5. v1.0.77 routes: /api/memory/scratchpad, /api/memory/store, /api/memory/status, /api/tasks, /api/workflows/run, /api/agent/session/context
+	spPost := httptest.NewRecorder()
+	h.ServeHTTP(spPost, httptest.NewRequest(http.MethodPost, "/api/memory/scratchpad", strings.NewReader(`{"key":"v77_probe","value":"hello-sp"}`)))
+	if spPost.Code != http.StatusOK {
+		t.Fatalf("POST /api/memory/scratchpad status = %d: %s", spPost.Code, spPost.Body.String())
+	}
+	spGet := httptest.NewRecorder()
+	h.ServeHTTP(spGet, httptest.NewRequest(http.MethodGet, "/api/memory/scratchpad?key=v77_probe", nil))
+	if spGet.Code != http.StatusOK || !strings.Contains(spGet.Body.String(), "hello-sp") {
+		t.Fatalf("GET /api/memory/scratchpad unexpected: %d %s", spGet.Code, spGet.Body.String())
+	}
+	spDel := httptest.NewRecorder()
+	h.ServeHTTP(spDel, httptest.NewRequest(http.MethodDelete, "/api/memory/scratchpad?key=v77_probe", nil))
+	if spDel.Code != http.StatusOK {
+		t.Fatalf("DELETE /api/memory/scratchpad status = %d", spDel.Code)
+	}
+
+	mstore := httptest.NewRecorder()
+	h.ServeHTTP(mstore, httptest.NewRequest(http.MethodPost, "/api/memory/store", strings.NewReader(`{"title":"VSCodeStore","content":"vscode store compat v1.0.77","tags":["vscode"]}`)))
+	if mstore.Code != http.StatusOK {
+		t.Fatalf("POST /api/memory/store status = %d: %s", mstore.Code, mstore.Body.String())
+	}
+
+	mstatus := httptest.NewRecorder()
+	h.ServeHTTP(mstatus, httptest.NewRequest(http.MethodGet, "/api/memory/status", nil))
+	if mstatus.Code != http.StatusOK || !strings.Contains(mstatus.Body.String(), `"l2Count"`) {
+		t.Fatalf("GET /api/memory/status unexpected: %d %s", mstatus.Code, mstatus.Body.String())
+	}
+
+	taskPost := httptest.NewRecorder()
+	h.ServeHTTP(taskPost, httptest.NewRequest(http.MethodPost, "/api/tasks", strings.NewReader(`{"id":"t77","title":"Verify v1.0.77 tasks endpoint"}`)))
+	if taskPost.Code != http.StatusOK {
+		t.Fatalf("POST /api/tasks status = %d: %s", taskPost.Code, taskPost.Body.String())
+	}
+	taskGet := httptest.NewRecorder()
+	h.ServeHTTP(taskGet, httptest.NewRequest(http.MethodGet, "/api/tasks?status=open", nil))
+	if taskGet.Code != http.StatusOK || !strings.Contains(taskGet.Body.String(), "Verify v1.0.77 tasks endpoint") {
+		t.Fatalf("GET /api/tasks unexpected: %d %s", taskGet.Code, taskGet.Body.String())
+	}
+
+	wfRun := httptest.NewRecorder()
+	h.ServeHTTP(wfRun, httptest.NewRequest(http.MethodPost, "/api/workflows/run", strings.NewReader(`{"name":"demo-wf"}`)))
+	if wfRun.Code != http.StatusNotFound || strings.Contains(wfRun.Body.String(), "<nil>") || !strings.Contains(wfRun.Body.String(), "demo-wf") {
+		t.Fatalf("POST /api/workflows/run expected clean 'workflow not found: demo-wf', got %d %s", wfRun.Code, wfRun.Body.String())
+	}
+
+	sessCtx := httptest.NewRecorder()
+	h.ServeHTTP(sessCtx, httptest.NewRequest(http.MethodGet, "/api/agent/session/context", nil))
+	if sessCtx.Code == http.StatusNotFound {
+		t.Fatalf("GET /api/agent/session/context returned 404")
+	}
 }

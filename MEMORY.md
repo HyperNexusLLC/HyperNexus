@@ -1,6 +1,12 @@
 # MEMORY.md â€” Multi-Agent Insights
 
 ## Critical Architecture Lessons
+### Go `fmt.Sprint(nil)` `"<nil>"` trap, VS Code `response.data` unwrap & cached Meta key reuse (`2026-11-15, v1.0.77`)
+
+- **Never use `fmt.Sprint(m["key"])` on `map[string]any` JSON payloads**: When `"key"` is absent, `m["key"]` is `nil` and `fmt.Sprint(nil)` returns `"<nil>"` (non-empty!), defeating fallback checks like `if id == ""` (`handleWorkflowStart` in `server.go`). Always use typed `stringValue(m["key"])` helpers.
+- **Unwrap `{success, data}` envelopes in VS Code / TS extensions & recompile `out/extension.js`**: Kernel search endpoints (`/api/memory/search`, `/api/repograph/search`) return `{success: true, data: [...]}` rather than `{results: [...]}`; always check `response?.data ?? response?.results ?? []` and run `node node_modules/typescript/bin/tsc -p extensions/vscode*` so packaged `out/extension.js` stays in sync with `src/extension.ts`.
+- **Reuse fresh `.meta.access` (`>2h` TTL) in `meta-muse-key.mjs`**: Parallel harness batteries invoking `meta-muse-key.mjs --check` simultaneously previously hammered `https://api.meta.ai/muse-code/key` on every spawn, risking transient TLS `fetch failed` resets; `readFreshCachedKey()` serves valid cached keys in `<15ms` (bypassed on `--doctor`/`--force`/explicit `--auth`) with 3x transient retry when minting is needed.
+
 ### Extension-to-kernel route drift, `ListenAndServe` middleware parity & `NO_PROXY` loopback guard (`2026-11-15, v1.0.76`)
 
 - **Audit extension `/api/*` calls against `mux.HandleFunc` registrations (`compat_routes.go`)**: Extensions (`pi`, `maki`, `mimo`, `hax`, `codex`/`crush`/`freebuff`/`grok` skills) called `/api/routes`, `/api/memory/stats`, `/api/memory/update`, `/api/memory/delete`, `/api/memory/extract-relations`, `/api/memory/handoff`, `/api/code/symbols`, and `/api/code/repomap`, all of which previously returned `404`. All 8 compatibility routes + `/api/observability/summary` are now first-class Go kernel endpoints (`756` registered exact routes).

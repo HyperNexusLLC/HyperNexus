@@ -34,6 +34,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+// Ensure loopback URLs bypass ambient HTTP_PROXY in sandboxed shells.
+for (const _k of ["NO_PROXY", "no_proxy"]) {
+  const _cur = process.env[_k] || "";
+  const _need = ["127.0.0.1", "localhost", "::1"].filter((h) => !_cur.includes(h));
+  if (_need.length) process.env[_k] = _cur ? `${_cur},${_need.join(",")}` : _need.join(",");
+}
+
 const EXPLICIT_AUTH_PATH = process.env.META_AUTH_PATH || "";
 const PI_AUTH_PATH = path.join(os.homedir(), ".pi", "agent", "auth.json");
 const AUTH_PATH = EXPLICIT_AUTH_PATH || PI_AUTH_PATH;
@@ -174,29 +181,56 @@ function syncPiAuthStore(identityToken, mintedKey, needIdentityHeal) {
   }
 }
 
-async function mintApiKey(identityToken, signal) {
-  let res;
+function readFreshCachedKey() {
+  if (EXPLICIT_AUTH_PATH || process.env.META_KEY_MINT_URL || process.env.HN_META_FORCE_MINT === "1" || process.argv.includes("--doctor") || process.argv.includes("--force")) {
+    return null;
+  }
   try {
-    res = await fetch(MINT_URL, {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${identityToken}`,
-        "Content-Type": "application/json",
-        "x-api-version": "1.0.0",
-      },
-      body: "{}",
-      signal,
-    });
-  } catch (e) {
-    if (e?.name === "TimeoutError" || e?.name === "AbortError") {
-      const t = new Error(`mint request timed out after ${TIMEOUT_MS}ms.`);
-      t.code = "TIMEOUT";
-      throw t;
+    const parsed = JSON.parse(fs.readFileSync(PI_AUTH_PATH, "utf8"));
+    const cur = parsed?.meta;
+    if (cur && typeof cur.access === "string" && cur.access.length >= 20 && typeof cur.expires === "number" && cur.expires > Date.now() + 2 * 60 * 60 * 1000) {
+      return cur.access;
     }
-    const n = new Error(`mint request failed: ${e.message || String(e)}`);
-    n.code = "NETWORK";
-    throw n;
+  } catch { /* ignore */ }
+  return null;
+}
+
+async function mintApiKey(identityToken, signal) {
+  const isLoopback = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::|\/|$)/i.test(MINT_URL);
+  const maxAttempts = isLoopback ? 1 : 3;
+  let res;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      res = await fetch(MINT_URL, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${identityToken}`,
+          "Content-Type": "application/json",
+          "x-api-version": "1.0.0",
+        },
+        body: "{}",
+        signal,
+      });
+      if (res.status >= 500 && attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, attempt * 350));
+        continue;
+      }
+      break;
+    } catch (e) {
+      if (e?.name === "TimeoutError" || e?.name === "AbortError") {
+        const t = new Error(`mint request timed out after ${TIMEOUT_MS}ms.`);
+        t.code = "TIMEOUT";
+        throw t;
+      }
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, attempt * 350));
+        continue;
+      }
+      const n = new Error(`mint request failed: ${e.message || String(e)}`);
+      n.code = "NETWORK";
+      throw n;
+    }
   }
   let json = null;
   try {
@@ -226,6 +260,8 @@ async function mintApiKey(identityToken, signal) {
 }
 
 async function mintFromCandidates(candidates) {
+  const cached = readFreshCachedKey();
+  if (cached) return { apiKey: cached, source: "pi-cache" };
   let lastReauth = null;
   let piFailedOrMissing = !candidates.some((c) => c.source === "pi");
   for (const cand of candidates) {

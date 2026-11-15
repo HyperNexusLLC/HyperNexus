@@ -740,7 +740,7 @@ export const server = async (input, options = {}) => {
             return { output: JSON.stringify(summarize(r, "workflow list"), null, 2) };
           }
           if (args.action === "run" && args.name) {
-            const r = await hnFetch("/api/workflows/run", { method: "POST", body: { name: args.name, args: args.args || {} }, budget: SLOW_BUDGET });
+            const r = await hnFetch("/api/workflows/start", { method: "POST", body: { id: args.name, workflowId: args.name, name: args.name, args: args.args || {} }, budget: SLOW_BUDGET });
             return { output: JSON.stringify(summarize(r, "workflow run"), null, 2) };
           }
           return { output: JSON.stringify({ error: "Provide action=list or action=run with name" }) };
