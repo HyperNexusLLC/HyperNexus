@@ -18,10 +18,29 @@
 import { readFileSync, writeSync } from "node:fs";
 
 const BASE = process.env.HYPERNEXUS_URL || "http://127.0.0.1:7778";
-const BUDGET_MS = 3000;
+process.env.NO_PROXY = process.env.no_proxy = "127.0.0.1,localhost";
+const BUDGET_MS = 2500;
 // KIND is read inside run(): wrappers set process.argv[2] AFTER importing
 // this module, so a top-level read would always see "event".
 let KIND = "event";
+
+const READ_ONLY_NOISE_TOOLS = new Set([
+  "submit_reminder_decision",
+  "read_file",
+  "read_skill",
+  "view_file",
+  "search",
+  "grep_search",
+  "find_by_name",
+  "list_dir",
+  "glob",
+  "ls",
+  "mcp__hypernexus__system_status",
+  "mcp__hypernexus__search_memory",
+  "mcp__hypernexus__memory_stats",
+  "mcp__hypernexus__mcp_list_tools",
+  "mcp__hypernexus__memory_scratchpad_get",
+]);
 
 function readStdin() {
   try {
@@ -88,23 +107,29 @@ export async function run() {
       tags.push("session,prompt");
       break;
     case "pre-tool-use":
-      content = `Tool about to run via ${toolName || "unknown tool"}.`;
-      tags.push("tool:pre-use");
-      break;
-    case "post-tool-use":
+      // Pre-tool hooks are pure zero-value noise when post-tool-use runs next;
+      // exit 0 cleanly without rewriting memories.json.
+      return;
+    case "post-tool-use": {
+      const normTool = String(toolName || "").trim().toLowerCase();
+      if (!filePath && (!normTool || READ_ONLY_NOISE_TOOLS.has(normTool))) {
+        return;
+      }
       content = filePath
         ? `File modified via ${toolName || "edit tool"}: ${clamp(filePath, 300)}`
         : `Tool finished via ${toolName || "tool"}.`;
       tags.push("tool:post-use");
       if (filePath) tags.push(`file:${clamp(filePath, 80)}`);
       break;
+    }
     case "session-stop":
       content = "Muse Code session ended.";
       tags.push("session,stop");
       type = "session";
       break;
     default:
-      break;
+      // Unspecified "event" invocations carry no actionable context; skip store churn.
+      return;
   }
 
   const observation = {

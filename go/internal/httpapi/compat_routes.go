@@ -652,7 +652,8 @@ func (s *Server) handleObservabilitySummary(w http.ResponseWriter, r *http.Reque
 	vaultCount, ftsCount, scratchCount := s.collectL2Counts(r.Context())
 	embEntries, embMax, embHits, embMisses := memorystore.EmbedCacheStats()
 	caches := map[string]any{
-		"memoriesJson": AgentMemoryCacheStats(),
+		"memoriesJson":  AgentMemoryCacheStats(),
+		"catalogSearch": CatalogSearchCacheStats(),
 		"embedCache": map[string]any{
 			"entries":     embEntries,
 			"maxEntries":  embMax,
@@ -668,20 +669,36 @@ func (s *Server) handleObservabilitySummary(w http.ResponseWriter, r *http.Reque
 	if s.repoGraph != nil {
 		rgSummary = s.repoGraph.GetSummary()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	uptimeSec := int64(time.Since(s.startedAt).Seconds())
+	memSummary := map[string]any{
+		"l2Vault":        vaultCount,
+		"ftsIndexed":     ftsCount,
+		"scratchpadKeys": scratchCount,
+	}
+	latency := s.latencySummary(5)
+	summaryData := map[string]any{
 		"ok":        true,
 		"service":   "hypernexus-go",
 		"version":   buildinfo.Version,
 		"baseUrl":   s.cfg.BaseURL(),
-		"uptimeSec": int64(time.Since(s.startedAt).Seconds()),
-		"memory": map[string]any{
-			"l2Vault":        vaultCount,
-			"ftsIndexed":     ftsCount,
-			"scratchpadKeys": scratchCount,
-		},
+		"uptimeSec": uptimeSec,
+		"memory":    memSummary,
 		"repograph": rgSummary,
 		"caches":    caches,
-		"latency":   s.latencySummary(5),
+		"latency":   latency,
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"success":   true,
+		"service":   "hypernexus-go",
+		"version":   buildinfo.Version,
+		"baseUrl":   s.cfg.BaseURL(),
+		"uptimeSec": uptimeSec,
+		"memory":    memSummary,
+		"repograph": rgSummary,
+		"caches":    caches,
+		"latency":   latency,
+		"data":      summaryData,
 	})
 }
 

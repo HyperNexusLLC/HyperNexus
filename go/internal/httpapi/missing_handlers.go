@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -381,65 +382,95 @@ func (s *Server) handleMemoryFTSearch(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleMemoryMaintenanceLocal(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "use POST"})
-		return
-	}
-	if tools.GlobalVectorStore == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": "vector store not initialized"})
-		return
-	}
-	vs := tools.GlobalVectorStore
-	ctx := r.Context()
-
+// runLocalMemoryMaintenance executes lossless memories.json compaction plus
+// L2/L3 SQLite vector-store consolidation, decay, and cold-archive burial.
+func (s *Server) runLocalMemoryMaintenance(ctx context.Context) map[string]any {
 	var results []string
 
-	if err := vs.ForgettingCurveDecay(ctx); err != nil {
-		results = append(results, "forgetting-curve-decay: "+err.Error())
+	compaction, compactErr := s.localCompactAgentMemories(true)
+	if compactErr != nil {
+		results = append(results, "agent-memory-compaction: "+compactErr.Error())
 	} else {
-		results = append(results, "forgetting-curve-decay: complete")
+		results = append(results, fmt.Sprintf(
+			"agent-memory-compaction: complete (retained=%v noisePruned=%v duplicatesCollapsed=%v)",
+			compaction["afterCount"], compaction["noisePruned"], compaction["duplicatesCollapsed"],
+		))
 	}
 
-	if err := vs.ConsolidateMemories(ctx); err != nil {
-		results = append(results, "consolidation: "+err.Error())
-	} else {
-		results = append(results, "consolidation: complete")
-	}
-
-	if err := vs.ApplyDecay(ctx); err != nil {
-		results = append(results, "apply-decay: "+err.Error())
-	} else {
-		results = append(results, "apply-decay: complete")
-	}
-
-	limbo, lErr := memorystore.NewLimboVault(vs.DB())
-	if lErr == nil {
-		if err := memorystore.BuryOrphanedMemories(ctx, vs.DB(), limbo); err != nil {
-			results = append(results, "orphan-burial: "+err.Error())
-		} else {
-			results = append(results, "orphan-burial: complete")
-		}
-		if err := memorystore.DreamCycle(ctx, vs.DB()); err != nil {
-			results = append(results, "dream-cycle: "+err.Error())
-		} else {
-			results = append(results, "dream-cycle: complete")
-		}
+	var vs *memorystore.VectorStore
+	if s.memoryReactor != nil && s.memoryReactor.VectorStore() != nil {
+		vs = s.memoryReactor.VectorStore()
+	} else if tools.GlobalVectorStore != nil {
+		vs = tools.GlobalVectorStore
 	}
 
 	var vaultCount, coldCount int
-	_ = vs.DB().QueryRowContext(ctx, "SELECT COUNT(*) FROM l2_vault").Scan(&vaultCount)
+	if vs != nil {
+		if err := vs.ForgettingCurveDecay(ctx); err != nil {
+			results = append(results, "forgetting-curve-decay: "+err.Error())
+		} else {
+			results = append(results, "forgetting-curve-decay: complete")
+		}
+
+		if err := vs.ConsolidateMemories(ctx); err != nil {
+			results = append(results, "consolidation: "+err.Error())
+		} else {
+			results = append(results, "consolidation: complete")
+		}
+
+		if err := vs.ApplyDecay(ctx); err != nil {
+			results = append(results, "apply-decay: "+err.Error())
+		} else {
+			results = append(results, "apply-decay: complete")
+		}
+
+		limbo, lErr := memorystore.NewLimboVault(vs.DB())
+		if lErr == nil {
+			if err := memorystore.BuryOrphanedMemories(ctx, vs.DB(), limbo); err != nil {
+				results = append(results, "orphan-burial: "+err.Error())
+			} else {
+				results = append(results, "orphan-burial: complete")
+			}
+			if err := memorystore.DreamCycle(ctx, vs.DB()); err != nil {
+				results = append(results, "dream-cycle: "+err.Error())
+			} else {
+				results = append(results, "dream-cycle: complete")
+			}
+		}
+
+		_ = vs.DB().QueryRowContext(ctx, "SELECT COUNT(*) FROM l2_vault").Scan(&vaultCount)
+	}
+
 	dbPath := filepath.Join(s.cfg.ConfigDir, "l3_cold_archive.db")
 	if cold, err := memorystore.NewColdArchive(dbPath); err == nil {
 		coldCount, _ = cold.Count(ctx)
 		cold.Close()
 	}
 
+	out := map[string]any{
+		"triggered": true,
+		"steps":     results,
+		"vault":     vaultCount,
+		"cold":      coldCount,
+	}
+	if compaction != nil {
+		out["compaction"] = compaction
+	}
+	return out
+}
+
+func (s *Server) handleMemoryMaintenanceLocal(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "use POST"})
+		return
+	}
+	summary := s.runLocalMemoryMaintenance(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{
-		"success": true,
-		"data":    results,
-		"vault":   vaultCount,
-		"cold":    coldCount,
+		"success":    true,
+		"data":       summary["steps"],
+		"vault":      summary["vault"],
+		"cold":       summary["cold"],
+		"compaction": summary["compaction"],
 	})
 }
 

@@ -142,12 +142,27 @@ export const normalizeKernelObservability = (
             ftsIndexed: asNonNegativeNumber(mem.ftsIndexed, 0),
             scratchpadKeys: asNonNegativeNumber(mem.scratchpadKeys, 0),
         },
-        repograph: {
-            built: Boolean(rg.built ?? rg.Built),
-            fileCount: asNonNegativeNumber(rg.fileCount ?? rg.FileCount, 0),
-            symbolCount: asNonNegativeNumber(rg.symbolCount ?? rg.SymbolCount, 0),
-            edgeCount: asNonNegativeNumber(rg.edgeCount ?? rg.EdgeCount, 0),
-        },
+        repograph: (() => {
+            const rgStats = asRecord(rg.stats ?? rg.Stats);
+            const fallbackSymbols =
+                asNonNegativeNumber(rgStats.totalFunctions ?? rgStats.TotalFunctions, 0) +
+                asNonNegativeNumber(rgStats.totalTypes ?? rgStats.TotalTypes, 0);
+            return {
+                built: Boolean(rg.built ?? rg.Built ?? rg.ready ?? rg.Ready),
+                fileCount: asNonNegativeNumber(
+                    rg.fileCount ?? rg.FileCount ?? rgStats.totalFiles ?? rgStats.TotalFiles,
+                    0,
+                ),
+                symbolCount: asNonNegativeNumber(
+                    rg.symbolCount ?? rg.SymbolCount ?? (fallbackSymbols > 0 ? fallbackSymbols : undefined),
+                    0,
+                ),
+                edgeCount: asNonNegativeNumber(
+                    rg.edgeCount ?? rg.EdgeCount ?? rgStats.totalEdges ?? rgStats.TotalEdges,
+                    0,
+                ),
+            };
+        })(),
         caches: {
             memoriesJson: normalizeCacheCounter(caches.memoriesJson),
             embedCache: normalizeCacheCounter(caches.embedCache),

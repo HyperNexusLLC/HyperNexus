@@ -49,7 +49,7 @@ func getPredictHTTPClient() *http.Client {
 			KeepAlive: 30 * time.Second,
 		}
 		predictHTTPClient = &http.Client{
-			Timeout: 2 * time.Second,
+			Timeout: 400 * time.Millisecond,
 			Transport: &http.Transport{
 				DialContext:         dialer.DialContext,
 				MaxIdleConns:        8,
@@ -79,6 +79,35 @@ func isPredictURLInCooldown(url string) bool {
 
 func markPredictURLCooldown(url string) {
 	predictUnreachableUntil.Store(url, time.Now().Add(predictCooldownDuration).UnixNano())
+}
+
+// WarmPredictEndpoints probes configured local predictor ports on kernel startup
+// so request #1 never pays cold dial latency when optional sidecars (:4000/:1234) are offline.
+func WarmPredictEndpoints() {
+	var endpoints []string
+	if custom := strings.TrimSpace(os.Getenv("HYPERNEXUS_PREDICT_LLM_URL")); custom != "" {
+		endpoints = []string{custom}
+	} else {
+		endpoints = []string{
+			"http://127.0.0.1:4000/v1/chat/completions",
+			"http://127.0.0.1:1234/v1/chat/completions",
+		}
+	}
+	for _, ep := range endpoints {
+		if isPredictURLInCooldown(ep) {
+			continue
+		}
+		hostPort := strings.TrimPrefix(strings.TrimPrefix(ep, "http://"), "https://")
+		if idx := strings.IndexByte(hostPort, '/'); idx >= 0 {
+			hostPort = hostPort[:idx]
+		}
+		conn, err := net.DialTimeout("tcp", hostPort, 80*time.Millisecond)
+		if err != nil {
+			markPredictURLCooldown(ep)
+			continue
+		}
+		_ = conn.Close()
+	}
 }
 
 // PredictTools selects the best tools for the current query/goal context.
@@ -157,6 +186,9 @@ Respond ONLY with a JSON array of strings containing the selected tool names, e.
 				decodeErr := json.NewDecoder(resp.Body).Decode(&response)
 				_ = resp.Body.Close()
 				if resp.StatusCode != http.StatusOK || decodeErr != nil || len(response.Choices) == 0 {
+					if resp.StatusCode >= 400 {
+						markPredictURLCooldown(ep)
+					}
 					continue
 				}
 				rawContent := strings.TrimSpace(response.Choices[0].Message.Content)

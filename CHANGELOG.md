@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.80] - 2026-11-15
+
+### Added
+- **Lossless `memories.json` deduplication & compaction engine + real Go-native `POST /api/memory/maintenance` (`go/internal/httpapi/agent_memory_local.go`, `missing_handlers.go`, `server.go`, `agent_memory_local_test.go`)**:
+  - Forensic profiling of `.hypernexus/agent_memory/memories.json` (`85,141` records, `61.38 MB`) showed `92.7%` (`78,964` records) were exact duplicates and zero-information lifecycle/streaming spam (`41,380` `"Muse Code hook event: event."`, `16,300+` `"Tool about to run via ..."`, `12,500+` read-only `"Tool finished via ..."`, and `1,364` `"type=message.part.delta|updated"`).
+  - Implemented `localCompactAgentMemories(pruneNoise)` (`100%` lossless for unique knowledge: collapses exact `(Type, Namespace, Content)` duplicates into the newest canonical record while preserving merged `tags`, summed `AccessCount`, `firstSeenAt`, and `occurrences` count in `metadata`, and pruning only pure empty lifecycle/delta spam), wired `runLocalMemoryMaintenance` into both `POST /api/memory/maintenance` (replacing its dead tRPC no-op fallback) and `POST /api/memory/maintenance-local`, and added in-place hook/observation duplicate coalescing + `0ms` ephemeral noise short-circuiting in `localAddAgentMemoryEntry`.
+- **Startup RAM & circuit-breaker pre-warming (`go/internal/httpapi/server.go`, `go/internal/ai/predictive_injector.go`, `go/internal/mcp/conversational_predictor.go`)**:
+  - Extended `PreWarmCaches()` with `ai.WarmPredictEndpoints()`, `mcp.WarmOllamaEndpoint()`, `s.localAgentMemoriesView()`, `loadCatalogSearchEntries("catalog.db")`, and `s.localDBTools()` so request #1 after a kernel restart hits warm RAM caches and pre-probed local predictor circuit-breakers instead of incurring `2.0s–3.3s` cold-load spikes.
+- **Enriched RepoGraph & `catalogSearchCache` observability (`go/internal/repograph/graph.go`, `go/internal/httpapi/compat_routes.go`, `apps/web/src/app/dashboard/metrics/metrics-page-normalizers.ts`)**:
+  - Exposed `built`, `fileCount`, `symbolCount`, and `edgeCount` directly on `repograph.GraphSummary`, added `CatalogSearchCacheStats()` + dual-envelope `"success": true, "data": summaryData` on `GET /api/observability/summary` (compatible with both top-level readers and `.data`-unwrapping clients like `pi` `tnJson`), and taught Next.js `normalizeKernelObservability` to read nested `repograph.ready` + `repograph.stats.*` (`5/5` Vitest unit tests green).
+
+### Fixed
+- **Muse Code & MiMo hook/event telemetry flooding (`addons/muse-code/plugin/hypernexus/hooks/scripts/hn-hook-lib.mjs`, `addons/mimo/plugin/hypernexus/index.js`)**:
+  - Added `NO_PROXY` loopback bypass, skipped zero-value `pre-tool-use`, unspecified `event`, and read-only/reminder `post-tool-use` (`submit_reminder_decision`, `read_file`, `read_skill`, `search`, `mcp__hypernexus__system_status`, etc.) writes in `addons/muse-code`, and filtered high-frequency streaming/heartbeat events (`message.part.*`, `message.updated`, `heartbeat`, `ping`) + routed lifecycle telemetry through `queueTelemetry` batching in `addons/mimo`.
+
+---
+
 ## [1.0.79] - 2026-11-15
 
 ### Added

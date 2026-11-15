@@ -1100,22 +1100,15 @@ export const server = async (input, options = {}) => {
       } catch { /* ignore */ }
     },
 
-    // 17. EVENT BUS — throttled event telemetry (sampled to avoid flooding).
+    // 17. EVENT BUS — throttled event telemetry (sampled to avoid flooding; streaming deltas skipped).
     event: async (input) => {
       try {
         const e = input && input.event;
         if (!e || !e.type) return;
-        if (Math.random() > 0.1) return; // sample 10% of events (cold path, not context injection)
-        hnFetch("/api/memory/facts/add", {
-          method: "POST",
-          body: {
-            title: "event",
-            content: `type=${e.type}`,
-            tags: ["event", e.type],
-            namespace: "global",
-          },
-          budget: HOOK_BUDGET,
-        }).catch(() => {});
+        const evType = String(e.type);
+        if (/^message\.(part\.|updated|delta)/i.test(evType) || /^(heartbeat|ping|pong|cursor|focus|typing)/i.test(evType)) return;
+        if (Math.random() > 0.1) return; // sample 10% of lifecycle events (cold path, not context injection)
+        queueTelemetry({ title: "event", content: `type=${evType}` });
       } catch { /* ignore */ }
     },
 
