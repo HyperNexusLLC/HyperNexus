@@ -1,6 +1,12 @@
 # MEMORY.md â€” Multi-Agent Insights
 
 ## Critical Architecture Lessons
+### Pre-indexing 61MB (`85k`-record) `memories.json`, incremental `rawJSON` writes & `Headers` trap (`2026-11-15, v1.0.78`)
+
+- **Never allocate maps, `json.Marshal`, or `time.Parse` inside `85k`-record scan/sort loops (`agent_memory_local.go`)**: Once `.hypernexus/agent_memory/memories.json` reached `85,125` entries (`61.37 MB`), cloning `Metadata` maps during scan (`170k` `cloneMap` calls), calling `time.Parse(time.RFC3339, ...)` inside `sort.Slice` (`1.4M` calls), and running `json.Marshal(snapshot)` on every write (`1.5s`) dominated kernel tail latency. Precomputing `lowerDoc`, `sortTime`, and `rawJSON` (`json.RawMessage` preserved on initial unmarshal) drops searches and stats to single-digit milliseconds and turns writes into an incremental `bytes.Buffer` copy that marshals only mutated/new entries.
+- **Why `simpleEmbed` SimHash must NOT set `isVectorSearch = true` in `SemanticSearch`**: `simpleEmbed` hashes tokens into 384 buckets; a 1-word query against a 100-word matching document has cosine similarity `1/sqrt(100) = 0.10 < 0.30`, whereas an unrelated 2-word bucket collision scores `0.707 >= 0.30` and would short-circuit FTS5 keyword fallback. Keep `simpleEmbed` for dedup while routing text search through `NormalizeFTS5Query` FTS5 whenever `model.onnx` (`EmbedderAvailable()`) is absent.
+- **Never use `Object.entries(request.headers)` on Web/Next.js `Headers`**: `Headers` entries are not own enumerable properties, so `Object.entries(request.headers)` always returns `[]` and silently drops `authorization` and `cookie` headers (`apps/web/src/app/api/go/[...path]/route.ts`). Always read headers via `request.headers.get(name)` or `request.headers.forEach(...)`.
+
 ### Go `fmt.Sprint(nil)` `"<nil>"` trap, VS Code `response.data` unwrap & cached Meta key reuse (`2026-11-15, v1.0.77`)
 
 - **Never use `fmt.Sprint(m["key"])` on `map[string]any` JSON payloads**: When `"key"` is absent, `m["key"]` is `nil` and `fmt.Sprint(nil)` returns `"<nil>"` (non-empty!), defeating fallback checks like `if id == ""` (`handleWorkflowStart` in `server.go`). Always use typed `stringValue(m["key"])` helpers.

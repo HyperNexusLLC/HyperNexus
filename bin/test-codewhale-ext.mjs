@@ -337,7 +337,11 @@ console.log("=== T6/T7/T8/T9: stdio MCP server (configured command) ===");
   // LOCAL builtin so the ordering assertion isolates dispatcher concurrency.
   {
     const order = [];
-    const slowP = rpc("tools/call", { name: "bash", arguments: { command: "ping -n 8 127.0.0.1", timeout: 30 } }, 90000).then((r) => {
+    const slowCmd =
+      process.platform === "win32"
+        ? 'powershell -NoProfile -Command "Start-Sleep -Seconds 2"'
+        : "sleep 2";
+    const slowP = rpc("tools/call", { name: "bash", arguments: { command: slowCmd, timeout: 30 } }, 90000).then((r) => {
       order.push("slow");
       return r;
     });

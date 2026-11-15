@@ -117,3 +117,90 @@ func TestScratchpadPrefixScan(t *testing.T) {
 		t.Fatalf("expected 1 remaining reg, got %#v", regsAfter)
 	}
 }
+
+func TestSemanticSearchAndColdArchivePunctuatedQueriesAndEmbedStats(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	dbPath := filepath.Join(tmpDir, "vault_reopen.db")
+
+	vs1, err := NewVectorStore(dbPath)
+	if err != nil {
+		t.Fatalf("NewVectorStore(1): %v", err)
+	}
+	now := time.Now().UTC()
+	if err := vs1.Commit(ctx, controlplane.L2VaultRecord{
+		ID:             "v78-1",
+		SessionID:      "s1",
+		Type:           controlplane.MemoryLongTerm,
+		Kind:           "fact",
+		Category:       "project",
+		Tags:           "v1.0.78,session-bus",
+		Content:        "Shipped v1.0.78 session-bus optimization for meta/muse-spark-1.3-contributor on 127.0.0.1:7778",
+		Importance:     0.9,
+		HeatScore:      50,
+		LastAccessedAt: now,
+		CreatedAt:      now,
+	}); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	_ = vs1.Close()
+
+	// Reopen DB so l1Cache is empty and SemanticSearch exercises l2_vault_fts directly.
+	vs2, err := NewVectorStore(dbPath)
+	if err != nil {
+		t.Fatalf("NewVectorStore(2): %v", err)
+	}
+	defer vs2.Close()
+
+	_, _, _, missesBefore := EmbedCacheStats()
+	for _, q := range []string{
+		"v1.0.78",
+		"session-bus",
+		"meta/muse-spark-1.3-contributor",
+		"127.0.0.1:7778",
+		"v1.0.78 nonexistenttokenxyz",
+	} {
+		hits, sErr := vs2.SemanticSearch(ctx, q, 5)
+		if sErr != nil {
+			t.Fatalf("SemanticSearch(%q) error: %v", q, sErr)
+		}
+		if len(hits) == 0 || hits[0].ID != "v78-1" {
+			t.Fatalf("SemanticSearch(%q) got %#v, want top hit v78-1", q, hits)
+		}
+	}
+	if !EmbedderAvailable() {
+		_, _, _, missesAfter := EmbedCacheStats()
+		if missesAfter != missesBefore {
+			t.Fatalf("expected 0 fake embedCache misses when model.onnx unavailable, got before=%d after=%d", missesBefore, missesAfter)
+		}
+	}
+
+	// Verify L3 ColdArchive SearchCold handles punctuated/OR-fallback queries too.
+	cold, err := NewColdArchive(filepath.Join(tmpDir, "cold.db"))
+	if err != nil {
+		t.Fatalf("NewColdArchive: %v", err)
+	}
+	defer cold.Close()
+	if err := cold.Archive(ctx, controlplane.L2VaultRecord{
+		ID:         "cold-78",
+		SessionID:  "s1",
+		Kind:       "fact",
+		Category:   "project",
+		Tags:       "v1.0.78,cold-archive",
+		Content:    "Archived v1.0.78 cold-archive record on 127.0.0.1:7778",
+		Importance: 0.5,
+		HeatScore:  10,
+		CreatedAt:  now,
+	}); err != nil {
+		t.Fatalf("Archive: %v", err)
+	}
+	for _, q := range []string{"v1.0.78", "cold-archive", "127.0.0.1:7778", "v1.0.78 missingwordxyz"} {
+		cHits, cErr := cold.SearchCold(ctx, q, 5)
+		if cErr != nil {
+			t.Fatalf("SearchCold(%q) error: %v", q, cErr)
+		}
+		if len(cHits) == 0 || cHits[0].ID != "cold-78" {
+			t.Fatalf("SearchCold(%q) got %#v, want cold-78", q, cHits)
+		}
+	}
+}

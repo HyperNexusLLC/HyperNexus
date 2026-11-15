@@ -145,31 +145,55 @@ func (a *L3ColdArchive) SearchCold(ctx context.Context, query string, limit int)
 		return nil, nil
 	}
 
-	// Try FTS5 MATCH query first
-	rows, err := a.db.QueryContext(ctx, `
-		SELECT id, session_id, kind, category, tags, source_url,
-		       content, importance, heat_score, created_at
-		FROM l3_cold_archive
-		WHERE id IN (SELECT id FROM l3_cold_archive_fts WHERE content MATCH ?)
-		ORDER BY heat_score DESC, importance DESC
-		LIMIT ?
-	`, cleanQuery, limit)
-
+	// Try sanitized FTS5 MATCH query first (checking rows.Err() so modernc.org/sqlite syntax errors on '.'/'-'/':' don't fail silently)
 	var results []controlplane.L2VaultRecord
-	if err == nil {
-		defer rows.Close()
-		for rows.Next() {
-			var r controlplane.L2VaultRecord
-			var createdAtStr string
-			if err := rows.Scan(&r.ID, &r.SessionID, &r.Kind, &r.Category,
-				&r.Tags, &r.SourceURL, &r.Content,
-				&r.Importance, &r.HeatScore, &createdAtStr); err == nil {
-				r.CreatedAt, _ = time.Parse(time.RFC3339, createdAtStr)
-				r.LastAccessedAt = time.Now()
-				r.Type = controlplane.MemoryArchive
-				results = append(results, r)
+	if cleanExpr := NormalizeFTS5Query(cleanQuery); cleanExpr != "" {
+		runColdFTS := func(expr string) ([]controlplane.L2VaultRecord, error) {
+			rows, qErr := a.db.QueryContext(ctx, `
+				SELECT id, session_id, kind, category, tags, source_url,
+				       content, importance, heat_score, created_at
+				FROM l3_cold_archive
+				WHERE id IN (SELECT id FROM l3_cold_archive_fts WHERE content MATCH ?)
+				ORDER BY heat_score DESC, importance DESC
+				LIMIT ?
+			`, expr, limit)
+			if qErr != nil {
+				return nil, qErr
+			}
+			defer rows.Close()
+			var out []controlplane.L2VaultRecord
+			for rows.Next() {
+				var r controlplane.L2VaultRecord
+				var createdAtStr string
+				if err := rows.Scan(&r.ID, &r.SessionID, &r.Kind, &r.Category,
+					&r.Tags, &r.SourceURL, &r.Content,
+					&r.Importance, &r.HeatScore, &createdAtStr); err == nil {
+					r.CreatedAt, _ = time.Parse(time.RFC3339, createdAtStr)
+					r.LastAccessedAt = time.Now()
+					r.Type = controlplane.MemoryArchive
+					out = append(out, r)
+				}
+			}
+			if rErr := rows.Err(); rErr != nil {
+				return nil, rErr
+			}
+			return out, nil
+		}
+
+		res, ftsErr := runColdFTS(cleanExpr)
+		if ftsErr != nil {
+			if quoted := safeQuoteAllTokens(cleanQuery); quoted != "" && quoted != cleanExpr {
+				res, ftsErr = runColdFTS(quoted)
 			}
 		}
+		if ftsErr == nil && len(res) == 0 {
+			if orExpr := buildORFallbackFTS5Query(cleanQuery); orExpr != "" && orExpr != cleanExpr {
+				if orRes, orErr := runColdFTS(orExpr); orErr == nil {
+					res = orRes
+				}
+			}
+		}
+		results = res
 	}
 
 	if len(results) > 0 {
@@ -178,7 +202,7 @@ func (a *L3ColdArchive) SearchCold(ctx context.Context, query string, limit int)
 
 	// Fallback to LIKE if FTS fails or returns no results
 	like := "%" + query + "%"
-	rows, err = a.db.QueryContext(ctx, `
+	rows, err := a.db.QueryContext(ctx, `
 		SELECT id, session_id, kind, category, tags, source_url,
 		       content, importance, heat_score, created_at
 		FROM l3_cold_archive

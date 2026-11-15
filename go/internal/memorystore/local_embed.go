@@ -119,7 +119,24 @@ func localEmbedModelPath() string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".hypernexus", "models", "all-MiniLM-L6-v2")
+	candidates := []string{
+		filepath.Join(home, ".hypernexus", "models", "all-MiniLM-L6-v2"),
+		filepath.Join(home, ".tormentnexus", "models", "all-MiniLM-L6-v2"),
+	}
+	if localApp := os.Getenv("LOCALAPPDATA"); localApp != "" {
+		candidates = append(candidates, filepath.Join(localApp, "HyperNexus", "models", "all-MiniLM-L6-v2"))
+	}
+	for _, c := range candidates {
+		if _, statErr := os.Stat(filepath.Join(c, "model.onnx")); statErr == nil {
+			return c
+		}
+	}
+	return candidates[0]
+}
+
+// EmbedderAvailable reports whether the bundled ONNX sentence-transformer model is loaded and active.
+func EmbedderAvailable() bool {
+	return ensureLocalEmbedder() == nil && localEmbedPipe != nil
 }
 
 // ensureLocalEmbedder loads the bundled ONNX sentence-transformer once. The
@@ -177,12 +194,12 @@ func ensureLocalEmbedder() error {
 // localEmbed returns a localEmbedDim semantic embedding for text, or nil when
 // the bundled model is unavailable — the caller then falls back to simpleEmbed.
 func localEmbed(ctx context.Context, text string) []float32 {
+	if err := ensureLocalEmbedder(); err != nil || localEmbedPipe == nil {
+		return nil
+	}
 	cacheKey := embedCacheKey(text)
 	if cached := embedCacheGet(cacheKey); cached != nil {
 		return cached
-	}
-	if err := ensureLocalEmbedder(); err != nil || localEmbedPipe == nil {
-		return nil
 	}
 	if ctx == nil {
 		ctx = context.Background()

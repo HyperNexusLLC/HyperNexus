@@ -17829,6 +17829,11 @@ type localAgentMemoryRecord struct {
 	AccessedAt  string         `json:"accessedAt"`
 	AccessCount int            `json:"accessCount"`
 	TTL         *float64       `json:"ttl"`
+	lowerDoc    string         `json:"-"`
+	sortTime    time.Time      `json:"-"`
+	sortTimeSet bool           `json:"-"`
+	rawJSON     []byte         `json:"-"`
+	rawJSONSig  string         `json:"-"`
 }
 
 func localAgentMemoryZeroStats() map[string]any {
@@ -17856,7 +17861,11 @@ func localAgentMemoryZeroStats() map[string]any {
 }
 
 func (s *Server) localAgentMemoryStats() (map[string]any, error) {
-	records, err := s.localAgentMemories()
+	memoriesPath := s.localAgentMemoryFilePath()
+	if cachedStats, ok := cachedAgentMemoryStats(memoriesPath); ok {
+		return cachedStats, nil
+	}
+	records, err := s.localAgentMemoriesView()
 	if err != nil {
 		return nil, err
 	}
@@ -17915,12 +17924,23 @@ func (s *Server) localAgentMemoryStats() (map[string]any, error) {
 	}
 
 	stats["uniqueObservationCount"] = len(observationHashes)
+	storeAgentMemoryStatsCache(memoriesPath, stats)
 	return stats, nil
 }
 
 func (s *Server) localAgentMemories() ([]localAgentMemoryRecord, error) {
+	records, err := s.localAgentMemoriesView()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]localAgentMemoryRecord, len(records))
+	copy(out, records)
+	return out, nil
+}
+
+func (s *Server) localAgentMemoriesView() ([]localAgentMemoryRecord, error) {
 	memoriesPath := filepath.Join(s.cfg.WorkspaceRoot, ".hypernexus", "agent_memory", "memories.json")
-	if cached, ok := cachedAgentMemories(memoriesPath); ok {
+	if cached, ok := cachedAgentMemoriesView(memoriesPath); ok {
 		return cached, nil
 	}
 	raw, err := os.ReadFile(memoriesPath)
@@ -17936,8 +17956,29 @@ func (s *Server) localAgentMemories() ([]localAgentMemoryRecord, error) {
 		return []localAgentMemoryRecord{}, nil
 	}
 
+	var rawSnap struct {
+		Memories []json.RawMessage `json:"memories"`
+	}
 	var snapshot localAgentMemorySnapshot
-	if err := json.Unmarshal(raw, &snapshot); err != nil {
+	if rawErr := json.Unmarshal(raw, &rawSnap); rawErr == nil && len(rawSnap.Memories) > 0 {
+		snapshot.Memories = make([]localAgentMemoryRecord, 0, len(rawSnap.Memories))
+		unmarshalFailed := false
+		for _, rm := range rawSnap.Memories {
+			var rec localAgentMemoryRecord
+			if uErr := json.Unmarshal(rm, &rec); uErr != nil {
+				unmarshalFailed = true
+				break
+			}
+			rec.rawJSON = append([]byte(nil), rm...)
+			snapshot.Memories = append(snapshot.Memories, rec)
+		}
+		if unmarshalFailed {
+			snapshot = localAgentMemorySnapshot{}
+			if err := json.Unmarshal(raw, &snapshot); err != nil {
+				return nil, err
+			}
+		}
+	} else if err := json.Unmarshal(raw, &snapshot); err != nil {
 		// Self-heal: a torn write or legacy corruption must not 503 the whole
 		// memory subsystem. Salvage every balanced top-level JSON document in
 		// the file and merge their memories (first occurrence of each id wins).
@@ -17959,6 +18000,10 @@ func (s *Server) localAgentMemories() ([]localAgentMemoryRecord, error) {
 		}
 		if memory.Metadata == nil {
 			memory.Metadata = map[string]any{}
+		}
+		hydrateAgentMemoryRecord(&memory)
+		if len(memory.rawJSON) > 0 {
+			memory.rawJSONSig = computeAgentMemoryRawSig(memory)
 		}
 		records = append(records, memory)
 	}
@@ -18240,6 +18285,9 @@ func localAgentMemoryTime(value string) (time.Time, bool) {
 }
 
 func localAgentMemorySortTime(record localAgentMemoryRecord) time.Time {
+	if record.sortTimeSet {
+		return record.sortTime
+	}
 	if parsed, ok := localAgentMemoryTime(record.CreatedAt); ok {
 		return parsed
 	}
@@ -18427,7 +18475,10 @@ func localMatchedToolSummaries(summaries []map[string]any, tokens []string) []ma
 }
 
 func localScoreText(text string, tokens []string) int {
-	lowered := strings.ToLower(text)
+	return localScorePrelowered(strings.ToLower(text), tokens)
+}
+
+func localScorePrelowered(lowered string, tokens []string) int {
 	score := 0
 	for _, token := range tokens {
 		if token != "" && strings.Contains(lowered, token) {
