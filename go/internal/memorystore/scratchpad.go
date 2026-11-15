@@ -90,3 +90,43 @@ func (vs *VectorStore) GetScratchpadMap(ctx context.Context) (map[string]string,
 	}
 	return res, nil
 }
+
+// GetScratchpadPrefix returns all scratchpad entries whose key starts with prefix,
+// leveraging the PRIMARY KEY B-tree range scan instead of loading the entire table.
+func (vs *VectorStore) GetScratchpadPrefix(ctx context.Context, prefix string) (map[string]string, error) {
+	if prefix == "" {
+		return vs.GetScratchpadMap(ctx)
+	}
+	upper := prefix[:len(prefix)-1] + string(prefix[len(prefix)-1]+1)
+	rows, err := vs.db.QueryContext(ctx, `
+		SELECT key, value FROM core_memory_scratchpad
+		WHERE key >= ? AND key < ?
+		ORDER BY key ASC
+	`, prefix, upper)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	res := make(map[string]string)
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		res[k] = v
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// DeleteScratchpadKey removes a single key from the core memory scratchpad.
+func (vs *VectorStore) DeleteScratchpadKey(ctx context.Context, key string) error {
+	return execBusyRetry(ctx, func(c context.Context) error {
+		_, err := vs.db.ExecContext(c, `DELETE FROM core_memory_scratchpad WHERE key = ?`, key)
+		return err
+	})
+}
+

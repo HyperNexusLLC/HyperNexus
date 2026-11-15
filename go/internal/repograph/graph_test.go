@@ -541,3 +541,40 @@ func ServerInit() {}
 		t.Fatalf("expected ['Server', 'ServerInit'] ranking, got %+v", top2)
 	}
 }
+
+func TestRepoGraphFindReferencesRealSourceFiles(t *testing.T) {
+	tempDir := t.TempDir()
+	defSrc := `package demo
+
+func NormalizeQuery(q string) string {
+	return q
+}
+`
+	callSrc := `package demo
+
+// NormalizeQuery comment should be ignored
+func ExecuteSearch(raw string) string {
+	cleaned := NormalizeQuery(raw)
+	return cleaned
+}
+`
+	if err := os.WriteFile(filepath.Join(tempDir, "def.go"), []byte(defSrc), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tempDir, "caller.go"), []byte(callSrc), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	rgs := NewRepoGraphService(tempDir)
+	if _, err := rgs.Build(context.Background()); err != nil {
+		t.Fatalf("Build failed: %v", err)
+	}
+
+	refs := rgs.FindReferences("NormalizeQuery")
+	if len(refs) != 1 {
+		t.Fatalf("expected 1 non-definition, non-comment call-site reference, got %d: %+v", len(refs), refs)
+	}
+	if refs[0].Path != "caller.go" || refs[0].Name != "ExecuteSearch" || refs[0].LineStart != 5 {
+		t.Fatalf("unexpected reference node: %+v", refs[0])
+	}
+}

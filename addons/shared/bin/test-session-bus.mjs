@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { cleanMuseThreadText } from "../cdp-bridge.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SHARED = path.resolve(HERE, "..");
@@ -64,6 +65,15 @@ check("cdp-bridge has dedupe ack guard", () => {
 check("cdp-bridge validates target", () => {
   assert.match(run(CDP, ["read"]).stderr, /--target/);
   assert.match(run(CDP, ["send", "--target", "other", "--text", "x"]).stderr, /muse\|gemini/);
+});
+check("cdp-bridge pins canonical muse thread and strips sidebar noise", () => {
+  const body = src(CDP);
+  assert.match(body, /8f3e8782-3a1b-4afe-8520-2c81819e195b/);
+  const sample = "Agent reply: v1.0.74 green.\n\nBobbi\nConnected\n17 scheduled tasks\nStripe live-key reminder\nToday\nHyperNexus Coordination";
+  assert.equal(cleanMuseThreadText(sample), "Agent reply: v1.0.74 green.");
+});
+check("bus supports native /api/sessions/bus fast-path with scratch fallback", () => {
+  assert.match(src(BUS), /\/api\/sessions\/bus\//);
 });
 check("neither driver defines shell tool names or descriptions", () => {
   assert.doesNotMatch(src(BUS), /"name"\s*:\s*"(bash|powershell)"/);

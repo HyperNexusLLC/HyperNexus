@@ -1,6 +1,12 @@
 # MEMORY.md â€” Multi-Agent Insights
 
 ## Critical Architecture Lessons
+### SQLite FTS5 punctuation trap, stale `bin/hypernexus.exe` & indexed session bus (`2026-11-14, v1.0.74`)
+
+- **SQLite FTS5 silent `0`-hit trap (`modernc.org/sqlite`)**: Unquoted `.`, `-`, `/`, `:`, `->`, and `?` in `MATCH ?` (`v1.0.73`, `session-bus`, `muse-spark`, `127.0.0.1:7778/v1`, `mcp_server.go`) raise FTS5 syntax errors during `sqlite3_step` (`rows.Next()`), NOT during `db.QueryContext`! Omitting `rows.Err()` caused every identifier/version/path query to silently return `total: 0`. Always sanitize via `NormalizeFTS5Query`, check `rows.Err()`, retry with `safeQuoteAllTokens`, and fall back to BM25 `OR` when strict multi-token `AND` returns 0 hits.
+- **Refresh all 3 Windows binary locations on swap (`bin/hypernexus-new.exe`, `%LOCALAPPDATA%\HyperNexus\hypernexus.exe`, AND `bin/hypernexus.exe`)**: 17+ harness MCP configs spawn `bin\hypernexus.exe mcp`. Even when `bin\hypernexus.exe` or `%LOCALAPPDATA%\HyperNexus\hypernexus.exe` is locked by live `mcp` child processes, Windows NTFS allows `Move-Item -Force <exe> <exe>.running-prev.exe` followed by `Copy-Item bin\hypernexus-new.exe <exe> -Force` (`bin/*.exe` is `.gitignore`d) — updating future spawns immediately with zero disruption to running MCP stdio sessions.
+- **MCP `mcp_call_tool` `arguments` polymorphism**: MCP stdio clients pass `arguments` either as a nested JSON object (`map[string]any`) or a stringified JSON blob (`string`). `buildMCPCallToolPayload` in `mcp_server.go` now normalizes both, and `scanner.Buffer` is set to `16MB` (default `64KB` fails on large `write`/`edit` calls).
+
 ### 24-hour Meta OAuth cliff & multi-store auto-mint (`2026-11-14, v1.0.73`)
 
 - **Canonical Muse CDP coordination thread (`2026-11-14`)**: Always coordinate with `https://muse.ai/thread/8f3e8782-3a1b-4afe-8520-2c81819e195b` (pinned as default in `addons/shared/cdp-bridge.mjs`, `bin/cdp-send.mjs`, `bin/cdp.mjs`, and `bin/muse-coordinate.mjs`, overrideable via `MUSE_THREAD_URL` or `--url`; auto-opens in a dedicated Edge CDP `:9222` tab) — never post HyperNexus status updates into the generic `https://muse.ai/` home/Messenger tab.

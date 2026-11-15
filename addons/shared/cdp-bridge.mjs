@@ -29,6 +29,18 @@
 import { execSync } from "child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Strip Muse's right-hand status/scheduled-tasks/history drawer from body.innerText
+// before slicing the tail, so --chars N returns 100% pure thread conversation
+// instead of ~3,200 chars of trailing sidebar noise. Pass --raw to disable.
+export function cleanMuseThreadText(rawText) {
+  const text = String(rawText ?? "");
+  const drawerRe = /\n[^\n]{1,40}\n(?:Connected|is working|Offline|Connecting)\n(?:\d+\s+scheduled tasks?\b[\s\S]*|Today\n[\s\S]*)$/;
+  const stripped = text.replace(drawerRe, "");
+  return stripped.trimEnd();
+}
 
 const CDP = (process.env.CDP_URL || "http://127.0.0.1:9222").replace(/\/$/, "");
 function fail(msg) { process.stderr.write(`[cdp-bridge] FAIL: ${msg}\n`); process.exit(1); }
@@ -287,8 +299,16 @@ async function cmdRead() {
   const target = opt("--target");
   if (!VALID_TARGETS.has(target)) fail("read needs --target muse|gemini|chatgpt");
   const chars = Number(opt("--chars") || 2000);
+  const rawMode = process.argv.includes("--raw");
   const tab = await findTab(target);
-  const text = await evaluate(tab, `document.body.innerText.slice(-${chars})`);
+  let text;
+  if (target === "muse" && !rawMode) {
+    const windowChars = Math.max(chars + 8000, 16000);
+    const tail = await evaluate(tab, `document.body.innerText.slice(-${windowChars})`);
+    text = cleanMuseThreadText(tail).slice(-chars);
+  } else {
+    text = await evaluate(tab, `document.body.innerText.slice(-${chars})`);
+  }
   process.stdout.write(JSON.stringify({ ok: true, target, title: tab.title, url: tab.url, text }) + "\n");
 }
 async function main() {
@@ -296,7 +316,10 @@ async function main() {
   if (cmd === "tabs") return cmdTabs();
   if (cmd === "send") return cmdSend();
   if (cmd === "read") return cmdRead();
-  process.stderr.write("usage: node cdp-bridge.mjs tabs | send --target muse|gemini|chatgpt (--file <path>|--text \"...\") | read --target muse|gemini|chatgpt [--chars n]\n");
+  process.stderr.write("usage: node cdp-bridge.mjs tabs | send --target muse|gemini|chatgpt (--file <path>|--text \"...\") | read --target muse|gemini|chatgpt [--chars n] [--raw]\n");
   process.exit(cmd === "--help" || cmd === "-h" ? 0 : 1);
 }
-main().catch((e) => fail(e.message || String(e)));
+const isMainModule = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMainModule) {
+  main().catch((e) => fail(e.message || String(e)));
+}

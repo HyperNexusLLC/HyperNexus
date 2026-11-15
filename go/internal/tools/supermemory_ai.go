@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/controlplane"
@@ -13,7 +16,93 @@ import (
 
 // TN-native memory tool handlers.
 // These use GlobalVectorStore directly — same backend as the pi extension's tn_memory_store tool
-// and the /api/memory/add HTTP endpoint.
+// and the /api/memory/add HTTP endpoint, plus lightweight merge of .tormentnexus/agent_memory/memories.json
+// so offline scripts/memory_local.py entries are visible in search_memory.
+
+type localScriptMemoryEntry struct {
+	ID        string `json:"id"`
+	Content   string `json:"content"`
+	Namespace string `json:"namespace"`
+	CreatedAt string `json:"createdAt"`
+	Metadata  struct {
+		Title      string   `json:"title"`
+		Tags       []string `json:"tags"`
+		MemoryKind string   `json:"memoryKind"`
+	} `json:"metadata"`
+}
+
+var (
+	localScriptMemMu    sync.Mutex
+	localScriptMemPath  string
+	localScriptMemMtime time.Time
+	localScriptMemSize  int64
+	localScriptMemItems []localScriptMemoryEntry
+)
+
+func loadLocalScriptMemories() []localScriptMemoryEntry {
+	root := strings.TrimSpace(os.Getenv("HYPERNEXUS_WORKSPACE_ROOT"))
+	if root == "" {
+		root = strings.TrimSpace(os.Getenv("TORMENTNEXUS_WORKSPACE_ROOT"))
+	}
+	if root == "" {
+		if cwd, cwdErr := os.Getwd(); cwdErr == nil {
+			root = cwd
+		}
+	}
+	if root == "" {
+		return nil
+	}
+	p := filepath.Join(root, ".tormentnexus", "agent_memory", "memories.json")
+	st, statErr := os.Stat(p)
+	if statErr != nil || st.Size() > 8*1024*1024 {
+		return nil
+	}
+
+	localScriptMemMu.Lock()
+	defer localScriptMemMu.Unlock()
+	if p == localScriptMemPath && st.Size() == localScriptMemSize && st.ModTime().Equal(localScriptMemMtime) && localScriptMemItems != nil {
+		out := make([]localScriptMemoryEntry, len(localScriptMemItems))
+		copy(out, localScriptMemItems)
+		return out
+	}
+	raw, readErr := os.ReadFile(p)
+	if readErr != nil {
+		return nil
+	}
+	var snap struct {
+		Memories []localScriptMemoryEntry `json:"memories"`
+	}
+	if json.Unmarshal(raw, &snap) != nil {
+		return nil
+	}
+	localScriptMemPath = p
+	localScriptMemMtime = st.ModTime()
+	localScriptMemSize = st.Size()
+	localScriptMemItems = snap.Memories
+	out := make([]localScriptMemoryEntry, len(snap.Memories))
+	copy(out, snap.Memories)
+	return out
+}
+
+func unwrapMemoryDisplayContent(raw string) string {
+	var wrapped map[string]interface{}
+	if json.Unmarshal([]byte(raw), &wrapped) == nil {
+		if c, ok := wrapped["content"].(string); ok && c != "" {
+			return c
+		}
+	}
+	return raw
+}
+
+func truncatePreview(s string, maxChars int) string {
+	if maxChars <= 0 {
+		maxChars = 500
+	}
+	if len(s) > maxChars {
+		return s[:maxChars] + "..."
+	}
+	return s
+}
 
 // HandleAddMemory stores a memory in the L2 vault with full structured fields.
 // Supports: content, tags, category, importance, session_id.
@@ -42,7 +131,6 @@ func HandleAddMemory(ctx context.Context, args map[string]interface{}) (ToolResp
 		sessionID = "manual"
 	}
 
-	// Wrap content with metadata JSON (matching pi extension format)
 	wrapped := map[string]interface{}{
 		"content":   content,
 		"tags":      parseTags(tags),
@@ -69,18 +157,13 @@ func HandleAddMemory(ctx context.Context, args map[string]interface{}) (ToolResp
 		return err(fmt.Sprintf("store failed: %v", storeErr))
 	}
 
-	return ok(fmt.Sprintf("Memory stored (category: %s, tags: %s)", category, tags))
+	return ok(fmt.Sprintf("Memory stored (id: %s, category: %s, tags: %s)", record.ID, category, tags))
 }
 
 // HandleSearchMemory searches the L2 vault by keyword, with optional tag/category filter.
-// Supports: query, tag, category, limit, offset, includeCold.
+// Supports: query, tag, category, limit, offset, include_cold, max_chars.
 func HandleSearchMemory(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
 	query, _ := getString(args, "query")
-	if query == "" {
-		// Return recent memories instead of failing
-		query = ""
-	}
-
 	if GlobalVectorStore == nil {
 		return err("vector store not initialized")
 	}
@@ -93,12 +176,14 @@ func HandleSearchMemory(ctx context.Context, args map[string]interface{}) (ToolR
 	if offset < 0 {
 		offset = 0
 	}
+	maxChars, _ := getInt(args, "max_chars")
+	if maxChars <= 0 {
+		maxChars = 500
+	}
 	tagFilter, _ := getString(args, "tag")
 	categoryFilter, _ := getString(args, "category")
 	includeCold, _ := getBool(args, "include_cold")
 
-	// Empty query returns recent memories (schema contract) — the FTS path
-	// returns nothing for an empty term.
 	if query == "" {
 		recs, listErr := GlobalVectorStore.ListVault(ctx, limit+offset)
 		if listErr != nil {
@@ -125,18 +210,8 @@ func HandleSearchMemory(ctx context.Context, args map[string]interface{}) (ToolR
 		var sb strings.Builder
 		sb.WriteString(fmt.Sprintf("Found %d memories (showing %d)\n", len(filteredRecs), len(filteredRecs)))
 		for i, rec := range filteredRecs {
-			displayContent := rec.Content
-			var wrapped map[string]interface{}
-			if json.Unmarshal([]byte(rec.Content), &wrapped) == nil {
-				if c, ok := wrapped["content"].(string); ok {
-					displayContent = c
-				}
-			}
-			contentStr := displayContent
-			if len(contentStr) > 120 {
-				contentStr = contentStr[:120] + "..."
-			}
-			sb.WriteString(fmt.Sprintf("%d. [%s] %s\n", i+1, rec.Category, contentStr))
+			contentStr := truncatePreview(unwrapMemoryDisplayContent(rec.Content), maxChars)
+			sb.WriteString(fmt.Sprintf("%d. [%s] (id: %s) %s\n", i+1, rec.Category, rec.ID, contentStr))
 			if rec.Tags != "" {
 				sb.WriteString(fmt.Sprintf("   Tags: %s\n", rec.Tags))
 			}
@@ -144,7 +219,6 @@ func HandleSearchMemory(ctx context.Context, args map[string]interface{}) (ToolR
 		return ok(sb.String())
 	}
 
-	// Use FTS search via the memory store
 	db := GlobalVectorStore.DB()
 	ftsSearcher, ftsErr := memorystore.NewFTSMemorySearch(db)
 	if ftsErr != nil {
@@ -156,8 +230,8 @@ func HandleSearchMemory(ctx context.Context, args map[string]interface{}) (ToolR
 		return err(fmt.Sprintf("search failed: %v", searchErr))
 	}
 
-	// Apply tag/category filters post-hoc
-	filtered := make([]memorystore.FTSMemorySearchResult, 0)
+	filtered := make([]memorystore.FTSMemorySearchResult, 0, len(results.Results))
+	seenSig := make(map[string]bool, len(results.Results))
 	for _, r := range results.Results {
 		if tagFilter != "" && !strings.Contains(r.Record.Tags, tagFilter) {
 			continue
@@ -165,33 +239,141 @@ func HandleSearchMemory(ctx context.Context, args map[string]interface{}) (ToolR
 		if categoryFilter != "" && r.Record.Category != categoryFilter {
 			continue
 		}
+		disp := unwrapMemoryDisplayContent(r.Record.Content)
+		sig := disp
+		if len(sig) > 80 {
+			sig = sig[:80]
+		}
+		seenSig[strings.ToLower(strings.TrimSpace(sig))] = true
 		filtered = append(filtered, r)
 	}
 
-	// Return formatted results
+	// Merge matching local script memories (.tormentnexus/agent_memory/memories.json) if space remains
+	total := results.Total
+	if offset == 0 && len(filtered) < limit {
+		qLower := strings.ToLower(strings.TrimSpace(query))
+		qTokens := strings.Fields(qLower)
+		for _, lm := range loadLocalScriptMemories() {
+			if len(filtered) >= limit {
+				break
+			}
+			joinedTags := strings.Join(lm.Metadata.Tags, ",")
+			if tagFilter != "" && !strings.Contains(joinedTags, tagFilter) {
+				continue
+			}
+			cat := lm.Namespace
+			if cat == "" {
+				cat = "project"
+			}
+			if categoryFilter != "" && cat != categoryFilter {
+				continue
+			}
+			doc := strings.ToLower(lm.Metadata.Title + " " + lm.Content + " " + joinedTags)
+			matched := strings.Contains(doc, qLower)
+			if !matched && len(qTokens) > 0 {
+				matchedAll := true
+				for _, qt := range qTokens {
+					if !strings.Contains(doc, qt) {
+						matchedAll = false
+						break
+					}
+				}
+				matched = matchedAll
+			}
+			if !matched {
+				continue
+			}
+			disp := lm.Content
+			if lm.Metadata.Title != "" && !strings.Contains(lm.Content, lm.Metadata.Title) {
+				disp = lm.Metadata.Title + ": " + lm.Content
+			}
+			sig := disp
+			if len(sig) > 80 {
+				sig = sig[:80]
+			}
+			sigKey := strings.ToLower(strings.TrimSpace(sig))
+			if seenSig[sigKey] {
+				continue
+			}
+			seenSig[sigKey] = true
+			total++
+			filtered = append(filtered, memorystore.FTSMemorySearchResult{
+				Record: controlplane.L2VaultRecord{
+					ID:       "local-" + lm.ID,
+					Category: cat,
+					Tags:     joinedTags,
+					Content:  disp,
+				},
+				Tier: "local",
+			})
+		}
+	}
+
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Found %d memories (showing %d)\n", results.Total, len(filtered)))
+	sb.WriteString(fmt.Sprintf("Found %d memories (showing %d)\n", total, len(filtered)))
 	for i, r := range filtered {
 		rec := r.Record
-		// Try to extract content from wrapped JSON
-		displayContent := rec.Content
-		var wrapped map[string]interface{}
-		if err := json.Unmarshal([]byte(rec.Content), &wrapped); err == nil {
-			if c, ok := wrapped["content"].(string); ok {
-				displayContent = c
-			}
-		}
-		contentStr := displayContent
-		if len(contentStr) > 120 {
-			contentStr = contentStr[:120] + "..."
-		}
-		sb.WriteString(fmt.Sprintf("%d. [%s] %s\n", i+1, rec.Category, contentStr))
+		contentStr := truncatePreview(unwrapMemoryDisplayContent(rec.Content), maxChars)
+		sb.WriteString(fmt.Sprintf("%d. [%s] (id: %s) %s\n", i+1, rec.Category, rec.ID, contentStr))
 		if rec.Tags != "" {
 			sb.WriteString(fmt.Sprintf("   Tags: %s\n", rec.Tags))
 		}
 	}
 
 	return ok(sb.String())
+}
+
+// HandleMemoryFTSSearch executes fast ~5ms BM25 FTS5 search and returns structured JSON.
+func HandleMemoryFTSSearch(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	query, _ := getString(args, "query")
+	if query == "" {
+		query, _ = getString(args, "q")
+	}
+	if strings.TrimSpace(query) == "" {
+		return err("query is required")
+	}
+	if GlobalVectorStore == nil {
+		return err("vector store not initialized")
+	}
+	limit, _ := getInt(args, "limit")
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	offset, _ := getInt(args, "offset")
+	if offset < 0 {
+		offset = 0
+	}
+	includeCold, _ := getBool(args, "include_cold")
+
+	ftsSearcher, ftsErr := memorystore.NewFTSMemorySearch(GlobalVectorStore.DB())
+	if ftsErr != nil {
+		return err(fmt.Sprintf("fts init failed: %v", ftsErr))
+	}
+	resp, sErr := ftsSearcher.Search(ctx, query, includeCold, limit, offset)
+	if sErr != nil {
+		return err(fmt.Sprintf("fts search failed: %v", sErr))
+	}
+	items := make([]map[string]any, 0, len(resp.Results))
+	for _, r := range resp.Results {
+		items = append(items, map[string]any{
+			"id":        r.Record.ID,
+			"category":  r.Record.Category,
+			"kind":      r.Record.Kind,
+			"tags":      r.Record.Tags,
+			"content":   unwrapMemoryDisplayContent(r.Record.Content),
+			"score":     r.Score,
+			"tier":      r.Tier,
+			"createdAt": r.Record.CreatedAt.UTC().Format(time.RFC3339),
+		})
+	}
+	raw, _ := json.Marshal(map[string]any{
+		"total":   resp.Total,
+		"count":   len(items),
+		"offset":  resp.Offset,
+		"limit":   resp.Limit,
+		"results": items,
+	})
+	return ok(string(raw))
 }
 
 // HandleDeleteMemory removes a memory from the L2 vault by ID.
@@ -205,13 +387,10 @@ func HandleDeleteMemory(ctx context.Context, args map[string]interface{}) (ToolR
 		return err("vector store not initialized")
 	}
 
-	db := GlobalVectorStore.DB()
 	delErr := GlobalVectorStore.DeleteMemory(ctx, id)
 	if delErr != nil {
 		return err(fmt.Sprintf("delete failed: %v", delErr))
 	}
-	_ = db // rows + caches already handled by DeleteMemory
-	// (vec + fts cleanup included in DeleteMemory)
 
 	return ok(fmt.Sprintf("Memory %s deleted", id))
 }
@@ -232,7 +411,10 @@ func HandleMemoryStats(ctx context.Context, args map[string]interface{}) (ToolRe
 	var srCount int
 	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM spaced_repetition_metadata`).Scan(&srCount)
 
-	return ok(fmt.Sprintf("L2 Vault: %d | FTS indexed: %d | Spaced repetition: %d", vaultCount, ftsCount, srCount))
+	var scratchCount int
+	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM core_memory_scratchpad`).Scan(&scratchCount)
+
+	return ok(fmt.Sprintf("L2 Vault: %d | FTS indexed: %d | Scratchpad keys: %d | Spaced repetition: %d", vaultCount, ftsCount, scratchCount, srCount))
 }
 
 func parseTags(tagsStr string) []string {

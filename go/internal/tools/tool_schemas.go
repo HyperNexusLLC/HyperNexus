@@ -103,12 +103,74 @@ var nativeToolCatalog = map[string]ToolMeta{
 		Name:        "search_memory",
 		Description: "Search L2 vault memories by keyword with optional tag/category filters",
 		Schema: obj(map[string]any{
-			"query":         str("Search query (empty returns recent)"),
-			"tag":           str("Filter by tag substring"),
-			"category":      str("Filter by category"),
-			"limit":         integer("Max results (default 20)"),
-			"offset":        integer("Result offset"),
-			"include_cold":  boolean("Include L3 cold-archive hits"),
+			"query":        str("Search query (empty returns recent)"),
+			"tag":          str("Filter by tag substring"),
+			"category":     str("Filter by category"),
+			"limit":        integer("Max results (default 20)"),
+			"offset":       integer("Result offset"),
+			"include_cold": boolean("Include L3 cold-archive hits"),
+			"max_chars":    integer("Max preview chars per memory (default 500)"),
+		}),
+	},
+	"memory_fts_search": {
+		Name:        "memory_fts_search",
+		Description: "Fast BM25 FTS5 full-text search across L2/L3 memories returning structured JSON",
+		Schema: obj(map[string]any{
+			"query":        str("Search query (identifiers, versions, phrases, AND/OR/NOT)"),
+			"limit":        integer("Max results (default 20)"),
+			"offset":       integer("Result offset"),
+			"include_cold": boolean("Include L3 cold archive"),
+		}, "query"),
+	},
+	"repograph_search": {
+		Name:        "repograph_search",
+		Description: "Search codebase AST symbols via RepoGraph",
+		Schema: obj(map[string]any{
+			"query": str("Symbol name or search query"),
+			"limit": integer("Max results (default 20)"),
+		}, "query"),
+	},
+	"repograph_find_references": {
+		Name:        "repograph_find_references",
+		Description: "Find AST and import references to a symbol across the codebase",
+		Schema: obj(map[string]any{
+			"symbol": str("Symbol name to find references for"),
+			"limit":  integer("Max references (default 50)"),
+		}, "symbol"),
+	},
+	"repograph_definitions": {
+		Name:        "repograph_definitions",
+		Description: "Find exact AST symbol definitions in the codebase",
+		Schema: obj(map[string]any{
+			"symbol": str("Symbol name"),
+		}, "symbol"),
+	},
+	"repograph_stats": {
+		Name:        "repograph_stats",
+		Description: "Return RepoGraph node, edge, and file counts",
+		Schema:      obj(map[string]any{}),
+	},
+	"session_bus": {
+		Name:        "session_bus",
+		Description: "Cross-session coordination bus: register, sessions, send, inbox, reply, or thread",
+		Schema: obj(map[string]any{
+			"action":      str("register | sessions | send | inbox | reply | thread"),
+			"id":          str("Session ID (for register, inbox, thread)"),
+			"harness":     str("Harness name (for register)"),
+			"thread":      str("Optional thread label (for register)"),
+			"transport":   str("Transport kind (default bus)"),
+			"from":        str("Sender session ID (for send, reply)"),
+			"to":          str("Recipient session ID or * (for send, reply)"),
+			"text":        str("Message or reply body (for send, reply)"),
+			"in_reply_to": str("Message ID being acknowledged (for reply)"),
+			"status":      str("DONE | BLOCKED | INFO (for reply, default INFO)"),
+		}, "action"),
+	},
+	"harness_doctor": {
+		Name:        "harness_doctor",
+		Description: "Inspect 39-harness / 33-matrix readiness from the HyperNexus kernel",
+		Schema: obj(map[string]any{
+			"harness": str("Optional harness ID filter"),
 		}),
 	},
 	"delete_memory": {

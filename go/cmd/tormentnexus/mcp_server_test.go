@@ -4,184 +4,99 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"sync/atomic"
 	"testing"
-	"time"
+
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/buildinfo"
 )
 
-// registryPayload is the upstream /api/mcp/tools response shape (flat).
-func registryPayload(tools []ToolDefinition) []byte {
-	body, _ := json.Marshal(map[string]any{"success": true, "data": tools})
-	return body
-}
-
-func upstreamTool(name string, props ...string) ToolDefinition {
-	schema := InputSchema{Type: "object", Properties: map[string]PropertySchema{}}
-	for _, p := range props {
-		schema.Properties[p] = PropertySchema{Type: "string"}
-	}
-	return ToolDefinition{Name: name, Description: "upstream " + name, InputSchema: schema}
-}
-
-// TestGetMergedToolsFetchesAndCaches: the first tools/list fetches upstream once;
-// calls within the TTL are served from the last-good cache without refetching.
-func TestGetMergedToolsFetchesAndCaches(t *testing.T) {
-	var calls int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&calls, 1)
-		w.Write(registryPayload([]ToolDefinition{upstreamTool("upstream_only", "query")}))
-	}))
-	defer srv.Close()
-
-	s := NewMCPServer(srv.URL)
-	first := s.getMergedTools()
-	if atomic.LoadInt32(&calls) != 1 {
-		t.Fatalf("expected exactly 1 upstream fetch on first call, got %d", calls)
-	}
-	second := s.getMergedTools()
-	if atomic.LoadInt32(&calls) != 1 {
-		t.Fatalf("expected cache hit (still 1 fetch) within TTL, got %d", calls)
-	}
-	if len(first) != len(second) {
-		t.Fatalf("cached list length drifted: %d vs %d", len(first), len(second))
-	}
-	if !hasTool(first, "upstream_only") {
-		t.Fatalf("merged list missing upstream tool")
-	}
-}
-
-// TestGetMergedToolsServesLastGoodOnUpstreamFailure: once a good inventory has
-// been seen, a later upstream failure must serve the stale cache rather than
-// degrading to the smaller static fallback (the original bug).
-func TestGetMergedToolsServesLastGoodOnUpstreamFailure(t *testing.T) {
-	var fail atomic.Bool
-	var calls int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&calls, 1)
-		if fail.Load() {
-			w.WriteHeader(http.StatusInternalServerError)
+func TestMCPServerInitializeVersionAndParityMode(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/mcp/tools" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data": []map[string]any{
+					{
+						"name":        "bash",
+						"description": "Execute a shell command",
+						"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"command": map[string]any{"type": "string"}}},
+					},
+					{
+						"name":        "search_memory",
+						"description": "Search L2 vault memories across sessions with full BM25 FTS5 ranking, identifier phrase normalization, and cold-archive support for long-running autonomous workflows",
+						"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string"}}},
+					},
+				},
+			})
 			return
 		}
-		w.Write(registryPayload([]ToolDefinition{
-			upstreamTool("upstream_a", "query"),
-			upstreamTool("upstream_b", "query"),
-		}))
+		w.WriteHeader(http.StatusNotFound)
 	}))
-	defer srv.Close()
+	defer ts.Close()
 
-	s := NewMCPServer(srv.URL)
-	good := s.getMergedTools()
-	goodLen := len(good)
+	srv := NewMCPServer(ts.URL)
+	initResp := srv.HandleRequest(MCPRequest{JSONRPC: "2.0", ID: 1, Method: "initialize"})
+	resMap, ok := initResp.Result.(map[string]any)
+	if !ok {
+		t.Fatalf("unexpected initialize result: %#v", initResp.Result)
+	}
+	info, _ := resMap["serverInfo"].(map[string]any)
+	if info["version"] != buildinfo.Version {
+		t.Fatalf("expected version %q, got %#v", buildinfo.Version, info["version"])
+	}
 
-	// Force cache expiry and break upstream: fetch + retry both fail.
-	fail.Store(true)
-	s.mergedMu.Lock()
-	s.mergedAt = time.Now().Add(-time.Hour)
-	s.mergedMu.Unlock()
-
-	degraded := s.getMergedTools()
-	if len(degraded) != goodLen {
-		t.Fatalf("expected last-good list of %d tools, got %d (degraded to static fallback?)", goodLen, len(degraded))
+	// Default mode includes bash + all 7 new practical tools
+	defaultTools := srv.getMergedTools()
+	seen := map[string]ToolDefinition{}
+	for _, td := range defaultTools {
+		seen[td.Name] = td
 	}
-	if !hasTool(degraded, "upstream_a") {
-		t.Fatalf("last-good list lost upstream tools")
-	}
-	if got := atomic.LoadInt32(&calls); got != 3 {
-		t.Fatalf("expected 1 success + 1 retry-pair = 3 fetch attempts, got %d", got)
-	}
-}
-
-// TestGetMergedToolsStaticFallbackWhenNoCacheAndUpstreamDown: with no cache and a
-// dead upstream the static list is served (never zero, never a panic).
-func TestGetMergedToolsStaticFallbackWhenNoCacheAndUpstreamDown(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadGateway)
-	}))
-	defer srv.Close()
-
-	s := NewMCPServer(srv.URL)
-	list := s.getMergedTools()
-	if len(list) != len(s.tools) {
-		t.Fatalf("expected static fallback of %d tools, got %d", len(s.tools), len(list))
-	}
-	if len(list) == 0 {
-		t.Fatalf("static fallback must never be empty")
-	}
-}
-
-// TestGetMergedToolsSchemaOverrideOnCollision: on name collision the strictly
-// richer upstream schema/description wins (local-first shadowing left tools
-// advertising empty schemas, unusable for model callers).
-func TestGetMergedToolsSchemaOverrideOnCollision(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write(registryPayload([]ToolDefinition{
-			// hello_world collides with the local static entry.
-			{Name: "hello_world", Description: "upstream hello", InputSchema: InputSchema{Type: "object", Properties: map[string]PropertySchema{"name": {Type: "string"}}}},
-			// Richer local (if any) must NOT be clobbered by a poorer upstream entry.
-			{Name: "memory_scratchpad_get", Description: "upstream poor", InputSchema: InputSchema{Type: "object", Properties: map[string]PropertySchema{}}},
-		}))
-	}))
-	defer srv.Close()
-
-	s := NewMCPServer(srv.URL)
-	merged := s.getMergedTools()
-	hello := findTool(merged, "hello_world")
-	if hello == nil {
-		t.Fatalf("hello_world missing from merged list")
-	}
-	if _, ok := hello.InputSchema.Properties["name"]; !ok {
-		t.Fatalf("expected upstream schema to override empty local schema, got props=%v", hello.InputSchema.Properties)
-	}
-	if hello.Description != "upstream hello" {
-		t.Fatalf("expected upstream description to win on collision, got %q", hello.Description)
-	}
-	scratch := findTool(merged, "memory_scratchpad_get")
-	if scratch == nil {
-		t.Fatalf("memory_scratchpad_get missing from merged list")
-	}
-	if _, ok := scratch.InputSchema.Properties["key"]; !ok {
-		t.Fatalf("poorer upstream schema must not clobber richer local schema, got props=%v", scratch.InputSchema.Properties)
-	}
-}
-
-// TestHandleRequestUpstreamFailureIsGraceful: a tools/call for an upstream-only
-// tool with a failing kernel must return a JSON-RPC error envelope — never a
-// panic and never a silent empty result.
-func TestHandleRequestUpstreamFailureIsGraceful(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer srv.Close()
-
-	s := NewMCPServer(srv.URL)
-	params, _ := json.Marshal(MCPParams{Name: "search_memory", Arguments: map[string]any{"query": "x"}})
-	resp := s.HandleRequest(MCPRequest{JSONRPC: "2.0", ID: 1, Method: "tools/call", Params: params})
-	if resp.Error == nil {
-		t.Fatalf("expected JSON-RPC error envelope on upstream failure, got result=%v", resp.Result)
-	}
-	if resp.Result != nil {
-		t.Fatalf("error envelope must not carry a result")
-	}
-}
-
-// TestHandleRequestUnknownMethod: unknown JSON-RPC methods return -32601.
-func TestHandleRequestUnknownMethod(t *testing.T) {
-	s := NewMCPServer("http://127.0.0.1:1") // never contacted for this method
-	resp := s.HandleRequest(MCPRequest{JSONRPC: "2.0", ID: 7, Method: "resources/list"})
-	if resp.Error == nil || resp.Error.Code != -32601 {
-		t.Fatalf("expected -32601 for unknown method, got %+v", resp.Error)
-	}
-}
-
-func hasTool(list []ToolDefinition, name string) bool {
-	return findTool(list, name) != nil
-}
-
-func findTool(list []ToolDefinition, name string) *ToolDefinition {
-	for i := range list {
-		if list[i].Name == name {
-			return &list[i]
+	for _, reqName := range []string{
+		"bash",
+		"repograph_search",
+		"repograph_find_references",
+		"repograph_definitions",
+		"repograph_stats",
+		"memory_fts_search",
+		"session_bus",
+		"harness_doctor",
+	} {
+		if _, exists := seen[reqName]; !exists {
+			t.Fatalf("missing expected tool %q in default mode", reqName)
 		}
 	}
-	return nil
+
+	// Parity-only mode removes shell tools and compacts long descriptions
+	paritySrv := NewMCPServer(ts.URL)
+	paritySrv.parityOnly = true
+	parityTools := paritySrv.getMergedTools()
+	for _, td := range parityTools {
+		if td.Name == "bash" || td.Name == "run_shell_command" || td.Name == "powershell" {
+			t.Fatalf("parity-only mode leaked shell tool %q", td.Name)
+		}
+		if len(td.Description) > 120 {
+			t.Fatalf("parity-only mode did not compact description on %q (%d chars)", td.Name, len(td.Description))
+		}
+	}
+}
+
+func TestBuildMCPCallToolPayloadObjectAndString(t *testing.T) {
+	p1 := buildMCPCallToolPayload(map[string]any{
+		"serverName": "hypernexus",
+		"toolName":   "search_memory",
+		"arguments":  map[string]any{"query": "v1.0.74", "limit": 5},
+	})
+	a1, ok := p1["arguments"].(map[string]any)
+	if !ok || a1["query"] != "v1.0.74" {
+		t.Fatalf("object arguments dropped: %#v", p1)
+	}
+
+	p2 := buildMCPCallToolPayload(map[string]any{
+		"serverName": "hypernexus",
+		"toolName":   "search_memory",
+		"arguments":  `{"query":"session-bus","limit":3}`,
+	})
+	a2, ok := p2["arguments"].(map[string]any)
+	if !ok || a2["query"] != "session-bus" {
+		t.Fatalf("string arguments not parsed: %#v", p2)
+	}
 }

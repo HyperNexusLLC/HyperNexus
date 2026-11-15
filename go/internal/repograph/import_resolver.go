@@ -27,12 +27,17 @@ func (rgs *RepoGraphService) resolveGoImport(g *Graph, importPath string) string
 
 		if g != nil {
 			targetPkg := filepath.Base(internalPath)
+			cleanInternal := filepath.ToSlash(internalPath)
 
 			for _, node := range g.Nodes {
-				if node.Type == NodeFile && node.Package == targetPkg {
-					if strings.Contains(node.Path, internalPath) {
-						return "file:" + node.Path
-					}
+				if node.Type != NodeFile {
+					continue
+				}
+				nodeDir := filepath.ToSlash(filepath.Dir(node.Path))
+				if (node.Package == targetPkg && strings.Contains(node.Path, cleanInternal)) ||
+					nodeDir == cleanInternal ||
+					strings.HasSuffix(nodeDir, "/"+cleanInternal) {
+					return "file:" + node.Path
 				}
 			}
 		}

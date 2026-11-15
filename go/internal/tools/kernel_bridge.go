@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -127,3 +128,105 @@ func HandleInspectWindowUI(ctx context.Context, args map[string]interface{}) (To
 	}
 	return ok(out)
 }
+
+// HandleSessionBus — session_bus: register, sessions, send, inbox, reply, or thread.
+func HandleSessionBus(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	action := strings.ToLower(strings.TrimSpace(strArg(args, "action")))
+	switch action {
+	case "register":
+		id := strArg(args, "id")
+		harness := strArg(args, "harness")
+		if id == "" || harness == "" {
+			return err("id and harness are required for action=register")
+		}
+		return kernelPost("/api/sessions/bus/register", map[string]any{
+			"id":        id,
+			"harness":   harness,
+			"thread":    strArg(args, "thread"),
+			"transport": strArg(args, "transport"),
+		}, 10*time.Second)
+	case "sessions":
+		return kernelGet("/api/sessions/bus/sessions")
+	case "send":
+		from := strArg(args, "from")
+		to := strArg(args, "to")
+		text := strArg(args, "text")
+		if from == "" || to == "" || text == "" {
+			return err("from, to, and text are required for action=send")
+		}
+		return kernelPost("/api/sessions/bus/send", map[string]any{
+			"from": from,
+			"to":   to,
+			"text": text,
+		}, 10*time.Second)
+	case "inbox":
+		id := strArg(args, "id")
+		if id == "" {
+			return err("id is required for action=inbox")
+		}
+		return kernelGet("/api/sessions/bus/inbox?id=" + url.QueryEscape(id))
+	case "reply":
+		from := strArg(args, "from")
+		to := strArg(args, "to")
+		text := strArg(args, "text")
+		if from == "" || to == "" || text == "" {
+			return err("from, to, and text are required for action=reply")
+		}
+		status := strArg(args, "status")
+		if status == "" {
+			status = "INFO"
+		}
+		return kernelPost("/api/sessions/bus/reply", map[string]any{
+			"from":      from,
+			"to":        to,
+			"inReplyTo": strArg(args, "in_reply_to", "inReplyTo"),
+			"status":    status,
+			"text":      text,
+		}, 10*time.Second)
+	case "thread":
+		id := strArg(args, "id")
+		if id == "" {
+			return err("id is required for action=thread")
+		}
+		return kernelGet("/api/sessions/bus/thread?id=" + url.QueryEscape(id))
+	default:
+		return err("invalid action; expected register, sessions, send, inbox, reply, or thread")
+	}
+}
+
+// HandleHarnessDoctor — harness_doctor: inspect 39-harness / 33-matrix readiness.
+func HandleHarnessDoctor(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	filter := strings.ToLower(strings.TrimSpace(strArg(args, "harness")))
+	resp, gErr := kernelGet("/api/harness/doctor")
+	if gErr != nil || filter == "" || len(resp.Content) == 0 {
+		return resp, gErr
+	}
+	var parsed map[string]any
+	if json.Unmarshal([]byte(resp.Content[0].Text), &parsed) != nil {
+		return resp, nil
+	}
+	data, _ := parsed["data"].(map[string]any)
+	harnesses, _ := data["harnesses"].([]any)
+	if len(harnesses) == 0 {
+		return resp, nil
+	}
+	matched := make([]any, 0)
+	for _, h := range harnesses {
+		if hm, ok := h.(map[string]any); ok {
+			id, _ := hm["id"].(string)
+			name, _ := hm["name"].(string)
+			if strings.Contains(strings.ToLower(id), filter) || strings.Contains(strings.ToLower(name), filter) {
+				matched = append(matched, hm)
+			}
+		}
+	}
+	raw, _ := json.Marshal(map[string]any{
+		"filter":    filter,
+		"count":     len(matched),
+		"harnesses": matched,
+		"summary":   data["summary"],
+		"matrix33":  data["matrix33"],
+	})
+	return ok(string(raw))
+}
+

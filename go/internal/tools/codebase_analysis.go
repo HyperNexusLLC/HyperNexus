@@ -259,3 +259,92 @@ func lightweightSymbolSearchCtx(ctx context.Context, query string, limit int) (T
 	data, _ := json.Marshal(results)
 	return ok(string(data))
 }
+
+// HandleRepographSearch — repograph_search: symbol search over RepoGraph (satisfies AGENTS.md Mandate #2).
+func HandleRepographSearch(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	query, _ := getString(args, "query")
+	if query == "" {
+		query, _ = getString(args, "symbol")
+	}
+	if strings.TrimSpace(query) == "" {
+		return err("query is required")
+	}
+	limit, _ := getInt(args, "limit")
+	if limit <= 0 {
+		limit = 20
+	}
+	return HandleCodebaseSearch(ctx, map[string]interface{}{
+		"query": query,
+		"mode":  "symbols",
+		"limit": limit,
+	})
+}
+
+// HandleRepographFindReferences — repograph_find_references: AST symbol/import reference lookup (satisfies AGENTS.md Mandate #2).
+func HandleRepographFindReferences(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	symbol, _ := getString(args, "symbol")
+	if symbol == "" {
+		symbol, _ = getString(args, "query")
+	}
+	if strings.TrimSpace(symbol) == "" {
+		return err("symbol is required")
+	}
+	limit, _ := getInt(args, "limit")
+	if limit <= 0 {
+		limit = 50
+	}
+	if errBuild := ensureGraphBuilt(ctx); errBuild != nil {
+		return HandleGrep(ctx, map[string]interface{}{"pattern": symbol})
+	}
+	refs := GlobalRepoGraph.FindReferences(symbol)
+	if limit > 0 && len(refs) > limit {
+		refs = refs[:limit]
+	}
+	raw, e := json.Marshal(refs)
+	if e != nil {
+		return err(fmt.Sprintf("marshal references: %v", e))
+	}
+	return ok(string(raw))
+}
+
+// HandleRepographDefinitions — repograph_definitions: exact AST symbol definition lookup.
+func HandleRepographDefinitions(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	symbol, _ := getString(args, "symbol")
+	if symbol == "" {
+		symbol, _ = getString(args, "query")
+	}
+	if strings.TrimSpace(symbol) == "" {
+		return err("symbol is required")
+	}
+	return HandleCodebaseSearch(ctx, map[string]interface{}{
+		"query": symbol,
+		"mode":  "definitions",
+	})
+}
+
+// HandleRepographStats — repograph_stats: returns current indexed graph statistics.
+func HandleRepographStats(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	_ = ensureGraphBuilt(ctx)
+	if GlobalRepoGraph == nil {
+		return err("GlobalRepoGraph is not initialized")
+	}
+	g := GlobalRepoGraph.GetGraph()
+	if g == nil {
+		raw, _ := json.Marshal(map[string]any{"built": false, "nodeCount": 0, "edgeCount": 0, "fileCount": 0})
+		return ok(string(raw))
+	}
+	files := 0
+	for _, n := range g.Nodes {
+		if n.Type == repograph.NodeFile {
+			files++
+		}
+	}
+	raw, _ := json.Marshal(map[string]any{
+		"built":     true,
+		"nodeCount": len(g.Nodes),
+		"edgeCount": len(g.Edges),
+		"fileCount": files,
+	})
+	return ok(string(raw))
+}
+
