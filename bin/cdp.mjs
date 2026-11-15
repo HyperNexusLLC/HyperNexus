@@ -4,9 +4,12 @@ import { readFileSync } from "node:fs";
 const [,, url, jsArg] = process.argv;
 // @file avoids shell-quoting mangling (PowerShell turned \"1+1\" into \1+1).
 const js = jsArg.startsWith("@") ? readFileSync(jsArg.slice(1), "utf8") : jsArg;
+const DEFAULT_MUSE_URL = process.env.MUSE_THREAD_URL || "https://muse.ai/thread/8f3e8782-3a1b-4afe-8520-2c81819e195b";
+const wantUrl = (!url || url === "muse.ai") ? DEFAULT_MUSE_URL : url;
 const tabs = JSON.parse(execSync("curl.exe -s -m 10 http://127.0.0.1:9222/json").toString());
-const tab = tabs.find((t) => t.type === "page" && (t.url.includes("muse.ai") || t.url.includes(url)));
-if (!tab) { console.error("muse tab not found"); process.exit(1); }
+const tab = tabs.find((t) => t.type === "page" && t.url.includes(wantUrl))
+  || tabs.find((t) => t.type === "page" && t.url.includes("muse.ai"));
+if (!tab) { console.error(`cdp tab not found for ${wantUrl}`); process.exit(1); }
 const ws = new WebSocket(tab.webSocketDebuggerUrl);
 ws.onopen = () => {
   ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: js, awaitPromise: true, returnByValue: true } }));

@@ -3,9 +3,16 @@ import { execSync } from "child_process";
 import { readFileSync } from "node:fs";
 const rawArg = process.argv.slice(2).join(" ");
 const msg = rawArg.startsWith("@") ? readFileSync(rawArg.slice(1), "utf8").trim() : rawArg;
-const tabs = JSON.parse(execSync("curl.exe -s -m 10 http://127.0.0.1:9222/json").toString());
-const tab = tabs.find((t) => t.type === "page" && t.url.includes("muse.ai"));
-if (!tab) { console.error("muse tab not found"); process.exit(1); }
+const MUSE_THREAD_URL = process.env.MUSE_THREAD_URL || "https://muse.ai/thread/8f3e8782-3a1b-4afe-8520-2c81819e195b";
+let tabs = JSON.parse(execSync("curl.exe -s -m 10 http://127.0.0.1:9222/json").toString());
+let tab = tabs.find((t) => t.type === "page" && t.url.includes(MUSE_THREAD_URL));
+if (!tab) {
+  execSync(`curl.exe -s -m 15 -X PUT "http://127.0.0.1:9222/json/new?${MUSE_THREAD_URL}"`);
+  await new Promise((r) => setTimeout(r, 4000));
+  tabs = JSON.parse(execSync("curl.exe -s -m 10 http://127.0.0.1:9222/json").toString());
+  tab = tabs.find((t) => t.type === "page" && t.url.includes(MUSE_THREAD_URL));
+}
+if (!tab) { console.error(`muse thread tab not found: ${MUSE_THREAD_URL}`); process.exit(1); }
 const ws = new WebSocket(tab.webSocketDebuggerUrl);
 // Synchronous expression (NO setTimeout / awaitPromise): background tabs throttle
 // setTimeout, which would hang the evaluate. Set value -> input -> Enter.
