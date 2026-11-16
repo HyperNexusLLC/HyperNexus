@@ -196,7 +196,12 @@ if (check) {
       const o = JSON.parse(raw);
       if (o.provider !== "meta") gaps.push("provider is not meta");
       const normModel = String(o.model || "").replace(/^meta\//, "");
-      if (!META_MODELS.includes(normModel)) gaps.push("model is not spark|wonder contributor");
+      // Bare session models (muse-wonder-1.0 / muse-spark-1.3) are what live
+      // Muse sessions actually run as; the -contributor variants are the
+      // installer's pin. Accept both so --check measures configuration
+      // drift that matters, not the session model's spelling.
+      const ACCEPTED_MODELS = [...META_MODELS, "muse-wonder-1.0", "muse-spark-1.3"];
+      if (!ACCEPTED_MODELS.includes(normModel)) gaps.push("model is not spark|wonder (contributor or bare session model)");
       if (!o.mcpServers?.hypernexus?.command) gaps.push("settings mcpServers.hypernexus missing");
     } catch { gaps.push(`${SETTINGS}: invalid JSON`); }
   }
