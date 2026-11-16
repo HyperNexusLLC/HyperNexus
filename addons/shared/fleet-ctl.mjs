@@ -17,9 +17,10 @@
  *   node addons/shared/fleet-ctl.mjs sessions [--harness <harness>]
  *   node addons/shared/fleet-ctl.mjs assign --from <coord-id> --to <worker-id> [--harness <harness>] [--model <model>] --task "..."
  *   node addons/shared/fleet-ctl.mjs broadcast --from <coord-id> [--harness <harness|*>] [--model <model>] --task "..."
- *   node addons/shared/fleet-ctl.mjs inbox --id <worker-id>
+ *   node addons/shared/fleet-ctl.mjs inbox --id <worker-id> [--limit <n>] [--since <dur>] [--exclude-self]
+ *   node addons/shared/fleet-ctl.mjs ack --id <worker-id> [--msg <msg-id> | --all] [--since <dur>]
  *   node addons/shared/fleet-ctl.mjs report --from <worker-id> --to <coord-id> [--in-reply-to <msg-id>] [--status DONE|BLOCKED|INFO] --text "..."
- *   node addons/shared/fleet-ctl.mjs collect --id <coord-id> [--harness <harness>]
+ *   node addons/shared/fleet-ctl.mjs collect --id <coord-id> [--harness <harness>] [--since <dur>]
  *   node addons/shared/fleet-ctl.mjs self-test
  *
  * Zero native shell tool schemas or secret values are ever emitted (Meta 403 guard).
@@ -231,6 +232,34 @@ async function cmdDoctor() {
   if (!report.ok) process.exit(1);
 }
 
+async function busFast(method, subpath, body) {
+  try {
+    const r = await kernelReq(method, `/api/sessions/bus/${subpath}`, body);
+    if (r.status === 200 && r.data?.ok) return r.data;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function parseSinceMs(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return 0;
+  if (/^\d+$/.test(s)) {
+    const n = Number(s);
+    return n < 100_000_000_000 ? n * 1000 : n;
+  }
+  const m = s.match(/^(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)$/i);
+  if (m) {
+    const val = Number(m[1]);
+    const unit = m[2].toLowerCase();
+    const mult = unit === "ms" ? 1 : unit === "s" ? 1000 : unit === "m" ? 60_000 : unit === "h" ? 3_600_000 : 86_400_000;
+    return Date.now() - Math.round(val * mult);
+  }
+  const parsed = Date.parse(s);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 async function cmdRegister() {
   const id = opt("--id");
   const hIn = opt("--harness") || "pi-cli";
@@ -248,19 +277,35 @@ async function cmdRegister() {
     transport: "bus",
     ts: Date.now(),
   };
-  await scratchSet(`bus:reg:${id}`, rec);
-  out({ ok: true, registered: rec });
+  const fast = await busFast("POST", "register", rec);
+  if (!fast) {
+    await scratchSet(`bus:reg:${id}`, rec);
+  }
+  out({ ok: true, registered: rec, via: fast ? "bus" : "scratch" });
 }
 
 async function cmdSessions() {
   const filterHarness = opt("--harness");
   const resolved = filterHarness ? resolveHarness(filterHarness) : null;
+  const qs = resolved ? `?harness=${encodeURIComponent(resolved.id)}` : "";
+  const fast = await busFast("GET", `sessions${qs}`);
+  if (fast && Array.isArray(fast.sessions)) {
+    let sessions = fast.sessions;
+    if (resolved && sessions.length === 0) {
+      const allFast = await busFast("GET", "sessions");
+      if (allFast && Array.isArray(allFast.sessions)) {
+        sessions = allFast.sessions.filter((s) => s.harness === resolved.id || s.addon === resolved.addon || s.harness === filterHarness);
+      }
+    }
+    out({ ok: true, count: sessions.length, filter: resolved ? resolved.id : null, sessions, via: "bus" });
+    return;
+  }
   const map = await scratchMap();
   let sessions = scratchRows(map, "bus:reg:");
   if (resolved) {
     sessions = sessions.filter((s) => s.harness === resolved.id || s.addon === resolved.addon || s.harness === filterHarness);
   }
-  out({ ok: true, count: sessions.length, filter: resolved ? resolved.id : null, sessions });
+  out({ ok: true, count: sessions.length, filter: resolved ? resolved.id : null, sessions, via: "scratch" });
 }
 
 async function cmdAssign() {
@@ -272,18 +317,23 @@ async function cmdAssign() {
   const hIn = opt("--harness");
   const resolved = hIn ? resolveHarness(hIn) : null;
   const model = opt("--model") || MODELS[0];
-  const map = await scratchMap();
-  if (!map[`bus:reg:${to}`] && resolved) {
-    await scratchSet(`bus:reg:${to}`, {
-      id: to,
-      harness: resolved.id,
-      addon: resolved.addon,
-      model,
-      role: "worker",
-      thread: to,
-      transport: "bus",
-      ts: Date.now(),
-    });
+  if (resolved) {
+    const regFast = await busFast("GET", "sessions");
+    const known = regFast && Array.isArray(regFast.sessions) && regFast.sessions.some((s) => s.id === to);
+    if (!known) {
+      const regRec = {
+        id: to,
+        harness: resolved.id,
+        addon: resolved.addon,
+        model,
+        role: "worker",
+        thread: to,
+        transport: "bus",
+        ts: Date.now(),
+      };
+      const rFast = await busFast("POST", "register", regRec);
+      if (!rFast) await scratchSet(`bus:reg:${to}`, regRec);
+    }
   }
   const msgId = `bm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const msg = {
@@ -295,8 +345,11 @@ async function cmdAssign() {
     text: task,
     ts: Date.now(),
   };
-  await scratchSet(`bus:msg:${msgId}`, msg);
-  out({ ok: true, assigned: msg });
+  const sFast = await busFast("POST", "send", msg);
+  if (!sFast) {
+    await scratchSet(`bus:msg:${msgId}`, msg);
+  }
+  out({ ok: true, assigned: msg, via: sFast ? "bus" : "scratch" });
 }
 
 async function cmdBroadcast() {
@@ -305,22 +358,26 @@ async function cmdBroadcast() {
   const task = opt("--task") || opt("--text");
   if (!task) fail("broadcast requires --task \"...\"");
   const model = opt("--model") || MODELS[0];
-  const map = await scratchMap();
   if (targetHarness === "*") {
     const msgId = `bm-${Date.now().toString(36)}-all`;
     const msg = { msg: msgId, from, to: "*", model, text: task, ts: Date.now() };
-    await scratchSet(`bus:msg:${msgId}`, msg);
-    out({ ok: true, broadcast: "*", msg: msgId });
+    const sFast = await busFast("POST", "send", msg);
+    if (!sFast) {
+      await scratchSet(`bus:msg:${msgId}`, msg);
+    }
+    out({ ok: true, broadcast: "*", msg: msgId, via: sFast ? "bus" : "scratch" });
     return;
   }
   const resolved = resolveHarness(targetHarness);
-  const targets = scratchRows(map, "bus:reg:").filter(
+  const regFast = await busFast("GET", "sessions");
+  const allRegs = regFast && Array.isArray(regFast.sessions) ? regFast.sessions : scratchRows(await scratchMap(), "bus:reg:");
+  const targets = allRegs.filter(
     (s) => (s.harness === resolved.id || s.addon === resolved.addon) && s.id !== from
   );
   const sent = [];
   for (const t of targets) {
     const msgId = `bm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    await scratchSet(`bus:msg:${msgId}`, {
+    const payload = {
       msg: msgId,
       from,
       to: t.id,
@@ -328,7 +385,9 @@ async function cmdBroadcast() {
       model,
       text: task,
       ts: Date.now(),
-    });
+    };
+    const sFast = await busFast("POST", "send", payload);
+    if (!sFast) await scratchSet(`bus:msg:${msgId}`, payload);
     sent.push({ to: t.id, msg: msgId });
   }
   out({ ok: true, harness: resolved.id, count: sent.length, sent });
@@ -337,13 +396,80 @@ async function cmdBroadcast() {
 async function cmdInbox() {
   const id = opt("--id");
   if (!id) fail("inbox requires --id <session-id>");
+  const limit = Number(opt("--limit") || 0);
+  const sinceRaw = opt("--since") || "";
+  const excludeSelf = process.argv.includes("--exclude-self");
+  const qs = new URLSearchParams({ id });
+  if (limit > 0) qs.set("limit", String(limit));
+  if (sinceRaw) qs.set("since", sinceRaw);
+  if (excludeSelf) qs.set("excludeSelf", "1");
+  const fast = await busFast("GET", `inbox?${qs.toString()}`);
+  if (fast && Array.isArray(fast.messages)) {
+    out({ ok: true, id, pending: fast.pending ?? fast.messages.length, totalPending: fast.totalPending, messages: fast.messages, via: "bus" });
+    return;
+  }
   const map = await scratchMap();
   const outs = scratchRows(map, "bus:out:");
-  const replied = new Set(outs.map((o) => o.inReplyTo).filter(Boolean));
-  const messages = scratchRows(map, "bus:msg:").filter(
-    (m) => (m.to === id || m.to === "*") && (!replied.has(m.msg) || m.to === "*")
-  );
-  out({ ok: true, id, pending: messages.length, messages });
+  const repliedAny = new Set(outs.map((o) => o.inReplyTo).filter(Boolean));
+  const repliedByMe = new Set(outs.filter((o) => o.from === id && o.inReplyTo).map((o) => o.inReplyTo));
+  const ackedByMe = new Set(scratchRows(map, `bus:ack:${id}:`).map((a) => a.msg).filter(Boolean));
+  const sinceMs = parseSinceMs(sinceRaw);
+  let messages = scratchRows(map, "bus:msg:").filter((m) => {
+    if (m.to !== id && m.to !== "*") return false;
+    if (excludeSelf && m.from === id) return false;
+    if (sinceMs > 0 && (m.ts || 0) < sinceMs) return false;
+    if (ackedByMe.has(m.msg)) return false;
+    if (m.to === "*") return !repliedByMe.has(m.msg);
+    return !repliedAny.has(m.msg);
+  }).sort((a, b) => (a.ts || 0) - (b.ts || 0));
+  const totalPending = messages.length;
+  if (limit > 0 && messages.length > limit) messages = messages.slice(-limit);
+  out({ ok: true, id, pending: messages.length, totalPending, messages, via: "scratch" });
+}
+
+async function cmdAck() {
+  const id = opt("--id");
+  if (!id) fail("ack requires --id <session-id>");
+  const msg = opt("--msg") || "";
+  const all = process.argv.includes("--all") || msg === "*" || msg === "all";
+  const since = opt("--since") || "";
+  const excludeSelf = process.argv.includes("--exclude-self");
+  if (!msg && !all) fail("ack requires --msg <msg-id> or --all");
+  const fast = await busFast("POST", "ack", {
+    id,
+    ...(msg && !all ? { msg } : {}),
+    ...(all ? { all: true } : {}),
+    ...(since ? { since } : {}),
+    ...(excludeSelf ? { excludeSelf: true } : {}),
+  });
+  if (fast) {
+    out(fast);
+    return;
+  }
+  const map = await scratchMap();
+  const targets = [];
+  if (msg && !all) {
+    targets.push(msg);
+  } else {
+    const outs = scratchRows(map, "bus:out:");
+    const repliedAny = new Set(outs.map((o) => o.inReplyTo).filter(Boolean));
+    const repliedByMe = new Set(outs.filter((o) => o.from === id && o.inReplyTo).map((o) => o.inReplyTo));
+    const ackedByMe = new Set(scratchRows(map, `bus:ack:${id}:`).map((a) => a.msg).filter(Boolean));
+    const sinceMs = parseSinceMs(since);
+    for (const m of scratchRows(map, "bus:msg:")) {
+      if (m.to !== id && m.to !== "*") continue;
+      if (excludeSelf && m.from === id) continue;
+      if (sinceMs > 0 && (m.ts || 0) < sinceMs) continue;
+      if (ackedByMe.has(m.msg)) continue;
+      if (m.to === "*" ? repliedByMe.has(m.msg) : repliedAny.has(m.msg)) continue;
+      targets.push(m.msg);
+    }
+  }
+  const now = Date.now();
+  for (const mId of targets) {
+    await scratchSet(`bus:ack:${id}:${mId}`, { id, msg: mId, ts: now });
+  }
+  out({ ok: true, id, acked: targets.length, msgs: targets, via: "scratch" });
 }
 
 async function cmdReport() {
@@ -357,18 +483,51 @@ async function cmdReport() {
   if (!["DONE", "BLOCKED", "INFO"].includes(status)) fail("--status must be DONE|BLOCKED|INFO");
   const outId = `bo-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const rec = { out: outId, from, to, inReplyTo, status, text, ts: Date.now() };
-  await scratchSet(`bus:out:${outId}`, rec);
-  out({ ok: true, reported: rec });
+  const fast = await busFast("POST", "reply", rec);
+  if (!fast) {
+    await scratchSet(`bus:out:${outId}`, rec);
+  }
+  out({ ok: true, reported: rec, via: fast ? "bus" : "scratch" });
 }
 
 async function cmdCollect() {
   const id = opt("--id") || "fleet-main";
   const hFilter = opt("--harness");
+  const sinceRaw = opt("--since") || "";
   const resolved = hFilter ? resolveHarness(hFilter) : null;
+  const qs = new URLSearchParams({ id });
+  if (sinceRaw) qs.set("since", sinceRaw);
+  const [thrFast, regFast] = await Promise.all([
+    busFast("GET", `thread?${qs.toString()}`),
+    busFast("GET", "sessions"),
+  ]);
+  if (thrFast && Array.isArray(thrFast.thread) && regFast && Array.isArray(regFast.sessions)) {
+    const regs = new Map(regFast.sessions.map((r) => [r.id, r]));
+    let sent = thrFast.thread.filter((e) => e.kind === "in" && e.from === id);
+    let reports = thrFast.thread.filter((e) => e.kind === "out" && e.to === id);
+    if (resolved) {
+      sent = sent.filter((m) => m.harness === resolved.id || regs.get(m.to)?.harness === resolved.id);
+      reports = reports.filter((o) => regs.get(o.from)?.harness === resolved.id);
+    }
+    const repliedIds = new Set(reports.map((r) => r.inReplyTo).filter(Boolean));
+    const pending = sent.filter((m) => m.to !== "*" && !repliedIds.has(m.msg));
+    out({
+      ok: true,
+      coordinator: id,
+      dispatched: sent.length,
+      completedReports: reports.length,
+      pendingWorkers: pending.length,
+      reports,
+      pending,
+      via: "bus",
+    });
+    return;
+  }
+  const sinceMs = parseSinceMs(sinceRaw);
   const map = await scratchMap();
   const regs = new Map(scratchRows(map, "bus:reg:").map((r) => [r.id, r]));
-  let sent = scratchRows(map, "bus:msg:").filter((m) => m.from === id);
-  let reports = scratchRows(map, "bus:out:").filter((o) => o.to === id);
+  let sent = scratchRows(map, "bus:msg:").filter((m) => m.from === id && (!sinceMs || (m.ts || 0) >= sinceMs));
+  let reports = scratchRows(map, "bus:out:").filter((o) => o.to === id && (!sinceMs || (o.ts || 0) >= sinceMs));
   if (resolved) {
     sent = sent.filter((m) => m.harness === resolved.id || regs.get(m.to)?.harness === resolved.id);
     reports = reports.filter((o) => regs.get(o.from)?.harness === resolved.id);
@@ -383,6 +542,7 @@ async function cmdCollect() {
     pendingWorkers: pending.length,
     reports,
     pending,
+    via: "scratch",
   });
 }
 
@@ -391,37 +551,46 @@ async function cmdSelfTest() {
   const coord = `coord-${runId}`;
   const w1 = `w-wonder-${runId}`;
   const w2 = `w-spark-${runId}`;
-  await scratchSet(`bus:reg:${coord}`, {
-    id: coord,
-    harness: "antigravity-gui",
-    model: MODELS[0],
-    role: "coordinator",
-    ts: Date.now(),
-  });
-  await scratchSet(`bus:reg:${w1}`, {
-    id: w1,
-    harness: "pi-cli",
-    model: MODELS[0],
-    role: "worker",
-    ts: Date.now(),
-  });
-  await scratchSet(`bus:reg:${w2}`, {
-    id: w2,
-    harness: "codex-gui",
-    model: MODELS[1],
-    role: "worker",
-    ts: Date.now(),
-  });
+  const regOrScratch = async (rec) => {
+    const f = await busFast("POST", "register", rec);
+    if (!f) await scratchSet(`bus:reg:${rec.id}`, rec);
+  };
+  const sendOrScratch = async (msg) => {
+    const f = await busFast("POST", "send", msg);
+    if (!f) await scratchSet(`bus:msg:${msg.msg}`, msg);
+  };
+  const replyOrScratch = async (rep) => {
+    const f = await busFast("POST", "reply", rep);
+    if (!f) await scratchSet(`bus:out:${rep.out}`, rep);
+  };
+
+  await regOrScratch({ id: coord, harness: "antigravity-gui", model: MODELS[0], role: "coordinator", ts: Date.now() });
+  await regOrScratch({ id: w1, harness: "pi-cli", model: MODELS[0], role: "worker", ts: Date.now() });
+  await regOrScratch({ id: w2, harness: "codex-gui", model: MODELS[1], role: "worker", ts: Date.now() });
+
   const m1 = `bm-${runId}-1`;
   const m2 = `bm-${runId}-2`;
-  await scratchSet(`bus:msg:${m1}`, { msg: m1, from: coord, to: w1, harness: "pi-cli", model: MODELS[0], text: "verify wonder parity", ts: Date.now() });
-  await scratchSet(`bus:msg:${m2}`, { msg: m2, from: coord, to: w2, harness: "codex-gui", model: MODELS[1], text: "verify spark parity", ts: Date.now() });
+  const mb = `bm-${runId}-bcast`;
+  await sendOrScratch({ msg: m1, from: coord, to: w1, harness: "pi-cli", model: MODELS[0], text: "verify wonder parity", ts: Date.now() });
+  await sendOrScratch({ msg: m2, from: coord, to: w2, harness: "codex-gui", model: MODELS[1], text: "verify spark parity", ts: Date.now() });
+  await sendOrScratch({ msg: mb, from: coord, to: "*", model: MODELS[0], text: "fleet broadcast check", ts: Date.now() });
 
-  await scratchSet(`bus:out:bo-${runId}-1`, { out: `bo-${runId}-1`, from: w1, to: coord, inReplyTo: m1, status: "DONE", text: "pi-cli wonder OK", ts: Date.now() });
-  await scratchSet(`bus:out:bo-${runId}-2`, { out: `bo-${runId}-2`, from: w2, to: coord, inReplyTo: m2, status: "DONE", text: "codex-gui spark OK", ts: Date.now() });
+  // Per-worker ack of broadcast clears w1 without clearing w2.
+  const ackRes = await busFast("POST", "ack", { id: w1, msg: mb });
+  if (ackRes) {
+    const inW1 = await busFast("GET", `inbox?id=${encodeURIComponent(w1)}`);
+    const inW2 = await busFast("GET", `inbox?id=${encodeURIComponent(w2)}`);
+    if (inW1?.messages?.some((m) => m.msg === mb)) fail("expected broadcast cleared from w1 after ack");
+    if (!inW2?.messages?.some((m) => m.msg === mb)) fail("expected broadcast still pending for w2");
+  }
 
-  const map = await scratchMap();
-  const reports = scratchRows(map, "bus:out:").filter((o) => o.to === coord);
+  await replyOrScratch({ out: `bo-${runId}-1`, from: w1, to: coord, inReplyTo: m1, status: "DONE", text: "pi-cli wonder OK", ts: Date.now() });
+  await replyOrScratch({ out: `bo-${runId}-2`, from: w2, to: coord, inReplyTo: m2, status: "DONE", text: "codex-gui spark OK", ts: Date.now() });
+
+  const thr = await busFast("GET", `thread?id=${encodeURIComponent(coord)}`);
+  const reports = thr && Array.isArray(thr.thread)
+    ? thr.thread.filter((e) => e.kind === "out" && e.to === coord)
+    : scratchRows(await scratchMap(), "bus:out:").filter((o) => o.to === coord);
   if (reports.length !== 2) fail(`expected 2 worker reports, got ${reports.length}`);
   out({ ok: true, coordinator: coord, workers: [w1, w2], reportsCollected: reports.length });
 }
@@ -437,13 +606,14 @@ if (isMain) {
     assign: cmdAssign,
     broadcast: cmdBroadcast,
     inbox: cmdInbox,
+    ack: cmdAck,
     report: cmdReport,
     collect: cmdCollect,
     "self-test": cmdSelfTest,
   };
   if (!handlers[cmd]) {
     out({
-      usage: "node addons/shared/fleet-ctl.mjs <matrix|doctor|register|sessions|assign|broadcast|inbox|report|collect|self-test>",
+      usage: "node addons/shared/fleet-ctl.mjs <matrix|doctor|register|sessions|assign|broadcast|inbox|ack|report|collect|self-test>",
       harnesses: HARNESS_MATRIX_33.length,
       models: MODELS,
     });

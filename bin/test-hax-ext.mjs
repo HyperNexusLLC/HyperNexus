@@ -185,6 +185,22 @@ const sc = hn(["scratch-set", `hax-battery-${tag}`, "ping"]);
 check("scratch-set ok", sc.ok);
 const sg = hn(["scratch-get", `hax-battery-${tag}`]);
 check("scratch-get round-trips", sg.ok && JSON.stringify(sg.json).includes("ping"));
+{
+  const busSid = `hax-bus-${Date.now().toString(36)}`;
+  const reg = hn(["bus", "register", busSid, "hax-cli", "meta/muse-spark-1.3-contributor"]);
+  check("bus register ok", reg.ok && reg.json?.data?.ok !== false);
+  const bcast = hn(["bus", "send", "*", `bcast-${tag}`, "hax-coord"]);
+  const bcastId = bcast.json?.data?.msg || bcast.json?.msg || "";
+  check("bus send broadcast ok", bcast.ok && Boolean(bcastId), bcastId);
+  const in1 = hn(["bus", "inbox", busSid, "10", "5m"]);
+  check("bus inbox sees broadcast", in1.ok && JSON.stringify(in1.json).includes(`bcast-${tag}`));
+  const ack = hn(["bus", "ack", busSid, bcastId]);
+  check("bus ack clears broadcast for recipient", ack.ok && (ack.json?.data?.acked ?? ack.json?.acked) === 1);
+  const in2 = hn(["bus", "inbox", busSid, "10", "5m"]);
+  check("bus inbox empty after ack", in2.ok && !JSON.stringify(in2.json).includes(`bcast-${tag}`));
+  const thr = hn(["bus", "thread", busSid, "10"]);
+  check("bus thread returns entries", thr.ok && (thr.json?.data?.entries ?? thr.json?.entries ?? 0) >= 1);
+}
 
 console.log("=== H8: turn scripts ===");
 function skip(name, reason) { console.log(`  SKIP  ${name} — ${reason}`); }

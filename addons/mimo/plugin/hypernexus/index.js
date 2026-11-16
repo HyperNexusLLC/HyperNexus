@@ -796,6 +796,76 @@ export const server = async (input, options = {}) => {
           return { output: JSON.stringify(summarize(r, "browser status"), null, 2) };
         },
       }),
+
+      hypernexus_session_bus: tool({
+        description: "Autonomous cross-harness session bus: register, list sessions, send, read inbox, ack broadcasts, reply, or inspect thread.",
+        args: {
+          action: z.enum(["sessions", "register", "send", "inbox", "ack", "reply", "thread"]).describe("Bus action"),
+          id: z.string().optional().describe("Session ID (register/inbox/ack/thread)"),
+          harness: z.string().optional().describe("Harness ID (default mimocode-gui)"),
+          from: z.string().optional().describe("Sender session ID"),
+          to: z.string().optional().describe("Recipient session ID or *"),
+          msg: z.string().optional().describe("Message ID (for ack)"),
+          all: z.boolean().optional().describe("Acknowledge all pending messages"),
+          limit: z.number().optional().describe("Max results (inbox/thread)"),
+          since: z.string().optional().describe("Duration or timestamp filter (e.g. 15m, 1h)"),
+          inReplyTo: z.string().optional().describe("Original message ID (for reply)"),
+          status: z.enum(["DONE", "BLOCKED", "INFO"]).optional().describe("Reply status"),
+          text: z.string().optional().describe("Task instruction or worker report text"),
+        },
+        async execute(args, context) {
+          try { if (context && context.metadata) context.metadata({ title: `Bus ${args.action}` }); } catch { /* ignore */ }
+          const act = args.action || "sessions";
+          if (act === "register") {
+            const sid = args.id || `mimo-${Date.now().toString(36)}`;
+            const r = await hnFetch("/api/sessions/bus/register", { method: "POST", body: { id: sid, harness: args.harness || "mimocode-gui" }, budget: FAST_BUDGET });
+            return { output: JSON.stringify(summarize(r, "bus register"), null, 2) };
+          }
+          if (act === "send") {
+            const r = await hnFetch("/api/sessions/bus/send", { method: "POST", body: { from: args.from || "mimo-main", to: args.to || "*", text: args.text || "" }, budget: FAST_BUDGET });
+            return { output: JSON.stringify(summarize(r, "bus send"), null, 2) };
+          }
+          if (act === "ack") {
+            const sid = args.id || "mimo-main";
+            const r = await hnFetch("/api/sessions/bus/ack", { method: "POST", body: { id: sid, ...(args.msg ? { msg: args.msg } : {}), ...(args.all ?? !args.msg ? { all: true } : {}), ...(args.since ? { since: args.since } : {}) }, budget: FAST_BUDGET });
+            return { output: JSON.stringify(summarize(r, "bus ack"), null, 2) };
+          }
+          if (act === "reply") {
+            const r = await hnFetch("/api/sessions/bus/reply", { method: "POST", body: { from: args.from || "mimo-worker", to: args.to || "mimo-main", inReplyTo: args.inReplyTo || "", status: args.status || "DONE", text: args.text || "" }, budget: FAST_BUDGET });
+            return { output: JSON.stringify(summarize(r, "bus reply"), null, 2) };
+          }
+          if (act === "inbox") {
+            const qs = new URLSearchParams({ id: args.id || "mimo-main", excludeSelf: "1" });
+            if (args.limit) qs.set("limit", String(args.limit));
+            if (args.since) qs.set("since", args.since);
+            const r = await hnFetch(`/api/sessions/bus/inbox?${qs.toString()}`, { budget: FAST_BUDGET });
+            return { output: JSON.stringify(summarize(r, "bus inbox"), null, 2) };
+          }
+          if (act === "thread") {
+            const qs = new URLSearchParams({ id: args.id || "*" });
+            if (args.limit) qs.set("limit", String(args.limit));
+            if (args.since) qs.set("since", args.since);
+            const r = await hnFetch(`/api/sessions/bus/thread?${qs.toString()}`, { budget: FAST_BUDGET });
+            return { output: JSON.stringify(summarize(r, "bus thread"), null, 2) };
+          }
+          const hq = args.harness ? `?harness=${encodeURIComponent(args.harness)}` : "";
+          const r = await hnFetch(`/api/sessions/bus/sessions${hq}`, { budget: FAST_BUDGET });
+          return { output: JSON.stringify(summarize(r, "bus sessions"), null, 2) };
+        },
+      }),
+
+      hypernexus_harness_doctor: tool({
+        description: "Inspect live HyperNexus 33-harness x 2-model matrix and addon wiring status.",
+        args: {
+          harness: z.string().optional().describe("Optional harness filter (e.g. mimocode-gui, pi-cli)"),
+        },
+        async execute(args, context) {
+          try { if (context && context.metadata) context.metadata({ title: "Harness Doctor" }); } catch { /* ignore */ }
+          const qs = args.harness ? `?harness=${encodeURIComponent(args.harness)}` : "";
+          const r = await hnFetch(`/api/harness/doctor${qs}`, { budget: FAST_BUDGET });
+          return { output: JSON.stringify(summarize(r, "harness doctor"), null, 2) };
+        },
+      }),
     },
 
     // 2. CONVERSATION MONITOR — non-blocking tool suggestions on each message.

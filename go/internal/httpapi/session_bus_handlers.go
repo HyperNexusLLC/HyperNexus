@@ -31,18 +31,23 @@ var (
 type sessionBusRegistration struct {
 	ID        string `json:"id"`
 	Harness   string `json:"harness"`
+	Addon     string `json:"addon,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Role      string `json:"role,omitempty"`
 	Thread    string `json:"thread"`
 	Transport string `json:"transport"`
 	TS        int64  `json:"ts"`
 }
 
 type sessionBusMessage struct {
-	Kind string `json:"kind,omitempty"`
-	Msg  string `json:"msg"`
-	From string `json:"from"`
-	To   string `json:"to"`
-	Text string `json:"text"`
-	TS   int64  `json:"ts"`
+	Kind    string `json:"kind,omitempty"`
+	Msg     string `json:"msg"`
+	From    string `json:"from"`
+	To      string `json:"to"`
+	Harness string `json:"harness,omitempty"`
+	Model   string `json:"model,omitempty"`
+	Text    string `json:"text"`
+	TS      int64  `json:"ts"`
 }
 
 type sessionBusReply struct {
@@ -162,7 +167,11 @@ func (s *Server) handleSessionBusRegister(w http.ResponseWriter, r *http.Request
 	}
 	var body struct {
 		ID        string `json:"id"`
+		Session   string `json:"session"`
 		Harness   string `json:"harness"`
+		Addon     string `json:"addon"`
+		Model     string `json:"model"`
+		Role      string `json:"role"`
 		Thread    string `json:"thread"`
 		Transport string `json:"transport"`
 	}
@@ -171,6 +180,9 @@ func (s *Server) handleSessionBusRegister(w http.ResponseWriter, r *http.Request
 		return
 	}
 	id := strings.TrimSpace(body.ID)
+	if id == "" {
+		id = strings.TrimSpace(body.Session)
+	}
 	harness := strings.TrimSpace(body.Harness)
 	if id == "" || harness == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "id and harness are required"})
@@ -187,6 +199,9 @@ func (s *Server) handleSessionBusRegister(w http.ResponseWriter, r *http.Request
 	rec := sessionBusRegistration{
 		ID:        id,
 		Harness:   harness,
+		Addon:     strings.TrimSpace(body.Addon),
+		Model:     strings.TrimSpace(body.Model),
+		Role:      strings.TrimSpace(body.Role),
 		Thread:    thread,
 		Transport: transport,
 		TS:        time.Now().UnixMilli(),
@@ -195,14 +210,24 @@ func (s *Server) handleSessionBusRegister(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"ok":         true,
 		"registered": id,
 		"harness":    harness,
 		"thread":     thread,
 		"transport":  transport,
 		"via":        "scratch",
-	})
+	}
+	if rec.Addon != "" {
+		resp["addon"] = rec.Addon
+	}
+	if rec.Model != "" {
+		resp["model"] = rec.Model
+	}
+	if rec.Role != "" {
+		resp["role"] = rec.Role
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleSessionBusSessions(w http.ResponseWriter, r *http.Request) {
@@ -216,6 +241,15 @@ func (s *Server) handleSessionBusSessions(w http.ResponseWriter, r *http.Request
 		return
 	}
 	sessions := decodeBusSlice[sessionBusRegistration](entries)
+	if hFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("harness"))); hFilter != "" && hFilter != "*" {
+		filtered := make([]sessionBusRegistration, 0, len(sessions))
+		for _, item := range sessions {
+			if strings.ToLower(item.Harness) == hFilter || strings.ToLower(item.Addon) == hFilter {
+				filtered = append(filtered, item)
+			}
+		}
+		sessions = filtered
+	}
 	sort.Slice(sessions, func(i, j int) bool {
 		if sessions[i].TS == sessions[j].TS {
 			return sessions[i].ID < sessions[j].ID
@@ -236,10 +270,12 @@ func (s *Server) handleSessionBusSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Msg  string `json:"msg"`
-		From string `json:"from"`
-		To   string `json:"to"`
-		Text string `json:"text"`
+		Msg     string `json:"msg"`
+		From    string `json:"from"`
+		To      string `json:"to"`
+		Harness string `json:"harness"`
+		Model   string `json:"model"`
+		Text    string `json:"text"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid JSON body"})
@@ -257,23 +293,32 @@ func (s *Server) handleSessionBusSend(w http.ResponseWriter, r *http.Request) {
 		msgID = newBusToken("bm")
 	}
 	rec := sessionBusMessage{
-		Msg:  msgID,
-		From: from,
-		To:   to,
-		Text: text,
-		TS:   time.Now().UnixMilli(),
+		Msg:     msgID,
+		From:    from,
+		To:      to,
+		Harness: strings.TrimSpace(body.Harness),
+		Model:   strings.TrimSpace(body.Model),
+		Text:    text,
+		TS:      time.Now().UnixMilli(),
 	}
 	if err := busPut(r.Context(), "bus:msg:"+msgID, rec); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"ok":   true,
 		"msg":  msgID,
 		"from": from,
 		"to":   to,
 		"via":  "scratch",
-	})
+	}
+	if rec.Harness != "" {
+		resp["harness"] = rec.Harness
+	}
+	if rec.Model != "" {
+		resp["model"] = rec.Model
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) computePendingBusMessages(ctx context.Context, id string, sinceTS int64, excludeSelf bool) ([]sessionBusMessage, error) {
@@ -345,6 +390,12 @@ func (s *Server) handleSessionBusInbox(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	id := strings.TrimSpace(q.Get("id"))
 	if id == "" {
+		id = strings.TrimSpace(q.Get("to"))
+	}
+	if id == "" {
+		id = strings.TrimSpace(q.Get("session"))
+	}
+	if id == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "id query parameter is required"})
 		return
 	}
@@ -381,6 +432,7 @@ func (s *Server) handleSessionBusAck(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		ID          string   `json:"id"`
+		Session     string   `json:"session"`
 		Msg         string   `json:"msg"`
 		Msgs        []string `json:"msgs"`
 		All         bool     `json:"all"`
@@ -392,6 +444,9 @@ func (s *Server) handleSessionBusAck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := strings.TrimSpace(body.ID)
+	if id == "" {
+		id = strings.TrimSpace(body.Session)
+	}
 	if id == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "id is required"})
 		return
@@ -448,6 +503,7 @@ func (s *Server) handleSessionBusReply(w http.ResponseWriter, r *http.Request) {
 		Out       string `json:"out"`
 		From      string `json:"from"`
 		To        string `json:"to"`
+		ID        string `json:"id"`
 		InReplyTo string `json:"inReplyTo"`
 		Status    string `json:"status"`
 		Text      string `json:"text"`
@@ -458,6 +514,24 @@ func (s *Server) handleSessionBusReply(w http.ResponseWriter, r *http.Request) {
 	}
 	from := strings.TrimSpace(body.From)
 	to := strings.TrimSpace(body.To)
+	inReplyTo := strings.TrimSpace(body.InReplyTo)
+	if inReplyTo == "" {
+		inReplyTo = strings.TrimSpace(body.ID)
+	}
+	if to == "" && inReplyTo != "" {
+		if entries, err := busPrefix(r.Context(), "bus:msg:"+inReplyTo); err == nil {
+			for _, raw := range entries {
+				var orig sessionBusMessage
+				if json.Unmarshal([]byte(raw), &orig) == nil && strings.TrimSpace(orig.From) != "" {
+					to = strings.TrimSpace(orig.From)
+					break
+				}
+			}
+		}
+		if to == "" {
+			to = "*"
+		}
+	}
 	status := strings.TrimSpace(body.Status)
 	if status == "" {
 		status = "INFO"
@@ -478,7 +552,7 @@ func (s *Server) handleSessionBusReply(w http.ResponseWriter, r *http.Request) {
 		Out:       outID,
 		From:      from,
 		To:        to,
-		InReplyTo: strings.TrimSpace(body.InReplyTo),
+		InReplyTo: inReplyTo,
 		Status:    status,
 		Text:      body.Text,
 		TS:        time.Now().UnixMilli(),
@@ -510,8 +584,13 @@ func (s *Server) handleSessionBusThread(w http.ResponseWriter, r *http.Request) 
 	q := r.URL.Query()
 	id := strings.TrimSpace(q.Get("id"))
 	if id == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "id query parameter is required"})
-		return
+		id = strings.TrimSpace(q.Get("to"))
+	}
+	if id == "" {
+		id = strings.TrimSpace(q.Get("session"))
+	}
+	if id == "" {
+		id = "*"
 	}
 	limit := parseBusLimitParam(q.Get("limit"))
 	sinceTS := parseBusSinceParam(q.Get("since"))
@@ -533,29 +612,36 @@ func (s *Server) handleSessionBusThread(w http.ResponseWriter, r *http.Request) 
 	}
 	var rows []threadRow
 	for _, m := range decodeBusSlice[sessionBusMessage](msgEntries) {
-		if m.From != id && m.To != id && m.To != "*" {
+		if id != "*" && m.From != id && m.To != id && m.To != "*" {
 			continue
 		}
-		if excludeBroadcast && m.To == "*" && m.From != id {
+		if excludeBroadcast && m.To == "*" && (id == "*" || m.From != id) {
 			continue
 		}
 		if sinceTS > 0 && m.TS < sinceTS {
 			continue
 		}
+		item := map[string]any{
+			"kind": "in",
+			"msg":  m.Msg,
+			"from": m.From,
+			"to":   m.To,
+			"text": m.Text,
+			"ts":   m.TS,
+		}
+		if m.Harness != "" {
+			item["harness"] = m.Harness
+		}
+		if m.Model != "" {
+			item["model"] = m.Model
+		}
 		rows = append(rows, threadRow{
-			ts: m.TS,
-			item: map[string]any{
-				"kind": "in",
-				"msg":  m.Msg,
-				"from": m.From,
-				"to":   m.To,
-				"text": m.Text,
-				"ts":   m.TS,
-			},
+			ts:   m.TS,
+			item: item,
 		})
 	}
 	for _, o := range decodeBusSlice[sessionBusReply](outEntries) {
-		if o.From != id && o.To != id {
+		if id != "*" && o.From != id && o.To != id {
 			continue
 		}
 		if sinceTS > 0 && o.TS < sinceTS {

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -189,18 +190,41 @@ func countRecommendedTools(v any) int {
 func (s *Server) buildLocalSessionBootstrap(ctx context.Context, activeGoal, lastObjective string) SessionBootstrapPayload {
 	vs := s.activeVectorStore()
 	var scratchGoal, scratchObjective, scratchHandoff string
-	if vs != nil {
-		if g, err := vs.GetScratchpadValue(ctx, "goal"); err == nil {
-			scratchGoal = strings.TrimSpace(g)
+	var l2Count, l2MaxRowID, ftsMaxRowID int64
+	if vs != nil && vs.DB() != nil {
+		db := vs.DB()
+		if rows, qErr := db.QueryContext(ctx, `SELECT key, value FROM core_memory_scratchpad WHERE key IN ('goal', 'objective', 'handoff:latest', 'handoff')`); qErr == nil {
+			var rawHandoffLatest, rawHandoff string
+			for rows.Next() {
+				var k, v string
+				if rows.Scan(&k, &v) == nil {
+					switch k {
+					case "goal":
+						scratchGoal = strings.TrimSpace(v)
+					case "objective":
+						scratchObjective = strings.TrimSpace(v)
+					case "handoff:latest":
+						rawHandoffLatest = v
+					case "handoff":
+						rawHandoff = v
+					}
+				}
+			}
+			_ = rows.Close()
+			if strings.TrimSpace(rawHandoffLatest) != "" {
+				scratchHandoff = extractHandoffSummary(rawHandoffLatest)
+			} else if strings.TrimSpace(rawHandoff) != "" {
+				scratchHandoff = extractHandoffSummary(rawHandoff)
+			}
 		}
-		if o, err := vs.GetScratchpadValue(ctx, "objective"); err == nil {
-			scratchObjective = strings.TrimSpace(o)
-		}
-		if h, err := vs.GetScratchpadValue(ctx, "handoff:latest"); err == nil && strings.TrimSpace(h) != "" {
-			scratchHandoff = extractHandoffSummary(h)
-		} else if h2, err2 := vs.GetScratchpadValue(ctx, "handoff"); err2 == nil {
-			scratchHandoff = extractHandoffSummary(h2)
-		}
+		_ = db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MAX(rowid), 0) FROM l2_vault`).Scan(&l2Count, &l2MaxRowID)
+		_ = db.QueryRowContext(ctx, `SELECT COALESCE(MAX(rowid), 0) FROM l2_memory_fts_docsize`).Scan(&ftsMaxRowID)
+	}
+
+	var agentMemMod, agentMemSize int64
+	if memSt, stErr := os.Stat(s.localAgentMemoryFilePath()); stErr == nil {
+		agentMemMod = memSt.ModTime().UnixNano()
+		agentMemSize = memSt.Size()
 	}
 
 	resolvedGoal := strings.TrimSpace(activeGoal)
@@ -211,6 +235,26 @@ func (s *Server) buildLocalSessionBootstrap(ctx context.Context, activeGoal, las
 	if resolvedObjective == "" && scratchObjective != "" {
 		resolvedObjective = scratchObjective
 	}
+
+	bootstrapCacheKey := fmt.Sprintf(
+		"session:bootstrap:%s|%s|%s|%d:%d:%d|%d:%d",
+		resolvedGoal,
+		resolvedObjective,
+		scratchHandoff,
+		l2Count,
+		l2MaxRowID,
+		ftsMaxRowID,
+		agentMemMod,
+		agentMemSize,
+	)
+	if s.cacheService != nil {
+		if cached, ok := s.cacheService.Get(bootstrapCacheKey); ok {
+			if payload, okCast := cached.(SessionBootstrapPayload); okCast {
+				return payload
+			}
+		}
+	}
+
 	searchQuery := strings.TrimSpace(strings.Join([]string{resolvedObjective, resolvedGoal}, " "))
 
 	const maxBootstrapMemories = 6
@@ -339,7 +383,7 @@ func (s *Server) buildLocalSessionBootstrap(ctx context.Context, activeGoal, las
 		promptParts = append(promptParts, "No relevant prior memory was found.")
 	}
 
-	return SessionBootstrapPayload{
+	payload := SessionBootstrapPayload{
 		Goal:                   resolvedGoal,
 		Objective:              resolvedObjective,
 		Handoff:                compactPromptSnippet(scratchHandoff, 320),
@@ -349,6 +393,10 @@ func (s *Server) buildLocalSessionBootstrap(ctx context.Context, activeGoal, las
 		Memories:               memories,
 		Prompt:                 strings.Join(promptParts, "\n"),
 	}
+	if s.cacheService != nil {
+		s.cacheService.SetTTL(bootstrapCacheKey, payload, 30000)
+	}
+	return payload
 }
 
 func (s *Server) handleSessionContext(w http.ResponseWriter, r *http.Request) {

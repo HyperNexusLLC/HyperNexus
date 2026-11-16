@@ -1536,26 +1536,45 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "hypernexus_session_bus",
     label: "TN Session Bus",
-    description: "Control and coordinate sessions across harnesses (register, sessions, send, inbox, reply, thread).",
+    description: "Control and coordinate sessions across harnesses (register, sessions, send, inbox, ack, reply, thread).",
     promptSnippet: "Multi-session bus",
-    promptGuidelines: ["Use to dispatch tasks to worker sessions across harnesses and collect their status reports."],
+    promptGuidelines: ["Use to dispatch tasks to worker sessions across harnesses, acknowledge broadcasts, and collect status reports."],
     namespace: { name: "mcp__hypernexus", description: "HyperNexus L2 memory, tool catalog, sessions, and skills" },
     exposure: "codemode",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     outputSchema: Type.Object({ ok: Type.Boolean(), result: Type.Optional(Type.Any()) }),
     parameters: Type.Object({
-      action: Type.String({ description: "register | sessions | send | inbox | reply | thread" }),
-      id: Type.Optional(Type.String({ description: "Session ID (for register/inbox/thread)" })),
+      action: Type.String({ description: "register | sessions | send | inbox | ack | reply | thread" }),
+      id: Type.Optional(Type.String({ description: "Session ID (for register/inbox/ack/thread)" })),
       harness: Type.Optional(Type.String({ description: "Harness ID (default pi-cli)" })),
       from: Type.Optional(Type.String({ description: "Sender session ID" })),
       to: Type.Optional(Type.String({ description: "Recipient session ID or *" })),
+      msg: Type.Optional(Type.String({ description: "Message ID (for ack)" })),
+      all: Type.Optional(Type.Boolean({ description: "Acknowledge all pending messages for id" })),
+      limit: Type.Optional(Type.Number({ description: "Max items returned (inbox/thread)" })),
+      since: Type.Optional(Type.String({ description: "Duration or timestamp filter (e.g. 15m, 1h)" })),
+      excludeSelf: Type.Optional(Type.Boolean({ description: "Omit self-sent broadcasts in inbox/ack" })),
       inReplyTo: Type.Optional(Type.String({ description: "Message ID being replied to" })),
       status: Type.Optional(Type.String({ description: "DONE | BLOCKED | INFO" })),
       text: Type.Optional(Type.String({ description: "Task instruction or worker report text" })),
     }),
     async execute(_toolCallId, params, signal) {
       const act = (params.action || "sessions").trim().toLowerCase();
-      const postJson = (key: string, val: any) =>
+      const busPost = async (sub: string, body: any) => {
+        const res = await tnFetch(`/api/sessions/bus/${sub}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }, signal);
+        if (!res.ok) return null;
+        return await res.json().catch(() => null);
+      };
+      const busGet = async (sub: string) => {
+        const res = await tnFetch(`/api/sessions/bus/${sub}`, {}, signal);
+        if (!res.ok) return null;
+        return await res.json().catch(() => null);
+      };
+      const postScratch = (key: string, val: any) =>
         tnJson("/api/memory/scratchpad/set", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1576,15 +1595,33 @@ export default function (pi: ExtensionAPI) {
       if (act === "register") {
         const sid = params.id || `pi-${Date.now().toString(36)}`;
         const h = params.harness || "pi-cli";
-        await postJson(`bus:reg:${sid}`, { id: sid, harness: h, thread: sid, transport: "bus", ts: Date.now() });
-        const result = { registered: sid, harness: h };
+        const fast = await busPost("register", { id: sid, harness: h, thread: sid, transport: "bus" });
+        if (!fast) await postScratch(`bus:reg:${sid}`, { id: sid, harness: h, thread: sid, transport: "bus", ts: Date.now() });
+        const result = fast ?? { ok: true, registered: sid, harness: h, via: "scratch" };
         return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: { ok: true, result } };
       }
       if (act === "send") {
         const msgId = `bm-${Date.now().toString(36)}`;
         const rec = { msg: msgId, from: params.from || "pi-main", to: params.to || "*", text: params.text || "", ts: Date.now() };
-        await postJson(`bus:msg:${msgId}`, rec);
-        return { content: [{ type: "text", text: JSON.stringify(rec) }], structuredContent: { ok: true, result: rec } };
+        const fast = await busPost("send", rec);
+        if (!fast) await postScratch(`bus:msg:${msgId}`, rec);
+        const result = fast ?? rec;
+        return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: { ok: true, result } };
+      }
+      if (act === "ack") {
+        const sid = params.id || "pi-main";
+        const all = params.all ?? !params.msg;
+        const fast = await busPost("ack", {
+          id: sid,
+          ...(params.msg ? { msg: params.msg } : {}),
+          ...(all ? { all: true } : {}),
+          ...(params.since ? { since: params.since } : {}),
+          ...(params.excludeSelf ? { excludeSelf: true } : {}),
+        });
+        if (fast) return { content: [{ type: "text", text: JSON.stringify(fast) }], structuredContent: { ok: true, result: fast } };
+        if (params.msg) await postScratch(`bus:ack:${sid}:${params.msg}`, { id: sid, msg: params.msg, ts: Date.now() });
+        const fallback = { ok: true, id: sid, acked: params.msg ? 1 : 0, via: "scratch" };
+        return { content: [{ type: "text", text: JSON.stringify(fallback) }], structuredContent: { ok: true, result: fallback } };
       }
       if (act === "reply") {
         const outId = `bo-${Date.now().toString(36)}`;
@@ -1597,22 +1634,38 @@ export default function (pi: ExtensionAPI) {
           text: params.text || "",
           ts: Date.now(),
         };
-        await postJson(`bus:out:${outId}`, rec);
-        return { content: [{ type: "text", text: JSON.stringify(rec) }], structuredContent: { ok: true, result: rec } };
+        const fast = await busPost("reply", rec);
+        if (!fast) await postScratch(`bus:out:${outId}`, rec);
+        const result = fast ?? rec;
+        return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: { ok: true, result } };
       }
-      const map = await readScratch();
       if (act === "inbox") {
         const sid = params.id || "pi-main";
+        const qs = new URLSearchParams({ id: sid });
+        if (params.limit) qs.set("limit", String(params.limit));
+        if (params.since) qs.set("since", params.since);
+        if (params.excludeSelf !== false) qs.set("excludeSelf", "1");
+        const fast = await busGet(`inbox?${qs.toString()}`);
+        if (fast) return { content: [{ type: "text", text: JSON.stringify(fast).slice(0, 3000) }], structuredContent: { ok: true, result: fast } };
+        const map = await readScratch();
         const outs = rowsByPrefix(map, "bus:out:");
-        const replied = new Set(outs.map((o) => o.inReplyTo).filter(Boolean));
+        const repliedAny = new Set(outs.map((o) => o.inReplyTo).filter(Boolean));
+        const repliedByMe = new Set(outs.filter((o) => o.from === sid && o.inReplyTo).map((o) => o.inReplyTo));
+        const ackedByMe = new Set(rowsByPrefix(map, `bus:ack:${sid}:`).map((a) => a.msg).filter(Boolean));
         const pending = rowsByPrefix(map, "bus:msg:").filter(
-          (m) => (m.to === sid || m.to === "*") && (!replied.has(m.msg) || m.to === "*"),
+          (m) => (m.to === sid || m.to === "*") && !ackedByMe.has(m.msg) && (m.to === "*" ? !repliedByMe.has(m.msg) : !repliedAny.has(m.msg)),
         );
         const result = { id: sid, pending: pending.length, messages: pending };
         return { content: [{ type: "text", text: JSON.stringify(result).slice(0, 3000) }], structuredContent: { ok: true, result } };
       }
       if (act === "thread") {
         const sid = params.id || "pi-main";
+        const qs = new URLSearchParams({ id: sid });
+        if (params.limit) qs.set("limit", String(params.limit));
+        if (params.since) qs.set("since", params.since);
+        const fast = await busGet(`thread?${qs.toString()}`);
+        if (fast) return { content: [{ type: "text", text: JSON.stringify(fast).slice(0, 3000) }], structuredContent: { ok: true, result: fast } };
+        const map = await readScratch();
         const rows = [
           ...rowsByPrefix(map, "bus:msg:").filter((m) => m.from === sid || m.to === sid || m.to === "*").map((m) => ({ kind: "in", ...m })),
           ...rowsByPrefix(map, "bus:out:").filter((o) => o.from === sid || o.to === sid).map((o) => ({ kind: "out", ...o })),
@@ -1620,9 +1673,36 @@ export default function (pi: ExtensionAPI) {
         const result = { id: sid, entries: rows.length, thread: rows };
         return { content: [{ type: "text", text: JSON.stringify(result).slice(0, 3000) }], structuredContent: { ok: true, result } };
       }
+      const hq = params.harness ? `?harness=${encodeURIComponent(params.harness)}` : "";
+      const fastSessions = await busGet(`sessions${hq}`);
+      if (fastSessions) {
+        return { content: [{ type: "text", text: JSON.stringify(fastSessions).slice(0, 3000) }], structuredContent: { ok: true, result: fastSessions } };
+      }
+      const map = await readScratch();
       const sessions = rowsByPrefix(map, "bus:reg:");
       const result = { count: sessions.length, sessions };
       return { content: [{ type: "text", text: JSON.stringify(result).slice(0, 3000) }], structuredContent: { ok: true, result } };
+    },
+  });
+
+  // 9u. hypernexus_harness_doctor — live 33-harness x 2-model matrix & addon health
+  pi.registerTool({
+    name: "hypernexus_harness_doctor",
+    label: "TN Harness Doctor",
+    description: "Inspect live HyperNexus 33-harness matrix and addon wiring status.",
+    promptSnippet: "Harness matrix doctor",
+    promptGuidelines: ["Use to verify harness integration health or diagnose partial addon setups."],
+    namespace: { name: "mcp__hypernexus", description: "HyperNexus L2 memory, tool catalog, sessions, and skills" },
+    exposure: "codemode",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    outputSchema: Type.Object({ ok: Type.Boolean(), doctor: Type.Optional(Type.Any()) }),
+    parameters: Type.Object({
+      harness: Type.Optional(Type.String({ description: "Optional harness filter (e.g. pi-cli, codex-gui)" })),
+    }),
+    async execute(_toolCallId, params, signal) {
+      const qs = params.harness ? `?harness=${encodeURIComponent(params.harness)}` : "";
+      const body = await tnJson(`/api/harness/doctor${qs}`, {}, signal).catch(() => null);
+      return { content: [{ type: "text", text: JSON.stringify(body).slice(0, 3000) }], structuredContent: { ok: !!body, doctor: body } };
     },
   });
 
@@ -1684,18 +1764,18 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("tn-status", {
     description: "Show HyperNexus system status",
     handler: async (_args, ctx) => {
-      const [fts, cold, mesh] = await Promise.all([
-        tnJson("/api/memory/fts-search?q=the&limit=1"),
+      const [status, cold, mesh] = await Promise.all([
+        tnJson("/api/memory/status"),
         tnJson("/api/memory/cold-archive/count"),
         tnJson("/api/mesh/status"),
       ]);
-      const vaultCount = fts.total ?? "?";
-      const coldCount = cold.count ?? "?";
+      const vaultCount = status.l2Count ?? status.l2Vault ?? "?";
+      const coldCount = cold.count ?? status.l3Count ?? "?";
       const nodeId = (mesh as any).data?.nodeId ?? mesh.nodeId ?? "?";
       const peers = (mesh as any).data?.peersCount ?? mesh.peersCount ?? 0;
 
       ctx.ui.notify(
-        `TN Status:\n🧠 L2: ${vaultCount}\n❄️ L3: ${coldCount}\n🌐 Mesh: ${nodeId.slice(0, 20)}... (${peers} peers)`,
+        `TN Status:\n🧠 L2: ${vaultCount}\n❄️ L3: ${coldCount}\n🌐 Mesh: ${String(nodeId).slice(0, 20)}... (${peers} peers)`,
         "info",
       );
     },
@@ -2077,10 +2157,17 @@ export default function (pi: ExtensionAPI) {
     handler: async (args, ctx) => {
       const content = args?.trim() || await ctx.ui.input("Remember:", "");
       if (!content) return;
-      const ok = await tnOk("/api/memory/add", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: JSON.stringify({ content, tags: ["quick"], category: "general", timestamp: now() }) }),
-      });
+      const [factOk, addOk] = await Promise.all([
+        tnOk("/api/memory/facts/add", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: content.slice(0, 64), content, tags: ["quick", "pi"], category: "general" }),
+        }),
+        tnOk("/api/memory/add", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content: JSON.stringify({ content, tags: ["quick"], category: "general", timestamp: now() }) }),
+        }),
+      ]);
+      const ok = factOk || addOk;
       ctx.ui.notify(ok ? "✅ Remembered" : "Failed to store", ok ? "info" : "error");
     },
   });
@@ -2109,20 +2196,49 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerCommand("tn-swarm", {
-    description: "Inspect or dispatch autonomous multi-session tasks on the HyperNexus session bus",
+    description: "Inspect, acknowledge, or dispatch autonomous multi-session tasks on the HyperNexus session bus",
     handler: async (args, ctx) => {
       const text = args?.trim() || "";
-      if (text) {
-        const msgId = `bm-${Date.now().toString(36)}`;
-        await tnJson("/api/memory/scratchpad/set", {
+      if (text.startsWith("inbox")) {
+        const sid = text.slice(5).trim() || "pi-main";
+        const ib: any = await tnJson(`/api/sessions/bus/inbox?id=${encodeURIComponent(sid)}&excludeSelf=1&limit=10`);
+        const msgs = Array.isArray(ib?.messages) ? ib.messages : [];
+        ctx.ui.notify(`📥 Inbox for ${sid} (${msgs.length} pending):\n${msgs.map((m: any) => `- [${m.msg}] ${m.from}: ${String(m.text ?? "").slice(0, 90)}`).join("\n") || "(empty)"}`, "info");
+        return;
+      }
+      if (text.startsWith("ack")) {
+        const sid = text.slice(3).trim() || "pi-main";
+        const ack: any = await tnJson("/api/sessions/bus/ack", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            key: `bus:msg:${msgId}`,
-            value: JSON.stringify({ msg: msgId, from: "pi-main", to: "*", text, ts: Date.now() }),
-          }),
+          body: JSON.stringify({ id: sid, all: true }),
         });
+        ctx.ui.notify(`✅ Acked ${ack?.acked ?? 0} message(s) for ${sid}`, "info");
+        return;
+      }
+      if (text) {
+        const msgId = `bm-${Date.now().toString(36)}`;
+        const sent = await tnOk("/api/sessions/bus/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ msg: msgId, from: "pi-main", to: "*", text }),
+        });
+        if (!sent) {
+          await tnJson("/api/memory/scratchpad/set", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              key: `bus:msg:${msgId}`,
+              value: JSON.stringify({ msg: msgId, from: "pi-main", to: "*", text, ts: Date.now() }),
+            }),
+          });
+        }
         ctx.ui.notify(`🐝 Dispatched swarm broadcast ${msgId}: ${text.slice(0, 120)}`, "info");
+        return;
+      }
+      const fast: any = await tnJson("/api/sessions/bus/sessions");
+      if (Array.isArray(fast?.sessions)) {
+        ctx.ui.notify(`🐝 Active bus sessions (${fast.sessions.length}):\n${fast.sessions.map((s: any) => `- ${s.id} (${s.harness})`).join("\n") || "(none)"}`, "info");
         return;
       }
       const res: any = await tnJson("/api/memory/scratchpad/get");
@@ -2140,14 +2256,21 @@ export default function (pi: ExtensionAPI) {
     handler: async (args, ctx) => {
       const text = args?.trim() || "Task completed";
       const outId = `bo-${Date.now().toString(36)}`;
-      await tnJson("/api/memory/scratchpad/set", {
+      const sent = await tnOk("/api/sessions/bus/reply", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          key: `bus:out:${outId}`,
-          value: JSON.stringify({ out: outId, from: "pi-worker", to: "pi-main", inReplyTo: "", status: "DONE", text, ts: Date.now() }),
-        }),
+        body: JSON.stringify({ out: outId, from: "pi-worker", to: "pi-main", inReplyTo: "", status: "DONE", text }),
       });
+      if (!sent) {
+        await tnJson("/api/memory/scratchpad/set", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            key: `bus:out:${outId}`,
+            value: JSON.stringify({ out: outId, from: "pi-worker", to: "pi-main", inReplyTo: "", status: "DONE", text, ts: Date.now() }),
+          }),
+        });
+      }
       ctx.ui.notify(`📤 Reported DONE (${outId}) to pi-main`, "info");
     },
   });

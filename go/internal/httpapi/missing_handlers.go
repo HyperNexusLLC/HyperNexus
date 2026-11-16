@@ -441,11 +441,7 @@ func (s *Server) runLocalMemoryMaintenance(ctx context.Context) map[string]any {
 		_ = vs.DB().QueryRowContext(ctx, "SELECT COUNT(*) FROM l2_vault").Scan(&vaultCount)
 	}
 
-	dbPath := filepath.Join(s.cfg.ConfigDir, "l3_cold_archive.db")
-	if cold, err := memorystore.NewColdArchive(dbPath); err == nil {
-		coldCount, _ = cold.Count(ctx)
-		cold.Close()
-	}
+	coldCount, _ = s.cachedColdArchiveCount(ctx)
 
 	out := map[string]any{
 		"triggered": true,
@@ -517,6 +513,19 @@ func (s *Server) handleProjectSplit(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) withColdArchive(fn func(*memorystore.L3ColdArchive) error) error {
+	if vs := s.activeVectorStore(); vs != nil && vs.ColdArchive() != nil {
+		return fn(vs.ColdArchive())
+	}
+	dbPath := filepath.Join(s.cfg.ConfigDir, "l3_cold_archive.db")
+	cold, err := memorystore.NewColdArchive(dbPath)
+	if err != nil {
+		return err
+	}
+	defer cold.Close()
+	return fn(cold)
+}
+
 func (s *Server) handleColdArchiveSearch(w http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	if query == "" {
@@ -529,14 +538,12 @@ func (s *Server) handleColdArchiveSearch(w http.ResponseWriter, r *http.Request)
 			limit = p
 		}
 	}
-	dbPath := filepath.Join(s.cfg.ConfigDir, "l3_cold_archive.db")
-	cold, err := memorystore.NewColdArchive(dbPath)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
-		return
-	}
-	defer cold.Close()
-	results, err := cold.SearchCold(r.Context(), query, limit)
+	var results []controlplane.L2VaultRecord
+	err := s.withColdArchive(func(cold *memorystore.L3ColdArchive) error {
+		var sErr error
+		results, sErr = cold.SearchCold(r.Context(), query, limit)
+		return sErr
+	})
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
 		return
@@ -544,15 +551,51 @@ func (s *Server) handleColdArchiveSearch(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": results, "total": len(results)})
 }
 
-func (s *Server) handleColdArchiveCount(w http.ResponseWriter, r *http.Request) {
+func (s *Server) cachedColdArchiveCount(ctx context.Context) (int, error) {
+	if vs := s.activeVectorStore(); vs != nil && vs.ColdArchive() != nil {
+		return vs.ColdArchive().Count(ctx)
+	}
+	if s.cfg.ConfigDir == "" {
+		return 0, nil
+	}
 	dbPath := filepath.Join(s.cfg.ConfigDir, "l3_cold_archive.db")
+	st, statErr := os.Stat(dbPath)
+	if statErr != nil {
+		if os.IsNotExist(statErr) {
+			return 0, nil
+		}
+		return 0, statErr
+	}
+	var walMod, walSize int64
+	if walSt, wErr := os.Stat(dbPath + "-wal"); wErr == nil {
+		walMod = walSt.ModTime().UnixNano()
+		walSize = walSt.Size()
+	}
+	cacheKey := fmt.Sprintf("cold:count:%s:%d:%d:%d:%d", dbPath, st.ModTime().UnixNano(), st.Size(), walMod, walSize)
+	if s.cacheService != nil {
+		if cached, ok := s.cacheService.Get(cacheKey); ok {
+			if n, okCast := cached.(int); okCast {
+				return n, nil
+			}
+		}
+	}
 	cold, err := memorystore.NewColdArchive(dbPath)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
-		return
+		return 0, err
 	}
 	defer cold.Close()
-	count, err := cold.Count(r.Context())
+	count, err := cold.Count(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if s.cacheService != nil {
+		s.cacheService.SetTTL(cacheKey, count, 60000)
+	}
+	return count, nil
+}
+
+func (s *Server) handleColdArchiveCount(w http.ResponseWriter, r *http.Request) {
+	count, err := s.cachedColdArchiveCount(r.Context())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
 		return
@@ -572,20 +615,18 @@ func (s *Server) handleColdArchivePromote(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "missing id"})
 		return
 	}
-	dbPath := filepath.Join(s.cfg.ConfigDir, "l3_cold_archive.db")
-	cold, err := memorystore.NewColdArchive(dbPath)
+	var record *controlplane.L2VaultRecord
+	err := s.withColdArchive(func(cold *memorystore.L3ColdArchive) error {
+		var pErr error
+		record, pErr = cold.Promote(r.Context(), req.ID)
+		return pErr
+	})
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
 		return
 	}
-	defer cold.Close()
-	record, err := cold.Promote(r.Context(), req.ID)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
-		return
-	}
-	if record != nil && tools.GlobalVectorStore != nil {
-		_ = tools.GlobalVectorStore.Commit(r.Context(), *record)
+	if vs := s.activeVectorStore(); record != nil && vs != nil {
+		_ = vs.Commit(r.Context(), *record)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": record})
 }

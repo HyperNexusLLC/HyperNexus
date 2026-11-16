@@ -93,4 +93,11 @@ check("code_search documents kernel modes symbols|definitions|references", () =>
   assert.doesNotMatch(ts, /'ast' \| 'semantic' \| 'pattern'/);
 });
 
+check("session_bus routes via native /api/sessions/bus/* with ack + harness_doctor", () => {
+  const ts = src("hypernexus.ts");
+  assert.match(ts, /\/api\/sessions\/bus\//);
+  assert.match(ts, /register \| sessions \| send \| inbox \| ack \| reply \| thread/);
+  assert.match(ts, /name: "hypernexus_harness_doctor"/);
+});
+
 process.stdout.write(`\n${passed}/${passed} checks passed\n`);

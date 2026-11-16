@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.84] - 2026-11-15
+
+### Added
+- **Full `session_bus` interoperability across `fleet-ctl.mjs`, `hax` (`hn.mjs`), `pi` (`hypernexus.ts`), and `mimo` (`index.js`), plus `hypernexus_harness_doctor` (`go/internal/httpapi/session_bus_handlers.go`, `addons/shared/fleet-ctl.mjs`, `addons/hax/hn.mjs`, `bin/test-hax-ext.mjs`, `addons/pi/hypernexus.ts`, `addons/pi/bin/test-pi-ext.mjs`, `addons/mimo/plugin/hypernexus/index.js`)**:
+  - Upgraded `/api/sessions/bus/*` to preserve `addon`, `model`, `role`, and `harness` metadata, support `?harness=` filtering on `sessions`, accept `{"session"}` aliases on `register` & `ack`, `?to=` / `?session=` aliases on `inbox` & `thread`, `{"id": msgId}` + automatic sender resolution on `reply`, and global thread (`id="*"` when `?id=` omitted) on `GET /api/sessions/bus/thread`.
+  - Routed `addons/shared/fleet-ctl.mjs` (`register`, `sessions`, `assign`, `broadcast`, `inbox`, `ack`, `report`, `collect`, `self-test`) through `/api/sessions/bus/*` with `--limit`, `--since`, `--exclude-self`, and fixed per-recipient broadcast clearing in scratchpad fallback.
+  - Added `hn.mjs bus ack` + `limit`/`since`/`excludeSelf` flags + `hn.mjs session-context set` (`6` new live `test-hax-ext.mjs` checks), upgraded `addons/pi/hypernexus.ts` (`hypernexus_session_bus` `/api/sessions/bus/*` + `ack`, new `hypernexus_harness_doctor` `35th` custom tool, true `/api/memory/status` `l2Count` in `/tn-status`, dual-write `/tn-remember`, `/tn-swarm` + `/tn-report` bus routing), and added `hypernexus_session_bus` + `hypernexus_harness_doctor` (`35` typed tools) to `addons/mimo/plugin/hypernexus/index.js`.
+
+### Fixed
+- **Eliminated per-read SQLite `DROP TRIGGER` write locks in `NewFTSMemorySearch`, duplicate `l3_cold_archive.db` opens (`181.96ms`), and redundant `buildLocalSessionBootstrap` SQLite queries (`go/internal/memorystore/fts_search.go`, `vector_sqlite.go`, `go/internal/httpapi/missing_handlers.go`, `compat_routes.go`, `session_context_handlers.go`, `v84_perf_test.go`)**:
+  - Memoized `ensureFTSSchema(db, false)` per `*sql.DB` (`ftsSchemaReady sync.Map`) with automatic self-healing retry if `l2_memory_fts` is ever dropped, eliminating `DROP TRIGGER IF EXISTS l2_vault_au` + `CREATE TRIGGER` SQLite write-lock contention on every `GET /api/memory/fts-search`, `/api/memory/search`, `/api/sessions/context`, and `/api/tools/context` read.
+  - Exposed `VectorStore.ColdArchive()` and wired `s.withColdArchive(...)` + `s.cachedColdArchiveCount(ctx)` across `/api/memory/cold-archive/{count,search,promote}`, `/api/memory/status`, and `/api/memory/maintenance`, eliminating competing `NewColdArchive` (`sql.Open` + WAL pragma + 7 DDL statements + FTS backfill scan = `181.96ms`) opens.
+  - Batched the 4 `core_memory_scratchpad` reads in `buildLocalSessionBootstrap` into a single `IN (...)` query and cached `SessionBootstrapPayload` in `cacheService` (`30s` TTL) keyed by exact `(goal, objective, handoff, l2Count, l2MaxRowID, ftsMaxRowID, agentMemMod, agentMemSize)` fingerprint for `0ms` stale window on writes and sub-millisecond warm reads.
+
+---
+
 ## [1.0.83] - 2026-11-15
 
 ### Added
