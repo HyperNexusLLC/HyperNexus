@@ -51,9 +51,12 @@
 - [x] Exact-PID WMI kernel swap discipline (`DEPLOY.md`, `v1.0.65`) keeping `:7779` dashboard uninterrupted across deploys; cloud CI healthcheck fixed (`v1.0.69`).
 - [ ] **Nexus Mailroom (Zero-Exposure Key Vault — gated on Invoice #001 clearing)**: `POST /vault/one-time-link` + MCP proxy outbound header injection (`alias://...`), deterministic Ed25519/HMAC tenant routing in SQL (~half-day Go build once payment lands).
 
-## Milestone 7 — Dashboard Surface Rationalization (2026-11-16 audit, Muse)
-- Home is the single Mission Control page (consolidated sections + 8 lazy sections, tooltips on all cards, 38/38 home tests green); the long tail is 84 route files, mostly legacy deep-links.
-- Next: redirect-sweep thin subpages into home anchors without breaking URLs, close backend-coverage gaps (22 Next API routes + Go `/api/*` vs home cards), and archive one-off scripts nondestructively (`scripts/` ~110 files, `bin/` 148 files). Systray (Dashboard/Logs/Status/Autostart/Exit) verified present and sensible.
+## Milestone 7 — Dashboard Surface Rationalization (2026-11-16 audit, Muse) — ✅ COMPLETED 2026-11-16
+- Home is the single Mission Control page (consolidated sections + 8 lazy sections, tooltips on all cards, 44/44 dashboard tests green); the long tail is 84 route files, mostly legacy deep-links.
+- ✅ Redirect sweep fixed: `mcp/page.tsx` now honors `?tab=` via `resolveMcpTab`; 17 dead home-tab redirects retargeted to real anchors; pinned by `redirect-sweep.test.ts` (`26b1459b90`).
+- ✅ Coverage check: 584 live kernel routes audited; 9 zero/thin-UI families closed with the read-only `/dashboard/operator-apis` page + `#operator-apis` home section (`96b64ca578`).
+- ✅ Scripts archive: 64 renames, 0 deletions (`scripts/archive/data-2026-11/`, `bin/archive/2026-11/`); batteries/kernel/CDP scripts and live-read data kept in place.
+- Systray (Dashboard/Logs/Status/Autostart/Exit) verified present and sensible. Remaining: dedicated mutation UIs for operator-API families only if operators need them.
 
 ## Milestone 6 — Repository Consolidation (✅ COMPLETED & MAINTAINED THROUGH v1.0.72)
 - Single-line `main` kept synchronized with `clean-main`, `feat/mimo-plugin-max-surface`, `fix/functionality-hardening`, and `fix/test-local-embed` on `gitlab`; divergent `feature/cloud-dashboard-mcp-sse-*` retained unmerged as historical archive; stale remote refs pruned (`v1.0.63`).

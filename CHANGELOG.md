@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.0.84] - 2026-11-15
 
+### Changed (2026-11-16, Muse)
+- **Dashboard Milestone 7 completed**: MCP `?tab=` deep links honored (`resolveMcpTab` in `mcp/page.tsx`), 17 dead home-tab redirects retargeted to real anchors, new `/dashboard/operator-apis` read-only page covering 9 previously unrepresented kernel API families (tool-chains, browser-controls, code-mode, secrets, open-webui, clouddev, autodev, director-config, server-health), all pinned by `redirect-sweep.test.ts` (vitest 44/44, tsc clean).
+- **Nondestructive scripts/bin archive**: 64 renames, zero deletions — 14 unreferenced outreach data artifacts to `scripts/archive/data-2026-11/`, 50 one-off `bin/` scratch helpers to `bin/archive/2026-11/` (repo-wide `git grep` confirmed no code references); batteries, kernel binaries, and live-read data files kept in place. Noted in `scripts/SCRIPTS_INDEX.md`.
+- **Site QA fixes deployed** (marketing_agent): nginx extensionless `.html` resolution + real 404s on hypernexus.site, TormentNexus blog created (5 posts + index), finalized pricing copy and working download links on both sites, durable `scripts/check-site-qa.mjs` there.
+
 ### Added
 - **Full `session_bus` interoperability across `fleet-ctl.mjs`, `hax` (`hn.mjs`), `pi` (`hypernexus.ts`), and `mimo` (`index.js`), plus `hypernexus_harness_doctor` (`go/internal/httpapi/session_bus_handlers.go`, `addons/shared/fleet-ctl.mjs`, `addons/hax/hn.mjs`, `bin/test-hax-ext.mjs`, `addons/pi/hypernexus.ts`, `addons/pi/bin/test-pi-ext.mjs`, `addons/mimo/plugin/hypernexus/index.js`)**:
   - Upgraded `/api/sessions/bus/*` to preserve `addon`, `model`, `role`, and `harness` metadata, support `?harness=` filtering on `sessions`, accept `{"session"}` aliases on `register` & `ack`, `?to=` / `?session=` aliases on `inbox` & `thread`, `{"id": msgId}` + automatic sender resolution on `reply`, and global thread (`id="*"` when `?id=` omitted) on `GET /api/sessions/bus/thread`.
