@@ -14,6 +14,17 @@ import (
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/supervisor"
 )
 
+// writeSupervisorLocalError maps a native supervisor error to an HTTP
+// status: a missing session is a client 404 (retrying can never succeed),
+// while a spawn/runtime failure stays 503.
+func writeSupervisorLocalError(w http.ResponseWriter, err error) {
+	status := http.StatusServiceUnavailable
+	if strings.Contains(err.Error(), "not found") {
+		status = http.StatusNotFound
+	}
+	writeJSON(w, status, map[string]any{"success": false, "error": err.Error()})
+}
+
 func (s *Server) handleSupervisorSessionList(w http.ResponseWriter, r *http.Request) {
 	var result any
 	upstreamBase, err := s.callUpstreamJSON(r.Context(), "session.list", nil, &result)
@@ -180,7 +191,7 @@ func (s *Server) handleSupervisorSessionStart(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if err := s.supervisorManager.StartSession(context.WithoutCancel(r.Context()), sessionID); err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": err.Error()})
+		writeSupervisorLocalError(w, err)
 		return
 	}
 	session, _ := s.supervisorManager.GetSession(sessionID)
@@ -222,7 +233,7 @@ func (s *Server) handleSupervisorSessionStop(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if err := s.supervisorManager.StopSessionWithOptions(sessionID, localOptionalBool(payload, "force", false)); err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": err.Error()})
+		writeSupervisorLocalError(w, err)
 		return
 	}
 	session, _ := s.supervisorManager.GetSession(sessionID)
@@ -264,7 +275,7 @@ func (s *Server) handleSupervisorSessionRestart(w http.ResponseWriter, r *http.R
 		return
 	}
 	if err := s.supervisorManager.RestartSession(context.WithoutCancel(r.Context()), sessionID); err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": err.Error()})
+		writeSupervisorLocalError(w, err)
 		return
 	}
 	session, _ := s.supervisorManager.GetSession(sessionID)
@@ -372,7 +383,7 @@ func (s *Server) handleSupervisorSessionExecuteShell(w http.ResponseWriter, r *h
 	}
 	session, ok := s.supervisorManager.GetSession(sessionID)
 	if !ok {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": "session not found in native Go supervisor state"})
+		writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "error": "session not found in native Go supervisor state"})
 		return
 	}
 
@@ -461,7 +472,7 @@ func (s *Server) handleSupervisorSessionAttachInfo(w http.ResponseWriter, r *htt
 
 	attachInfo, localErr := s.supervisorManager.GetAttachInfo(sessionID)
 	if localErr != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": localErr.Error()})
+		writeSupervisorLocalError(w, localErr)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
