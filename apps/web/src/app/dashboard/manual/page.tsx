@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 export default function RedirectPage() {
     const router = useRouter();
     useEffect(() => {
-        router.replace('/dashboard?tab=manual');
+        router.replace('/dashboard#research-workflows');
     }, [router]);
     return null;
 }

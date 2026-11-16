@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
+import { resolveMcpTab } from "./mcp/page";
+
+// Milestone 7 redirect sweep: every legacy dashboard subpage is either a full
+// page or a RedirectPage whose target must actually exist — a home anchor, a
+// home tab, a swarm tab, or an MCP tab the MCP page resolves. This test pins
+// all three so a renamed anchor/tab cannot silently break deep links again
+// (the MCP ?tab= params were previously ignored entirely).
+
+const dashboardDir = __dirname;
+
+function walk(dir: string): string[] {
+	const out: string[] = [];
+	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+		const full = path.join(dir, entry.name);
+		if (entry.isDirectory()) out.push(...walk(full));
+		else if (entry.name === "page.tsx") out.push(full);
+	}
+	return out;
+}
+
+function read(file: string): string {
+	return fs.readFileSync(file, "utf8");
+}
+
+const pages = walk(dashboardDir);
+const redirects = new Map<string, string>();
+for (const page of pages) {
+	const content = read(page);
+	const match = content.match(/router\.replace\(\s*['"`]([^'"`]+)['"`]\s*\)/);
+	if (match) {
+		redirects.set(path.relative(dashboardDir, page).replace(/\\/g, "/"), match[1]);
+	}
+}
+
+const homeSources = [
+	"dashboard-home-view.tsx",
+	"dashboard-consolidated-sections.tsx",
+	"dashboard-mcp-section.tsx",
+	"dashboard-memory-section.tsx",
+	"dashboard-integrations-section.tsx",
+	"DashboardHomeClient.tsx",
+	"dashboard-mission-control-header.tsx",
+	"dashboard-governance-security-section.tsx",
+	"dashboard-research-workflows-section.tsx",
+	"dashboard-system-recovery-section.tsx",
+	"dashboard-workflow-orchestration-section.tsx",
+	"dashboard-prompts-deployments-section.tsx",
+	"dashboard-integrations-section.tsx",
+]
+	.map((f) => read(path.join(dashboardDir, f)))
+	.join("\n");
+
+describe("dashboard redirect sweep", () => {
+	it("finds the legacy redirect pages", () => {
+		expect(redirects.size).toBeGreaterThanOrEqual(60);
+	});
+
+	it("every #anchor target exists in the home view", () => {
+		for (const [page, target] of redirects) {
+			const anchor = target.match(/#([a-z0-9-]+)$/i)?.[1];
+			if (anchor) {
+				expect(homeSources, `${page} -> ${target}`).toContain(`id="${anchor}"`);
+			}
+		}
+	});
+
+	it("every /dashboard?tab= target is a real home tab", () => {
+		const homeTabs = new Set(["console", "mcp", "memory", "workflows", "settings", "browser"]);
+		for (const [page, target] of redirects) {
+			const tab = target.match(/^\/dashboard\?tab=([a-z0-9-]+)$/i)?.[1];
+			if (tab) expect(homeTabs.has(tab), `${page} -> ${target}`).toBe(true);
+		}
+	});
+
+	it("every /dashboard/swarm?tab= target is handled by the swarm page", () => {
+		const swarm = read(path.join(dashboardDir, "swarm/page.tsx"));
+		for (const [page, target] of redirects) {
+			const tab = target.match(/^\/dashboard\/swarm\?tab=([a-z0-9-]+)$/i)?.[1];
+			if (tab) {
+				expect(
+					swarm.includes(`case "${tab}"`) || tab === "swarm",
+					`${page} -> ${target}`,
+				).toBe(true);
+			}
+		}
+	});
+
+	it("every /dashboard/mcp?tab= target resolves to a real MCP tab", () => {
+		const legacy = [
+			"agent", "ai-tools", "always-on", "api-keys", "audit", "catalog", "docs",
+			"endpoints", "inspector", "namespaces", "observability", "policies",
+			"registry", "scripts", "search", "settings", "system", "tool-sets",
+			"tools", "tormentnexus",
+		];
+		for (const name of legacy) {
+			expect(["overview", "tools", "traffic"]).toContain(resolveMcpTab(name));
+		}
+		expect(resolveMcpTab("tools")).toBe("tools");
+		expect(resolveMcpTab("traffic")).toBe("traffic");
+		expect(resolveMcpTab(null)).toBe("overview");
+		expect(resolveMcpTab("nonsense")).toBe("overview");
+		for (const [page, target] of redirects) {
+			const tab = target.match(/^\/dashboard\/mcp\?tab=([a-z0-9-]+)$/i)?.[1];
+			if (tab) expect(legacy, `${page} -> ${target}`).toContain(tab);
+		}
+	});
+
+	it("anchor-style MCP-adjacent pages do not point at dead anchors", () => {
+		// skills/workflows historically broke when #skills-workflows was renamed.
+		expect(homeSources).toContain('id="skills-workflows"');
+		expect(homeSources).toContain('id="mcp-registry"');
+		expect(homeSources).toContain('id="memory-graphrag"');
+	});
+});
