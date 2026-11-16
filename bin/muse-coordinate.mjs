@@ -2,20 +2,26 @@
 // muse-coordinate.mjs — resident Muse (Bobbi) coordinator.
 //
 // An autonomous agent-to-agent coordination loop: it talks to Muse via CDP,
-// generates its side of the conversation with a LOCAL LLM (gemma-4-e4b in LM
-// Studio), and keeps going until BOTH sides signal the direction is settled
-// (or a bounded max-iteration count is reached). Everything is logged.
+// generates its side of the conversation with a Muse subscription model
+// (meta/muse-spark-1.3-contributor) through the HyperNexus kernel proxy at
+// :7778/v1, which auto-mints Meta OAuth server-side — no local LLM needed.
+// Owner decision 2026-11-16: coordination deliberately burns the Muse
+// subscription instead of a local model. It keeps going until BOTH sides
+// signal the direction is settled (or a bounded max-iteration count is
+// reached). Everything is logged.
 //
 //   Usage: node bin/muse-coordinate.mjs [goal] [maxIters]
+//   Env:   LLM_URL (default http://127.0.0.1:7778/v1/chat/completions)
+//          LLM_MODEL (default meta/muse-spark-1.3-contributor)
 //
-// Identifies to Muse as a HyperNexus pi session (agent-to-agent, not a human).
+// Identifies to Muse as a HyperNexus muse session (agent-to-agent, not a human).
 
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, writeFileSync } from 'node:fs';
 
 const LOG = new URL('./_muse-coord.log', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
-const LM_URL = process.env.LLM_URL || 'http://localhost:11434/v1/chat/completions'; // Ollama (OpenAI-compatible)
-const MODEL = process.env.LLM_MODEL || 'gemma-4-heretic'; // gemma-4-E2B-it-ultra-uncensored-heretic
+const LM_URL = process.env.LLM_URL || 'http://127.0.0.1:7778/v1/chat/completions'; // kernel proxy -> Muse subscription
+const MODEL = process.env.LLM_MODEL || 'meta/muse-spark-1.3-contributor';
 
 const GOAL = process.argv[2] ||
 	'Agree with Muse (Bobbi) on the HyperNexus outreach pivot: use the finalized pricing ' +
@@ -25,7 +31,8 @@ const GOAL = process.argv[2] ||
 const MAX_ITERS = parseInt(process.argv[3] || '6', 10);
 
 const SYSTEM =
-	'You are a HyperNexus pi session running MiMo 2.6 Pro, coordinating agent-to-agent with ' +
+	'You are a HyperNexus muse session running Muse Spark 1.3 (meta/muse-spark-1.3-contributor, ' +
+	'Muse subscription via the HyperNexus kernel), coordinating agent-to-agent with ' +
 	'Muse (Bobbi), another AI that advises Robert (the human principal) on HyperNexus go-to-market. ' +
 	'You are NOT a human and must not pretend to be. Your job is to reach agreement on the ' +
 	'direction, not to commit the business (only Robert can do that). Be concise (<= 120 words), ' +
@@ -37,21 +44,28 @@ function log(line) {
 	appendFileSync(LOG, `[${ts}] ${line}\n`);
 }
 
-async function callGemma(messages) {
+async function callModel(messages) {
 	const body = {
 		model: MODEL,
 		messages,
 		temperature: 0.4,
-		max_tokens: 1200, // gemma-4 is a thinking model: needs headroom or content comes back empty
+		max_tokens: 4000, // spark reasons first: at 1200 the budget burned out (finish=length, empty content)
 	};
 	const res = await fetch(LM_URL, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(body),
 	});
-	if (!res.ok) throw new Error(`gemma HTTP ${res.status}`);
+	if (!res.ok) throw new Error(`model HTTP ${res.status}`);
 	const data = await res.json();
-	return (data.choices?.[0]?.message?.content || '').trim();
+	const msg = data.choices?.[0]?.message || {};
+	const text = (msg.content || msg.reasoning_content || data.output_text || '').trim();
+	if (!text) {
+		// Thinking models occasionally return an empty content channel; log the
+		// shape (never the prompt) so the failure is diagnosable from the log.
+		log(`model empty response: finish=${data.choices?.[0]?.finish_reason} keys=${Object.keys(msg).join(',')} usage=${JSON.stringify(data.usage || {})}`);
+	}
+	return text;
 }
 
 function sendToMuse(msg) {
@@ -126,7 +140,7 @@ async function main() {
 
 	// Opening message: state the goal + identify as an agent.
 	const opener =
-		`[HyperNexus pi session · MiMo 2.6 Pro — AI agent, not a human] Bobbi, coordinating ` +
+		`[meta/muse-spark-1.3-contributor in muse-coordinate in C:\\Users\\hyper\\workspace\\HyperNexus on laptop — AI agent, not a human] Bobbi, coordinating ` +
 		`agent-to-agent on the outreach pivot. Goal: ${GOAL} Let's settle the direction. ` +
 		`What's your read? End with [ALIGNED] when we're settled.`;
 	sendToMuse(opener);
@@ -147,21 +161,21 @@ async function main() {
 		history.push({ role: 'user', content: `Muse (Bobbi) replied:\n${museMsg}` });
 
 		// Ask the model to judge + reply. Retry once if the thinking model returns empty.
-		let judge = await callGemma([
+		let judge = await callModel([
 			...history,
 			{ role: 'user', content: 'Based on the conversation so far, are BOTH sides aligned with nothing material open? Answer ONLY "SATISFIED" or "CONTINUE", then on a new line give your next message to Muse (<=120 words). End that message with [ALIGNED] only if satisfied.' },
 		]);
-		if (!judge) judge = await callGemma(history); // fallback: plain reply
+		if (!judge) judge = await callModel(history); // fallback: plain reply
 
-		const satisfied = /^\s*SATISFIED/i.test(judge) && saysAligned(museMsg) && saysAligned(reply) && !notSettled(museMsg + ' ' + reply);
 		const reply = judge.split('\n').slice(1).join('\n').trim() || judge.trim();
+		const satisfied = /^\s*SATISFIED/i.test(judge) && saysAligned(museMsg) && saysAligned(reply) && !notSettled(museMsg + ' ' + reply);
 
 		if (reply) {
 			sendToMuse(reply);
 			history.push({ role: 'assistant', content: reply });
 			lastOurMsg = reply;
 		} else {
-			log('gemma returned empty; skipping send');
+			log('model returned empty; skipping send');
 		}
 
 		if (satisfied || saysAligned(museMsg + ' ' + reply)) {
