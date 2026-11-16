@@ -211,7 +211,19 @@ switch (cmd) {
     out(await get(`/api/sessions/imported/get?id=${q(args[0])}`));
     break;
   }
-  case "session-context": out(await get(`/api/sessions/context${args[0] ? `?id=${q(args[0])}` : ""}`)); break;
+  case "session-context": {
+    if (args[0] === "set") {
+      if (!args[1]) return fail("usage: hn.mjs session-context set \"goal\" [\"objective\"]");
+      await post("/api/memory/scratchpad/set", { key: "goal", value: args[1] }, FAST);
+      if (args[2] !== undefined) {
+        await post("/api/memory/scratchpad/set", { key: "objective", value: args[2] }, FAST);
+      }
+      out(await get("/api/sessions/context", FAST));
+      break;
+    }
+    out(await get(`/api/sessions/context${args[0] ? `?activeGoal=${q(args[0])}` : ""}`, FAST));
+    break;
+  }
   case "skills": {
     out(args[0] ? await get(`/api/skills/search?q=${q(args[0])}`) : await get("/api/skills", FAST));
     break;
@@ -245,32 +257,60 @@ switch (cmd) {
   }
   case "bus": {
     const sub = String(args[0] || "sessions").toLowerCase();
-    if (sub === "sessions") { out(await get("/api/sessions/bus/sessions", FAST)); break; }
+    if (sub === "sessions") {
+      const hq = args[1] ? `?harness=${q(args[1])}` : "";
+      out(await get(`/api/sessions/bus/sessions${hq}`, FAST));
+      break;
+    }
     if (sub === "inbox") {
-      if (!args[1]) return fail("usage: hn.mjs bus inbox <session>");
-      out(await get(`/api/sessions/bus/inbox?to=${q(args[1])}`, FAST));
+      if (!args[1]) return fail("usage: hn.mjs bus inbox <session> [limit] [since]");
+      const qs = new URLSearchParams({ id: args[1], excludeSelf: "1" });
+      if (args[2]) qs.set("limit", String(args[2]));
+      if (args[3]) qs.set("since", String(args[3]));
+      out(await get(`/api/sessions/bus/inbox?${qs.toString()}`, FAST));
+      break;
+    }
+    if (sub === "ack") {
+      if (!args[1]) return fail("usage: hn.mjs bus ack <session> [msgId|--all] [since]");
+      const target = args[2] || "--all";
+      const all = target === "--all" || target === "all" || target === "*";
+      out(await post("/api/sessions/bus/ack", {
+        id: args[1],
+        ...(all ? { all: true } : { msg: target }),
+        ...(args[3] ? { since: args[3] } : {}),
+      }, FAST));
       break;
     }
     if (sub === "thread") {
-      out(await get(`/api/sessions/bus/thread?limit=${args[1] || 25}`, FAST));
+      const qs = new URLSearchParams();
+      if (args[1] && !/^\d+$/.test(String(args[1]))) {
+        qs.set("id", String(args[1]));
+        if (args[2]) qs.set("limit", String(args[2]));
+        if (args[3]) qs.set("since", String(args[3]));
+      } else {
+        qs.set("id", "*");
+        qs.set("limit", String(args[1] || 25));
+        if (args[2]) qs.set("since", String(args[2]));
+      }
+      out(await get(`/api/sessions/bus/thread?${qs.toString()}`, FAST));
       break;
     }
     if (sub === "register") {
       if (!args[1]) return fail("usage: hn.mjs bus register <session> [harness] [model]");
-      out(await post("/api/sessions/bus/register", { session: args[1], harness: args[2] || "hax-cli", model: args[3] || "" }));
+      out(await post("/api/sessions/bus/register", { id: args[1], session: args[1], harness: args[2] || "hax-cli", model: args[3] || "" }, FAST));
       break;
     }
     if (sub === "send") {
       if (!args[1] || !args[2]) return fail("usage: hn.mjs bus send <to> \"text\" [from]");
-      out(await post("/api/sessions/bus/send", { from: args[3] || "hax-cli", to: args[1], text: args[2] }));
+      out(await post("/api/sessions/bus/send", { from: args[3] || "hax-cli", to: args[1], text: args[2] }, FAST));
       break;
     }
     if (sub === "reply") {
-      if (!args[1] || !args[2]) return fail("usage: hn.mjs bus reply <msgId> \"text\" [from]");
-      out(await post("/api/sessions/bus/reply", { from: args[3] || "hax-cli", id: args[1], text: args[2] }));
+      if (!args[1] || !args[2]) return fail("usage: hn.mjs bus reply <msgId> \"text\" [from] [status]");
+      out(await post("/api/sessions/bus/reply", { from: args[3] || "hax-cli", id: args[1], inReplyTo: args[1], status: (args[4] || "DONE").toUpperCase(), text: args[2] }, FAST));
       break;
     }
-    return fail("usage: hn.mjs bus <sessions|inbox|thread|register|send|reply>");
+    return fail("usage: hn.mjs bus <sessions|inbox|ack|thread|register|send|reply>");
   }
   case "doctor": {
     out(await get(`/api/harness/doctor${args[0] ? `?harness=${q(args[0])}` : ""}`, FAST));
@@ -345,7 +385,7 @@ switch (cmd) {
   }
   default:
     fail(`unknown command: ${cmd || "(none)"}`, {
-      hint: "status|search|fts|store|observe|list|stats|handoff|update|delete|tools|suggest|call|mcp-status|mcp-servers|mcp-tools|routes|overview|billing|sessions|session-get|session-context|skills|skill-read|code|repomap|graph|scratch-get|scratch-set|harvest|workflow-list|orchestrate|browser",
+      hint: "status|search|fts|store|observe|list|stats|handoff|update|delete|tools|suggest|call|mcp-status|mcp-servers|mcp-tools|routes|overview|billing|sessions|session-get|session-context|skills|skill-read|code|bus|doctor|latency|repomap|graph|scratch-get|scratch-set|harvest|workflow-list|orchestrate|browser",
     });
     break;
 }

@@ -796,10 +796,7 @@ func (s *Server) handleMemoryStatusCompat(w http.ResponseWriter, r *http.Request
 	vaultCount, ftsCount, scratchCount := s.collectL2Counts(r.Context())
 	l3Count := 0
 	if s.cfg.ConfigDir != "" {
-		if cold, cErr := memorystore.NewColdArchive(filepath.Join(s.cfg.ConfigDir, "l3_cold_archive.db")); cErr == nil {
-			l3Count, _ = cold.Count(r.Context())
-			_ = cold.Close()
-		}
+		l3Count, _ = s.cachedColdArchiveCount(r.Context())
 	}
 	localTotal := 0
 	switch v := compact["total"].(type) {

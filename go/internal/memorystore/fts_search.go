@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -48,10 +49,40 @@ CREATE TRIGGER IF NOT EXISTS l2_vault_au AFTER UPDATE OF id, content, tags, memo
 END;
 `
 
-// NewFTSMemorySearch initialises the FTS5 search index on the memory DB.
-func NewFTSMemorySearch(db *sql.DB) (*FTSMemorySearch, error) {
+var (
+	ftsSchemaReady sync.Map // map[*sql.DB]struct{}
+	ftsSchemaMu    sync.Mutex
+)
+
+func ensureFTSSchema(db *sql.DB, force bool) error {
+	if db == nil {
+		return fmt.Errorf("fts schema: nil database")
+	}
+	if !force {
+		if _, ok := ftsSchemaReady.Load(db); ok {
+			return nil
+		}
+	}
+	ftsSchemaMu.Lock()
+	defer ftsSchemaMu.Unlock()
+	if !force {
+		if _, ok := ftsSchemaReady.Load(db); ok {
+			return nil
+		}
+	}
 	if _, err := db.Exec(ftsSchemaSQL); err != nil {
-		return nil, fmt.Errorf("fts schema: %w", err)
+		ftsSchemaReady.Delete(db)
+		return fmt.Errorf("fts schema: %w", err)
+	}
+	ftsSchemaReady.Store(db, struct{}{})
+	return nil
+}
+
+// NewFTSMemorySearch initialises the FTS5 search index on the memory DB once
+// per *sql.DB handle so read-only FTS queries never re-execute DDL write locks.
+func NewFTSMemorySearch(db *sql.DB) (*FTSMemorySearch, error) {
+	if err := ensureFTSSchema(db, false); err != nil {
+		return nil, err
 	}
 	return &FTSMemorySearch{db: db}, nil
 }
@@ -302,6 +333,11 @@ func (f *FTSMemorySearch) Search(ctx context.Context, query string, includeCold 
 	}
 
 	results, total, err := f.queryL2FTS(ctx, matchExpr, limit, offset)
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "no such table: l2_memory_fts") {
+		if ensureFTSSchema(f.db, true) == nil {
+			results, total, err = f.queryL2FTS(ctx, matchExpr, limit, offset)
+		}
+	}
 	if err != nil {
 		fallbackExpr := safeQuoteAllTokens(query)
 		if fallbackExpr == "" {

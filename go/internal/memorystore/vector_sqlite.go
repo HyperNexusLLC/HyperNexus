@@ -263,6 +263,10 @@ func (s *VectorStore) DB() *sql.DB {
 	return s.db
 }
 
+func (s *VectorStore) ColdArchive() *L3ColdArchive {
+	return s.coldArchive
+}
+
 func (s *VectorStore) Commit(ctx context.Context, entry controlplane.L2VaultRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
