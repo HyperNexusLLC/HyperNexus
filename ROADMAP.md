@@ -51,5 +51,9 @@
 - [x] Exact-PID WMI kernel swap discipline (`DEPLOY.md`, `v1.0.65`) keeping `:7779` dashboard uninterrupted across deploys; cloud CI healthcheck fixed (`v1.0.69`).
 - [ ] **Nexus Mailroom (Zero-Exposure Key Vault — gated on Invoice #001 clearing)**: `POST /vault/one-time-link` + MCP proxy outbound header injection (`alias://...`), deterministic Ed25519/HMAC tenant routing in SQL (~half-day Go build once payment lands).
 
+## Milestone 7 — Dashboard Surface Rationalization (2026-11-16 audit, Muse)
+- Home is the single Mission Control page (consolidated sections + 8 lazy sections, tooltips on all cards, 38/38 home tests green); the long tail is 84 route files, mostly legacy deep-links.
+- Next: redirect-sweep thin subpages into home anchors without breaking URLs, close backend-coverage gaps (22 Next API routes + Go `/api/*` vs home cards), and archive one-off scripts nondestructively (`scripts/` ~110 files, `bin/` 148 files). Systray (Dashboard/Logs/Status/Autostart/Exit) verified present and sensible.
+
 ## Milestone 6 — Repository Consolidation (✅ COMPLETED & MAINTAINED THROUGH v1.0.72)
 - Single-line `main` kept synchronized with `clean-main`, `feat/mimo-plugin-max-surface`, `fix/functionality-hardening`, and `fix/test-local-embed` on `gitlab`; divergent `feature/cloud-dashboard-mcp-sse-*` retained unmerged as historical archive; stale remote refs pruned (`v1.0.63`).
