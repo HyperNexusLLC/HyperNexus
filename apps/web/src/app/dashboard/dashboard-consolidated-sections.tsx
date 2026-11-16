@@ -60,6 +60,18 @@ export function DashboardConsolidatedSections() {
 				</div>
 			</section>
 
+			<section id="operator-apis" className="scroll-mt-6 space-y-4" data-testid="section-operator-apis" aria-label="Operator APIs">
+				<h2 className="text-lg font-bold text-white tracking-wide" title="Kernel API families without a dedicated page: tool chains, cloud dev, AutoDev, Code Mode, browser controls, director config, Open WebUI, secrets, per-server health.">
+					🧰 Operator APIs
+				</h2>
+				<p className="text-xs text-slate-400" title="Read-only live probes via /api/go/. Mutations for these families stay API-driven so a stray click cannot launch loops or rotate secrets.">
+					Backend coverage for the long tail of kernel APIs.{" "}
+					<a className="text-cyan-400 underline" href="/dashboard/operator-apis" title="Open the Operator APIs page: live read-only status for every previously uncovered API family">
+						Open Operator APIs →
+					</a>
+				</p>
+			</section>
+
 			<section id="healer-cognition" className="scroll-mt-6 space-y-4">
 				<h2 className="text-lg font-bold text-white tracking-wide">
 					🧠 Cognition &amp; Self-Healing
