@@ -501,7 +501,10 @@ func (s *Server) handleSupervisorSessionHealth(w http.ResponseWriter, r *http.Re
 
 	health, localErr := s.supervisorManager.GetSessionHealth(sessionID)
 	if localErr != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": localErr.Error()})
+		// A missing session is a client-visible 404, not a 503: 503 tells
+		// monitors the service is down and invites retries that can never
+		// succeed for an id that does not exist.
+		writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "error": localErr.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
