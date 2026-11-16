@@ -7979,6 +7979,13 @@ func (s *Server) handleAgentRunTool(w http.ResponseWriter, r *http.Request) {
 	if args == nil {
 		args = payload.Args
 	}
+	if toolName == "" {
+		// The field is "toolName" (or "name"); a payload like {"tool": ...}
+		// otherwise reads as an empty name and falls through to a misleading
+		// 503 about the Node upstream. Say what is wrong instead.
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "missing tool name: provide \"toolName\" (or \"name\") and \"arguments\""})
+		return
+	}
 
 	toolStart := time.Now()
 	recordToolRouting := func(strategy string, success bool, errMsg string) {
@@ -8006,6 +8013,31 @@ func (s *Server) handleAgentRunTool(w http.ResponseWriter, r *http.Request) {
 	val, explicit := cfg[toolName]
 	isNativeDisabled := explicit && !val
 	if s.toolsRegistry != nil && s.toolsRegistry.HasTool(toolName) && !isNativeDisabled {
+		// Validate required arguments against the tool schema up front so a
+		// malformed call is a client 400, not an execution 500.
+		if schema, ok := s.toolsRegistry.Schema(toolName); ok {
+			var missing []string
+			switch req := schema["required"].(type) {
+			case []string:
+				for _, name := range req {
+					if _, present := args[name]; !present {
+						missing = append(missing, name)
+					}
+				}
+			case []any:
+				for _, raw := range req {
+					if name, isStr := raw.(string); isStr {
+						if _, present := args[name]; !present {
+							missing = append(missing, name)
+						}
+					}
+				}
+			}
+			if len(missing) > 0 {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": fmt.Sprintf("missing required argument(s) for tool '%s': %s", toolName, strings.Join(missing, ", "))})
+				return
+			}
+		}
 		result, err := s.toolsRegistry.Execute(r.Context(), toolName, args)
 
 		// Audit Tool Execution (Commercial Tier)
