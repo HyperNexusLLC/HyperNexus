@@ -55,13 +55,13 @@
 
 - [x] Re-audit all feature branches (0 unique commits each, fully merged) and fast-forward `clean-main`, `feat/mimo-plugin-max-surface`, `fix/functionality-hardening`, `fix/test-local-embed` to `main` (see HANDOFF Session SYNC3).
 - [x] Repair working-tree regression to 1.0.28-era content (version refs, CHANGELOG/HANDOFF/ROADMAP/TODO/SUBMODULES, dashboard decomposition, supervisor mapping); keep `DashboardConsolidatedSections` as canonical.
-- [ ] **Drop `stash@{0}`** ("pre-sync-wip-2026-11-05") after verifying push landed (carried over).
+- [x] ~~**Drop `stash@{0}`** ("pre-sync-wip-2026-11-05")~~ **moot 2026-11-16**: that stash no longer exists (`stash@{0}` is now "memories-ff"); push verified landed (v1.0.84, f3380569e4). Do not drop the current `stash@{0}` under this item.
 - [ ] Quiesce kernel before ever staging `catalog.db`/`hypernexus.db` rewrites or session-archive pruning (live churn left unstaged in SYNC3); `data/tormentnexus.db` (210MB) still needs Git LFS.
 
 ## Repo Sync (2026-11-05, v1.0.28)
 
 - [x] Fast-forward local `main` to remote (258 commits); audit all feature branches (see HANDOFF Session RS).
-- [ ] **Drop `stash@{0}`** ("pre-sync-wip-2026-11-05") after verifying v1.0.28 push landed.
+- [x] ~~**Drop `stash@{0}`** ("pre-sync-wip-2026-11-05") after verifying v1.0.28 push landed~~ **moot 2026-11-16**: see SYNC3 note above; the named stash is gone and the current `stash@{0}` is unrelated.
 - [x] ~~**deepseek-harness re-verify**~~ **done v1.0.63**: battery 8/8 against current vendor (e8f7b93; rc.1 bump not checked out).
 - [ ] **Git LFS for runtime DBs**: `data/tormentnexus.db` (210MB), `data/catalog.db` (52MB), `.tormentnexus/skills.db` (49MB) exceed GitHub's 100MB file limit and stay untracked until LFS is adopted. Gemini lane cautions (2026-11-13): run `PRAGMA wal_checkpoint(TRUNCATE)` in the quiesced window so `-wal`/`-shm` sidecars are flushed, keep sidecars untracked, and weigh `git lfs migrate import` (rewrites SHAs across main) vs pointer cutover in a fresh commit (leaves old blobs in history).
 - [ ] **Archive or delete** `feature/cloud-dashboard-mcp-sse-389806464713532918` (unrelated history, superseded layout, features already in main) once archival need lapses; kept for now per retention policy.
