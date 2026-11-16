@@ -1,6 +1,29 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { Suspense, useState, useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+
+export type McpTab = "overview" | "tools" | "traffic";
+
+// Legacy /dashboard/mcp/* subpages redirect here with ?tab=<name>; map every
+// legacy name onto the three real tabs so deep links land somewhere sensible
+// instead of silently showing overview.
+const MCP_TAB_ALIASES: Record<string, McpTab> = {
+	tools: "tools",
+	"ai-tools": "tools",
+	"tool-sets": "tools",
+	inspector: "tools",
+	alwaysOn: "tools",
+	"always-on": "tools",
+	traffic: "traffic",
+	observability: "traffic",
+	audit: "traffic",
+};
+
+export function resolveMcpTab(param: string | null): McpTab {
+	if (param && param in MCP_TAB_ALIASES) return MCP_TAB_ALIASES[param];
+	return "overview";
+}
 
 interface McpServer {
 	name: string;
@@ -30,13 +53,27 @@ interface McpTraffic {
 }
 
 export default function McpDashboard() {
+	return (
+		<Suspense fallback={<div style={{ padding: "2rem", textAlign: "center", color: "#a1a1aa" }}>Loading MCP dashboard...</div>}>
+			<McpDashboardContent />
+		</Suspense>
+	);
+}
+
+function McpDashboardContent() {
+	const router = useRouter();
+	const searchParams = useSearchParams();
 	const [servers, setServers] = useState<McpServer[]>([]);
 	const [tools, setTools] = useState<McpTool[]>([]);
 	const [traffic, setTraffic] = useState<McpTraffic[]>([]);
 	const [loading, setLoading] = useState(true);
-	const [activeTab, setActiveTab] = useState<"overview" | "tools" | "traffic">(
-		"overview",
+	const [activeTab, setActiveTab] = useState<McpTab>(() =>
+		resolveMcpTab(searchParams.get("tab")),
 	);
+
+	useEffect(() => {
+		setActiveTab(resolveMcpTab(searchParams.get("tab")));
+	}, [searchParams]);
 
 	useEffect(() => {
 		loadMcpData();
@@ -112,7 +149,10 @@ export default function McpDashboard() {
 				{(["overview", "tools", "traffic"] as const).map((tab) => (
 					<button
 						key={tab}
-						onClick={() => setActiveTab(tab)}
+						onClick={() => {
+						setActiveTab(tab);
+						router.replace(`/dashboard/mcp?tab=${tab}`);
+					}}
 						style={{
 							padding: "0.5rem 1rem",
 							background: activeTab === tab ? "#22c55e" : "#27272a",
