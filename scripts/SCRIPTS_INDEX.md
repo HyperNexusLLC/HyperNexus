@@ -2,6 +2,8 @@
 
 Organized by category. Archived scripts are in `archive/2026-10-cleanup/`.
 
+> **2026-11-16 archive (Muse, nondestructive — moves only, nothing deleted):** one-off outreach data artifacts with no code references (`reddit_threads.json`, `reddit_target_threads.json`, `reddit_reply_queue.json`, `response_tracking.json`, and the 10 generated `linkedin_article_*.json` files) moved to `scripts/archive/data-2026-11/`. Kept in place because live scripts read them: `atlas.db` (`bobbybookmarks_sync.py`, `ingest_bobbybookmarks.py`), `content_calendar.json` (`content_calendar.py`, `daily_status.py`), `x_dm_targets.json` (`x_dm_outreach.py`), `incoming_resources.txt` (ingest scripts). One-off `bin/` scratch helpers (extract/patch/peek/scan/read/probe one-shots with no external references) moved to `bin/archive/2026-11/`; all `bin/test-*.mjs` batteries, kernel binaries, CDP and swap/restart scripts stay in `bin/` because harnesses and docs reference those paths.
+
 ## Build & Deploy
 | Script | Purpose |
 |--------|---------|
