@@ -188,6 +188,21 @@ describe("dashboard redirect sweep", () => {
 		expect(commandView).not.toContain("trpc.commands");
 	});
 
+	it("brain page uses REST for its dead procedures and keeps supported tRPC", () => {
+		const brainView = read(path.join(dashboardDir, "brain/view.tsx"));
+		expect(brainView).toContain("/api/go/api/repograph/graph");
+		expect(brainView).toContain("/api/go/api/agent-memory/stats");
+		expect(brainView).toContain("/api/go/api/memory/facts/add");
+		expect(brainView).toContain("/api/go/api/knowledge/ingest");
+		expect(brainView).not.toContain("trpc.graph.getSymbolsGraph");
+		expect(brainView).not.toContain("trpc.memory.getAgentStats");
+		expect(brainView).not.toContain("trpc.memory.addFact");
+		expect(brainView).not.toContain("trpc.memory.getMemoryTimelineWindow");
+		expect(brainView).not.toContain("trpc.memory.getCrossSessionMemoryLinks");
+		expect(brainView).not.toContain("expert.research");
+		expect(brainView).not.toContain("expert.code");
+	});
+
 	it("anchor-style MCP-adjacent pages do not point at dead anchors", () => {
 		// skills/workflows historically broke when #skills-workflows was renamed.
 		expect(homeSources).toContain('id="skills-workflows"');
