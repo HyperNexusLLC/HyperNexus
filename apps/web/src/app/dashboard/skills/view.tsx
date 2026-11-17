@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import { trpc } from "@/utils/trpc";
 import {
 	Card,
 	CardContent,
@@ -37,22 +36,6 @@ interface LoadedSkill {
 	autoLoaded?: boolean;
 }
 
-function normalizeSkills(value: unknown): SkillListItem[] {
-	if (!Array.isArray(value)) return [];
-
-	return value.filter((item): item is SkillListItem => {
-		if (!item || typeof item !== "object") return false;
-		const skill = item as Partial<SkillListItem>;
-		return (
-			typeof skill.id === "string" &&
-			typeof skill.name === "string" &&
-			typeof skill.description === "string" &&
-			typeof skill.content === "string" &&
-			typeof skill.path === "string"
-		);
-	});
-}
-
 function normalizeLoaded(value: unknown): LoadedSkill[] {
 	if (!Array.isArray(value)) return [];
 	return value.filter((item): item is LoadedSkill => {
@@ -70,11 +53,44 @@ export default function SkillsPage() {
 	const [loaded, setLoaded] = useState<LoadedSkill[]>([]);
 	const [busyId, setBusyId] = useState<string | null>(null);
 	const [skillFilter, setSkillFilter] = useState("");
-
-	// List existing skills
-	const { data: skills, refetch } = trpc.skills.list.useQuery();
-	const skillList = normalizeSkills(skills);
+	const [skillList, setSkillList] = useState<SkillListItem[]>([]);
+	const [listError, setListError] = useState(false);
 	const filteredSkills = filterSkills(skillList, skillFilter);
+
+	// List existing skills. The kernel's tRPC skills.list procedure is not
+	// supported natively (it errors -32601), so use the REST summary
+	// endpoint the working-set panel already relies on; it serves the
+	// local skill folders (id, name, folder).
+	const refreshSkills = React.useCallback(async () => {
+		try {
+			const res = await fetch("/api/go/api/skills/summary");
+			if (!res.ok) throw new Error(String(res.status));
+			const body = await res.json();
+			const items = (body?.data ?? body?.skills ?? []) as Array<{
+				id: string;
+				name?: string;
+				folder?: string;
+			}>;
+			setSkillList(
+				items
+					.filter((s) => s && typeof s.id === "string")
+					.map((s) => ({
+						id: s.id,
+						name: s.name ?? s.id,
+						description: s.folder ? `Skill folder: ${s.folder}` : "",
+						content: "",
+						path: s.folder ?? s.id,
+					})),
+			);
+			setListError(false);
+		} catch {
+			setListError(true);
+		}
+	}, []);
+
+	React.useEffect(() => {
+		void refreshSkills();
+	}, [refreshSkills]);
 
 	const refreshLoaded = React.useCallback(async () => {
 		try {
@@ -103,38 +119,48 @@ export default function SkillsPage() {
 		}
 	};
 
-	const assimilateMutation = trpc.skills.assimilate.useMutation({
-		onMutate: () => {
-			setStatus("assimilating");
-			setLogs([
-				"Initiating assimilation protocol...",
-				" contacting Deep Research...",
-			]);
-		},
-		onSuccess: (data) => {
-			if (data.success) {
+	// Assimilate via the REST endpoint; the tRPC skills.assimilate
+	// procedure is not supported natively. The kernel currently answers
+	// 503 when its upstream skill service is unavailable — surface that
+	// truthfully instead of a generic RPC error.
+	const handleAssimilate = async (e: React.FormEvent) => {
+		e.preventDefault();
+		if (!topic.trim() || status === "assimilating") return;
+		setStatus("assimilating");
+		setLogs([
+			"Initiating assimilation protocol...",
+			" contacting Deep Research...",
+		]);
+		try {
+			const res = await fetch("/api/go/api/skills/assimilate", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ topic: topic.trim() }),
+			});
+			const body = await res.json().catch(() => null);
+			const data = body?.data ?? body;
+			if (res.ok && data?.success !== false) {
 				setStatus("success");
 				setLogs((prev) => [
 					...prev,
-					...data.logs,
-					`Successfully assimilated: ${data.toolName}`,
+					...((data?.logs as string[] | undefined) ?? []),
+					`Successfully assimilated: ${data?.toolName ?? topic.trim()}`,
 				]);
-				refetch();
+				await refreshSkills();
 			} else {
 				setStatus("error");
-				setLogs((prev) => [...prev, ...data.logs, "Assimilation failed."]);
+				setLogs((prev) => [
+					...prev,
+					`Assimilate unavailable: kernel returned ${res.status} (upstream skill service unavailable).`,
+				]);
 			}
-		},
-		onError: (e) => {
+		} catch (err) {
 			setStatus("error");
-			setLogs((prev) => [...prev, `RPC Error: ${e.message}`]);
-		},
-	});
-
-	const handleAssimilate = (e: React.FormEvent) => {
-		e.preventDefault();
-		if (!topic.trim()) return;
-		assimilateMutation.mutate({ topic });
+			setLogs((prev) => [
+				...prev,
+				`Assimilate unavailable: ${err instanceof Error ? err.message : String(err)}`,
+			]);
+		}
 	};
 
 	return (
@@ -228,7 +254,12 @@ export default function SkillsPage() {
 							</p>
 						</div>
 						<div className="h-[400px] overflow-y-auto">
-							{skillList.length === 0 && (
+							{listError && (
+								<p className="text-muted-foreground italic">
+									Skill registry unavailable (kernel unreachable).
+								</p>
+							)}
+							{!listError && skillList.length === 0 && (
 								<p className="text-muted-foreground italic">
 									No custom skills loaded.
 								</p>
