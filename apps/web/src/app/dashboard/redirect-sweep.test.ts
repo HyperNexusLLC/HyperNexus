@@ -169,6 +169,16 @@ describe("dashboard redirect sweep", () => {
 		expect(healthView).not.toContain("trpc.serverHealth");
 	});
 
+	it("metrics and security pages do not fire unsupported tRPC either", () => {
+		const metricsView = read(path.join(dashboardDir, "metrics/view.tsx"));
+		const securityView = read(path.join(dashboardDir, "security/view.tsx"));
+		expect(metricsView).not.toContain("trpc.metrics");
+		expect(metricsView).toContain("/api/go/api/metrics/stats");
+		expect(securityView).toContain("/api/go/api/audit");
+		expect(securityView).not.toContain("trpc.audit");
+		expect(securityView).not.toContain("trpc.autonomy");
+	});
+
 	it("anchor-style MCP-adjacent pages do not point at dead anchors", () => {
 		// skills/workflows historically broke when #skills-workflows was renamed.
 		expect(homeSources).toContain('id="skills-workflows"');

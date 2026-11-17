@@ -1,8 +1,7 @@
 
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import { trpc } from '@/utils/trpc';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@hypernexus/ui';
 import { Badge } from '@hypernexus/ui';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@hypernexus/ui';
@@ -37,31 +36,58 @@ export default function SecurityPage() {
     const [auditLimit] = useState(50);
     const [levelFilter, setLevelFilter] = useState<'ALL' | 'INFO' | 'WARN' | 'ERROR'>('ALL');
     const [searchTerm, setSearchTerm] = useState('');
-    const utils = trpc.useUtils();
-    const { data: rawAuditLogs, isLoading: loadingLogs, error: logsError, refetch: refetchLogs } = trpc.audit.list.useQuery(
-        { limit: auditLimit },
-        { refetchInterval: 5000 }
-    );
+    // Audit logs via REST: tRPC audit.list is not supported natively
+    // (-32601); /api/audit serves the local file-backed audit log.
+    // Kernel entries carry an ISO timestamp and result/resource fields;
+    // normalizeAuditLogs expects a numeric timestamp + level + params.
+    const [rawAuditLogs, setRawAuditLogs] = useState<unknown>(null);
+    const [loadingLogs, setLoadingLogs] = useState(false);
+    const [logsError, setLogsError] = useState<Error | null>(null);
+
+    const refetchLogs = React.useCallback(async () => {
+        setLoadingLogs(true);
+        try {
+            const r = await fetch(`/api/go/api/audit?limit=${auditLimit}`);
+            if (!r.ok) throw new Error(`kernel returned ${r.status}`);
+            const body = await r.json().catch(() => null);
+            const entries = (body?.data ?? []) as Array<Record<string, unknown>>;
+            setRawAuditLogs(
+                entries.map((e) => ({
+                    timestamp: typeof e.timestamp === 'string' ? Date.parse(e.timestamp) : e.timestamp,
+                    action: e.action,
+                    level: String(e.level ?? e.result ?? 'INFO').toUpperCase(),
+                    params: e.params ?? { resource: e.resource, ...(typeof e.metadata === 'object' && e.metadata !== null ? e.metadata : {}) },
+                })),
+            );
+            setLogsError(null);
+        } catch (err) {
+            setLogsError(err instanceof Error ? err : new Error(String(err)));
+        } finally {
+            setLoadingLogs(false);
+        }
+    }, [auditLimit]);
+
+    useEffect(() => {
+        void refetchLogs();
+        const t = setInterval(() => void refetchLogs(), 5000);
+        return () => clearInterval(t);
+    }, [refetchLogs]);
+
     const auditLogs = normalizeAuditLogs(rawAuditLogs);
-    const { data: autonomyLevel } = trpc.autonomy.getLevel.useQuery();
-    const setLevelMutation = trpc.autonomy.setLevel.useMutation({
-        onSuccess: async () => {
-            toast.success('Autonomy level updated.');
-            await utils.autonomy.getLevel.invalidate();
-        },
-        onError: (error) => {
-            toast.error(error.message || 'Failed to update autonomy level.');
-        }
-    });
-    const fullAutonomyMutation = trpc.autonomy.activateFullAutonomy.useMutation({
-        onSuccess: async (message) => {
-            toast.success(typeof message === 'string' ? message : 'Full autonomy activated.');
-            await utils.autonomy.getLevel.invalidate();
-        },
-        onError: (error) => {
-            toast.error(error.message || 'Failed to activate full autonomy.');
-        }
-    });
+
+    // Autonomy controls have no kernel REST or supported tRPC backing
+    // in Go-kernel mode (autonomy.* is -32601, /api/autonomy* is 404).
+    // Render them truthfully unavailable instead of firing dead calls.
+    const autonomyLevel: string | undefined = undefined;
+    const autonomyUnavailable = true;
+    const setLevelMutation = {
+        isPending: false,
+        mutate: (_args: { level: string }) => toast.error('Autonomy controls unavailable: no kernel autonomy endpoint in this deployment.'),
+    };
+    const fullAutonomyMutation = {
+        isPending: false,
+        mutate: () => toast.error('Autonomy controls unavailable: no kernel autonomy endpoint in this deployment.'),
+    };
 
     const filteredLogs = useMemo(() => {
         return auditLogs.filter((log) => {
@@ -79,10 +105,12 @@ export default function SecurityPage() {
     const policies = [
         {
             toolName: 'Autonomy Guardrail',
-            description: autonomyLevel === 'high'
-                ? 'System currently in HIGH autonomy. Lockdown will reduce to LOW.'
-                : 'System is in LOW autonomy lockdown mode.',
-            state: autonomyLevel === 'high' ? 'Elevated' : 'Locked',
+            description: autonomyUnavailable
+                ? 'Autonomy level is not exposed by the kernel in this deployment; controls are disabled.'
+                : autonomyLevel === 'high'
+                    ? 'System currently in HIGH autonomy. Lockdown will reduce to LOW.'
+                    : 'System is in LOW autonomy lockdown mode.',
+            state: autonomyUnavailable ? 'Unavailable' : autonomyLevel === 'high' ? 'Elevated' : 'Locked',
         },
         {
             toolName: 'Audit Logging',
@@ -100,12 +128,12 @@ export default function SecurityPage() {
                     <p className="text-muted-foreground">Manage permissions, policies, and view audit logs.</p>
                 </div>
                 <div className="flex items-center gap-4">
-                    <Badge variant={autonomyLevel === 'high' ? 'destructive' : 'secondary'} className="text-md px-3 py-1">
-                        Autonomy: {autonomyLevel?.toUpperCase()}
+                    <Badge variant={autonomyLevel === 'high' ? 'destructive' : 'secondary'} className="text-md px-3 py-1" title="Autonomy level is not exposed by the kernel in this deployment">
+                        Autonomy: {autonomyLevel?.toUpperCase() ?? 'UNAVAILABLE'}
                     </Badge>
                     <Button
                         variant="outline"
-                        disabled={setLevelMutation.isPending || autonomyLevel === 'medium'}
+                        disabled={autonomyUnavailable || setLevelMutation.isPending || autonomyLevel === 'medium'}
                         onClick={() => setLevelMutation.mutate({ level: 'medium' })}
                         title="Set autonomy to MEDIUM"
                     >
@@ -113,7 +141,7 @@ export default function SecurityPage() {
                     </Button>
                     <Button
                         variant="outline"
-                        disabled={setLevelMutation.isPending || autonomyLevel === 'high'}
+                        disabled={autonomyUnavailable || setLevelMutation.isPending || autonomyLevel === 'high'}
                         onClick={() => setLevelMutation.mutate({ level: 'high' })}
                         title="Set autonomy to HIGH"
                     >
@@ -121,7 +149,7 @@ export default function SecurityPage() {
                     </Button>
                     <Button
                         variant="destructive"
-                        disabled={setLevelMutation.isPending || autonomyLevel === 'low'}
+                        disabled={autonomyUnavailable || setLevelMutation.isPending || autonomyLevel === 'low'}
                         onClick={() => setLevelMutation.mutate({ level: 'low' })}
                         title={autonomyLevel === 'low' ? 'System already in lockdown mode' : 'Set autonomy to LOW immediately'}
                     >
@@ -130,7 +158,7 @@ export default function SecurityPage() {
                     </Button>
                     <Button
                         variant="default"
-                        disabled={fullAutonomyMutation.isPending}
+                        disabled={autonomyUnavailable || fullAutonomyMutation.isPending}
                         onClick={() => fullAutonomyMutation.mutate()}
                         title="Enable full autonomous supervisor mode"
                     >
