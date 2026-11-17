@@ -1,6 +1,12 @@
 # MEMORY.md â€” Multi-Agent Insights
 
 ## Critical Architecture Lessons
+### Watchdog-spawned dashboard is elevated; `next build` EBUSY + score-once tool ranking (`2026-11-16, v1.0.84`)
+
+- **Dashboard rebuild lock (`apps/web`)**: the `HyperNexus-KernelWatchdog` task runs Highest, so the dashboard it spawns (`_start_prod.bat` → standalone `server.js`) is elevated and cannot be stopped from a non-elevated shell (Stop-Process/taskkill/one-off Highest task all Access Denied). `npm run build` then fails `EBUSY rmdir .next-build\standalone\apps\web`. Correct deploy: owner stops the `:7779` PID elevated, builds, watchdog restarts `:7779`. Do not burn turns retrying unelevated stops.
+- **Tool search must score once per token per field (`go/internal/mcp/ranking.go`, `go/internal/httpapi/mcp_handlers.go`)**: counting every duplicate token occurrence lets verbose generic tools (find/grep) outrank an exact name match (`search_memory`) on verbosity alone. Score each query token at most once per field, add an exact token==name bonus, and sort merged results by score (stable) before truncating — collecting in catalog order returned the first N matches, not the best N.
+- **Combined Go test timeouts under load are not regressions by default**: a combined `go test ./internal/mcp/ ./internal/httpapi/` run timed out at 600s during a kernel-swap window (multiple stale kernels + concurrent builds); the same run passes in ~35s on a settled box and each package passes alone. Reproduce on a quiet box before changing code.
+
 ### Memoize FTS5 schema per `*sql.DB`, reuse `VectorStore.ColdArchive()`, & state-fingerprint `SessionBootstrapPayload` (`2026-11-15, v1.0.84`)
 
 - **Never run `DROP TRIGGER IF EXISTS` inside per-request search constructors (`go/internal/memorystore/fts_search.go`)**: `NewFTSMemorySearch(db)` previously ran `ftsSchemaSQL` (`DROP TRIGGER IF EXISTS l2_vault_au; CREATE TRIGGER ...`) on every single `GET /api/memory/fts-search`, `/api/memory/search`, `/api/sessions/context`, and `/api/tools/context` call, forcing SQLite to acquire a RESERVED/EXCLUSIVE schema write lock on read-only endpoints. Memoizing `ensureFTSSchema(db, false)` per `*sql.DB` (`sync.Map`, with a `force=true` self-healing retry only if `no such table: l2_memory_fts` is observed) makes read paths 100% lock-free.
