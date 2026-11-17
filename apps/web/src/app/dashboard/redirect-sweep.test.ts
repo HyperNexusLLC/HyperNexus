@@ -221,6 +221,18 @@ describe("dashboard redirect sweep", () => {
 		expect(policiesView).not.toContain("trpc.policies");
 	});
 
+	it("MCP tool sets use REST instead of unsupported tRPC", () => {
+		const toolSetsView = read(
+			path.join(dashboardDir, "mcp/tool-sets/view.tsx"),
+		);
+		expect(toolSetsView).toContain("/api/tool-sets");
+		expect(toolSetsView).toContain("/api/tool-sets/create");
+		expect(toolSetsView).toContain("/api/tool-sets/delete");
+		expect(toolSetsView).toContain("/api/mcp/tools");
+		expect(toolSetsView).not.toContain("trpc.toolSets");
+		expect(toolSetsView).not.toContain("trpc.tools");
+	});
+
 	it("anchor-style MCP-adjacent pages do not point at dead anchors", () => {
 		// skills/workflows historically broke when #skills-workflows was renamed.
 		expect(homeSources).toContain('id="skills-workflows"');

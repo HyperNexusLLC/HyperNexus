@@ -10029,6 +10029,54 @@ func TestPoliciesCreateDeleteFallBackToLocalDB(t *testing.T) {
 	}
 }
 
+func TestToolSetsCreateUpdateDeleteFallBackToLocalDB(t *testing.T) {
+	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
+
+	cfg := config.Default()
+	cfg.WorkspaceRoot = t.TempDir()
+	cfg.MainConfigDir = t.TempDir()
+	server := New(cfg, stubDetector{})
+	defer server.Close()
+
+	post := func(path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		server.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+
+	createRec := post("/api/tool-sets/create", `{"name":"Probe Tools","description":"local fallback","tools":["search_memory","workflow_list"]}`)
+	if createRec.Code != http.StatusOK || !strings.Contains(createRec.Body.String(), `"fallback":"go-local-toolset-db"`) {
+		t.Fatalf("expected local tool set create, got %d with body %s", createRec.Code, createRec.Body.String())
+	}
+	var created struct {
+		Data struct {
+			UUID  string   `json:"uuid"`
+			Tools []string `json:"tools"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(createRec.Body.Bytes(), &created); err != nil || created.Data.UUID == "" || len(created.Data.Tools) != 2 {
+		t.Fatalf("expected created tool set with tools, err=%v body=%s", err, createRec.Body.String())
+	}
+
+	updateRec := post("/api/tool-sets/update", `{"uuid":"`+created.Data.UUID+`","name":"Probe Tools Updated","tools":["search_memory"]}`)
+	if updateRec.Code != http.StatusOK || !strings.Contains(updateRec.Body.String(), `"name":"Probe Tools Updated"`) {
+		t.Fatalf("expected local tool set update, got %d with body %s", updateRec.Code, updateRec.Body.String())
+	}
+
+	deleteRec := post("/api/tool-sets/delete", `{"uuid":"`+created.Data.UUID+`"}`)
+	if deleteRec.Code != http.StatusOK || !strings.Contains(deleteRec.Body.String(), `"ok":true`) {
+		t.Fatalf("expected local tool set delete, got %d with body %s", deleteRec.Code, deleteRec.Body.String())
+	}
+
+	listRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, "/api/tool-sets", nil))
+	if strings.Contains(listRec.Body.String(), `"name":"Probe Tools Updated"`) {
+		t.Fatalf("expected tool set removed from list, got %s", listRec.Body.String())
+	}
+}
+
 func TestMCPJsoncEditorFallsBackToLocalFile(t *testing.T) {
 	mainConfigDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(mainConfigDir, "mcp.jsonc"), []byte("// hypernexus MCP configuration\n{\n  \"mcpServers\": {}\n}\n"), 0o644); err != nil {

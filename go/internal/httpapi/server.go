@@ -7806,15 +7806,15 @@ func (s *Server) handleToolSetsGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleToolSetsCreate(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "toolSets.create")
+	s.handleToolSetMutation(w, r, "toolSets.create", s.localCreateToolSet)
 }
 
 func (s *Server) handleToolSetsUpdate(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "toolSets.update")
+	s.handleToolSetMutation(w, r, "toolSets.update", s.localUpdateToolSet)
 }
 
 func (s *Server) handleToolSetsDelete(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "toolSets.delete")
+	s.handleToolSetMutation(w, r, "toolSets.delete", s.localDeleteToolSet)
 }
 
 func (s *Server) handleProjectContext(w http.ResponseWriter, r *http.Request) {
@@ -16227,6 +16227,191 @@ func (s *Server) localToolSets() ([]map[string]any, error) {
 	}
 
 	return toolSets, nil
+}
+
+func (s *Server) handleToolSetMutation(w http.ResponseWriter, r *http.Request, procedure string, fallback func(map[string]any) (any, error)) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), procedure, payload, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge": map[string]any{
+				"upstreamBase": upstreamBase,
+				"procedure":    procedure,
+			},
+		})
+		return
+	}
+
+	fallbackResult, fallbackErr := fallback(payload)
+	if fallbackErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"success": false,
+			"error":   fallbackErr.Error(),
+			"detail":  fallbackErr.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    fallbackResult,
+		"bridge": map[string]any{
+			"fallback":  "go-local-toolset-db",
+			"procedure": procedure,
+			"reason":    "upstream unavailable; applying local hypernexus tool set mutation",
+		},
+	})
+}
+
+func (s *Server) openLocalToolSetDB() (*sql.DB, error) {
+	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
+	if err != nil {
+		return nil, err
+	}
+	for _, stmt := range []string{
+		`CREATE TABLE IF NOT EXISTS tool_sets (
+			uuid TEXT PRIMARY KEY,
+			name TEXT NOT NULL,
+			description TEXT DEFAULT '',
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE IF NOT EXISTS tool_set_items (
+			uuid TEXT PRIMARY KEY,
+			tool_set_uuid TEXT NOT NULL,
+			tool_uuid TEXT NOT NULL,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		)`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	return db, nil
+}
+
+func payloadStringList(payload map[string]any, key string) []string {
+	raw, ok := payload[key].([]any)
+	if !ok {
+		return []string{}
+	}
+	values := make([]string, 0, len(raw))
+	for _, item := range raw {
+		if value, ok := item.(string); ok && strings.TrimSpace(value) != "" {
+			values = append(values, value)
+		}
+	}
+	return values
+}
+
+func (s *Server) localToolSetByUUID(toolSetUUID string) (map[string]any, error) {
+	toolSets, err := s.localToolSets()
+	if err != nil {
+		return nil, err
+	}
+	for _, toolSet := range toolSets {
+		if toolSet["uuid"] == toolSetUUID {
+			return toolSet, nil
+		}
+	}
+	return nil, nil
+}
+
+func (s *Server) localCreateToolSet(payload map[string]any) (any, error) {
+	name, _ := payload["name"].(string)
+	if strings.TrimSpace(name) == "" {
+		return nil, errors.New("missing tool set name")
+	}
+	description, _ := payload["description"].(string)
+	tools := payloadStringList(payload, "tools")
+
+	db, err := s.openLocalToolSetDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	toolSetUUID := fmt.Sprintf("toolset-%d", time.Now().UnixNano())
+	if _, err := db.Exec(`INSERT INTO tool_sets (uuid, name, description) VALUES (?, ?, ?)`, toolSetUUID, strings.TrimSpace(name), description); err != nil {
+		return nil, err
+	}
+	for i, toolUUID := range tools {
+		itemUUID := fmt.Sprintf("toolset-item-%d-%d", time.Now().UnixNano(), i)
+		if _, err := db.Exec(`INSERT INTO tool_set_items (uuid, tool_set_uuid, tool_uuid) VALUES (?, ?, ?)`, itemUUID, toolSetUUID, toolUUID); err != nil {
+			return nil, err
+		}
+	}
+	return s.localToolSetByUUID(toolSetUUID)
+}
+
+func (s *Server) localUpdateToolSet(payload map[string]any) (any, error) {
+	toolSetUUID, _ := payload["uuid"].(string)
+	if strings.TrimSpace(toolSetUUID) == "" {
+		return nil, errors.New("missing tool set uuid")
+	}
+
+	db, err := s.openLocalToolSetDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	if name, ok := payload["name"].(string); ok && strings.TrimSpace(name) != "" {
+		if _, err := db.Exec(`UPDATE tool_sets SET name = ? WHERE uuid = ?`, strings.TrimSpace(name), toolSetUUID); err != nil {
+			return nil, err
+		}
+	}
+	if description, ok := payload["description"].(string); ok {
+		if _, err := db.Exec(`UPDATE tool_sets SET description = ? WHERE uuid = ?`, description, toolSetUUID); err != nil {
+			return nil, err
+		}
+	}
+	if _, hasTools := payload["tools"]; hasTools {
+		if _, err := db.Exec(`DELETE FROM tool_set_items WHERE tool_set_uuid = ?`, toolSetUUID); err != nil {
+			return nil, err
+		}
+		for i, toolUUID := range payloadStringList(payload, "tools") {
+			itemUUID := fmt.Sprintf("toolset-item-%d-%d", time.Now().UnixNano(), i)
+			if _, err := db.Exec(`INSERT INTO tool_set_items (uuid, tool_set_uuid, tool_uuid) VALUES (?, ?, ?)`, itemUUID, toolSetUUID, toolUUID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return s.localToolSetByUUID(toolSetUUID)
+}
+
+func (s *Server) localDeleteToolSet(payload map[string]any) (any, error) {
+	toolSetUUID, _ := payload["uuid"].(string)
+	if strings.TrimSpace(toolSetUUID) == "" {
+		return nil, errors.New("missing tool set uuid")
+	}
+
+	db, err := s.openLocalToolSetDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	if _, err := db.Exec(`DELETE FROM tool_set_items WHERE tool_set_uuid = ?`, toolSetUUID); err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(`DELETE FROM tool_sets WHERE uuid = ?`, toolSetUUID); err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true}, nil
 }
 
 func (s *Server) localToolChains() ([]map[string]any, error) {

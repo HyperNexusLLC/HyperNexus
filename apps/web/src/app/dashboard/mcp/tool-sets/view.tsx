@@ -1,16 +1,56 @@
 "use client";
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from "@hypernexus/ui";
 import { Button } from "@hypernexus/ui";
 import { Loader2, Plus, Box, Trash2, Layers, Wrench, Check } from "lucide-react";
-import { trpc } from '@/utils/trpc';
 import { toast } from 'sonner';
 
+async function toolSetRequest(path: string, body?: unknown) {
+    const res = await fetch(`/api/go${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const payload = await res.json().catch(() => null);
+    if (!res.ok || payload?.success === false) {
+        throw new Error(payload?.error ?? `kernel returned ${res.status}`);
+    }
+    return payload?.data;
+}
+
 export default function ToolSetsDashboard() {
-    const { data: toolSets, isLoading, refetch } = trpc.toolSets.list.useQuery();
-    const { data: tools } = trpc.tools.list.useQuery(); // For selection in creation
+    const [toolSets, setToolSets] = useState<any[]>([]);
+    const [tools, setTools] = useState<any[]>([]);
+    const [isLoading, setIsLoading] = useState(true);
     const [isCreateOpen, setIsCreateOpen] = useState(false);
+
+    const refetch = useCallback(async () => {
+        setIsLoading(true);
+        try {
+            const [setsData, toolsData] = await Promise.all([
+                toolSetRequest('/api/tool-sets'),
+                toolSetRequest('/api/mcp/tools'),
+            ]);
+            setToolSets(Array.isArray(setsData) ? setsData : []);
+            setTools(
+                (Array.isArray(toolsData) ? toolsData : []).map((tool: any) => ({
+                    ...tool,
+                    uuid: tool.uuid ?? tool.id ?? tool.name,
+                })),
+            );
+        } catch (err) {
+            toast.error(`Failed to load tool sets: ${err instanceof Error ? err.message : String(err)}`);
+            setToolSets([]);
+            setTools([]);
+        } finally {
+            setIsLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        void refetch();
+    }, [refetch]);
 
     return (
         <div className="p-8 space-y-8">
@@ -54,16 +94,21 @@ export default function ToolSetsDashboard() {
     );
 }
 
-function ToolSetCard({ toolSet, onUpdate }: { toolSet: any; onUpdate: () => void }) {
-    const deleteMutation = trpc.toolSets.delete.useMutation({
-        onSuccess: () => {
+function ToolSetCard({ toolSet, onUpdate }: { toolSet: any; onUpdate: () => void | Promise<void> }) {
+    const [isDeleting, setIsDeleting] = useState(false);
+
+    const handleDelete = async () => {
+        setIsDeleting(true);
+        try {
+            await toolSetRequest('/api/tool-sets/delete', { uuid: toolSet.uuid });
             toast.success("Tool set deleted");
-            onUpdate();
-        },
-        onError: (err) => {
-            toast.error(`Failed to delete: ${err.message}`);
+            await onUpdate();
+        } catch (err) {
+            toast.error(`Failed to delete: ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+            setIsDeleting(false);
         }
-    });
+    };
 
     return (
         <Card className="bg-zinc-900 border-zinc-800 hover:border-zinc-700 transition-colors group">
@@ -76,8 +121,8 @@ function ToolSetCard({ toolSet, onUpdate }: { toolSet: any; onUpdate: () => void
                     <button
                         onClick={(e) => {
                             e.stopPropagation();
-                            if (confirm(`Delete tool set "${toolSet.name}"?`)) {
-                                deleteMutation.mutate({ uuid: toolSet.uuid });
+                            if (!isDeleting && confirm(`Delete tool set "${toolSet.name}"?`)) {
+                                void handleDelete();
                             }
                         }}
                         className="text-zinc-600 hover:text-red-400 transition-colors"
@@ -103,7 +148,7 @@ function ToolSetCard({ toolSet, onUpdate }: { toolSet: any; onUpdate: () => void
     );
 }
 
-function CreateToolSetForm({ tools, onSuccess }: { tools: any[]; onSuccess: () => void }) {
+function CreateToolSetForm({ tools, onSuccess }: { tools: any[]; onSuccess: () => void | Promise<void> }) {
     const [formData, setFormData] = useState<{
         name: string;
         description: string;
@@ -114,23 +159,25 @@ function CreateToolSetForm({ tools, onSuccess }: { tools: any[]; onSuccess: () =
         selectedTools: [],
     });
 
-    const createMutation = trpc.toolSets.create.useMutation({
-        onSuccess: () => {
-            toast.success("Tool set created");
-            onSuccess();
-        },
-        onError: (err) => {
-            toast.error(`Error creating tool set: ${err.message}`);
-        }
-    });
+    const [isCreating, setIsCreating] = useState(false);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        createMutation.mutate({
-            name: formData.name,
-            description: formData.description,
-            tools: formData.selectedTools,
-        });
+        if (isCreating) return;
+        setIsCreating(true);
+        try {
+            await toolSetRequest('/api/tool-sets/create', {
+                name: formData.name,
+                description: formData.description,
+                tools: formData.selectedTools,
+            });
+            toast.success("Tool set created");
+            await onSuccess();
+        } catch (err) {
+            toast.error(`Error creating tool set: ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+            setIsCreating(false);
+        }
     };
 
     const toggleTool = (uuid: string) => {
@@ -198,8 +245,8 @@ function CreateToolSetForm({ tools, onSuccess }: { tools: any[]; onSuccess: () =
                     </div>
 
                     <div className="flex justify-end pt-2">
-                        <Button type="submit" disabled={createMutation.isPending} className="bg-indigo-600 hover:bg-indigo-500 text-white font-medium">
-                            {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        <Button type="submit" disabled={isCreating} className="bg-indigo-600 hover:bg-indigo-500 text-white font-medium">
+                            {isCreating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                             Create Tool Set
                         </Button>
                     </div>
