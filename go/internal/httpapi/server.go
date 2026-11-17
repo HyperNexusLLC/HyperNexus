@@ -3329,6 +3329,18 @@ func (s *Server) handleMCPRegistrySnapshot(w http.ResponseWriter, r *http.Reques
 	}
 
 	fallbackSnapshot, fallbackErr := s.localMCPRegistrySnapshot()
+	if errors.Is(fallbackErr, errMCPMasterIndexAbsent) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    []map[string]any{},
+			"bridge": map[string]any{
+				"fallback":  "go-master-index-empty",
+				"procedure": "mcpServers.registrySnapshot",
+				"reason":    "upstream unavailable; master index absent; no live registry snapshot",
+			},
+		})
+		return
+	}
 	if fallbackErr != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
 			"success": false,
@@ -17896,9 +17908,14 @@ func localFallbackToolSchema(payload map[string]any) (map[string]any, error) {
 	}
 }
 
+var errMCPMasterIndexAbsent = errors.New("mcp master index absent")
+
 func (s *Server) localMCPRegistrySnapshot() ([]map[string]any, error) {
 	indexPath := filepath.Join(s.cfg.WorkspaceRoot, "HYPERNEXUS_MASTER_INDEX.jsonc")
 	content, err := os.ReadFile(indexPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %s", errMCPMasterIndexAbsent, indexPath)
+	}
 	if err != nil {
 		return nil, err
 	}
