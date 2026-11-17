@@ -203,6 +203,14 @@ describe("dashboard redirect sweep", () => {
 		expect(brainView).not.toContain("expert.code");
 	});
 
+	it("home MCP registry uses REST configured/create endpoints", () => {
+		const mcpSection = read(path.join(dashboardDir, "dashboard-mcp-section.tsx"));
+		expect(mcpSection).toContain("/api/go/api/mcp/servers/configured");
+		expect(mcpSection).toContain("/api/go/api/mcp/servers/registry-snapshot");
+		expect(mcpSection).toContain("/api/go/api/mcp/servers/create");
+		expect(mcpSection).not.toContain("trpc.mcpServers");
+	});
+
 	it("anchor-style MCP-adjacent pages do not point at dead anchors", () => {
 		// skills/workflows historically broke when #skills-workflows was renamed.
 		expect(homeSources).toContain('id="skills-workflows"');
