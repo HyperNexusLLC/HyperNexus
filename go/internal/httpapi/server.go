@@ -9855,7 +9855,7 @@ func (s *Server) handlePoliciesGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePoliciesCreate(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "policies.create")
+	s.handlePolicyMutation(w, r, "policies.create", s.localCreatePolicy)
 }
 
 func (s *Server) handlePoliciesUpdate(w http.ResponseWriter, r *http.Request) {
@@ -9863,7 +9863,7 @@ func (s *Server) handlePoliciesUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePoliciesDelete(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "policies.delete")
+	s.handlePolicyMutation(w, r, "policies.delete", s.localDeletePolicy)
 }
 
 func (s *Server) handleSecretsList(w http.ResponseWriter, r *http.Request) {
@@ -13208,6 +13208,122 @@ func (s *Server) localPolicies() ([]map[string]any, error) {
 	}
 
 	return results, nil
+}
+
+func (s *Server) handlePolicyMutation(w http.ResponseWriter, r *http.Request, procedure string, fallback func(map[string]any) (any, error)) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), procedure, payload, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge": map[string]any{
+				"upstreamBase": upstreamBase,
+				"procedure":    procedure,
+			},
+		})
+		return
+	}
+
+	fallbackResult, fallbackErr := fallback(payload)
+	if fallbackErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"success": false,
+			"error":   fallbackErr.Error(),
+			"detail":  fallbackErr.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    fallbackResult,
+		"bridge": map[string]any{
+			"fallback":  "go-local-policy-db",
+			"procedure": procedure,
+			"reason":    "upstream unavailable; applying local hypernexus policy record mutation",
+		},
+	})
+}
+
+func (s *Server) openLocalPolicyDB() (*sql.DB, error) {
+	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS policies (
+		uuid TEXT PRIMARY KEY,
+		name TEXT,
+		description TEXT,
+		rules TEXT,
+		created_at INTEGER DEFAULT 0,
+		updated_at INTEGER DEFAULT 0
+	)`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func (s *Server) localCreatePolicy(payload map[string]any) (any, error) {
+	name, _ := payload["name"].(string)
+	if strings.TrimSpace(name) == "" {
+		return nil, errors.New("missing policy name")
+	}
+	description, _ := payload["description"].(string)
+	rules := payload["rules"]
+	if rules == nil {
+		rules = map[string]any{}
+	}
+	rulesJSON, err := json.Marshal(rules)
+	if err != nil {
+		return nil, err
+	}
+
+	db, err := s.openLocalPolicyDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	policyUUID := fmt.Sprintf("policy-%d", time.Now().UnixNano())
+	now := time.Now().Unix()
+	if _, err := db.Exec(`
+		INSERT INTO policies (uuid, name, description, rules, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?)
+	`, policyUUID, strings.TrimSpace(name), description, string(rulesJSON), now, now); err != nil {
+		return nil, err
+	}
+	return s.localPolicy(policyUUID)
+}
+
+func (s *Server) localDeletePolicy(payload map[string]any) (any, error) {
+	policyUUID, _ := payload["uuid"].(string)
+	if strings.TrimSpace(policyUUID) == "" {
+		return nil, errors.New("missing policy uuid")
+	}
+
+	db, err := s.openLocalPolicyDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	if _, err := db.Exec(`DELETE FROM policies WHERE uuid = ?`, policyUUID); err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true}, nil
 }
 
 func (s *Server) localSecrets() ([]map[string]any, error) {
