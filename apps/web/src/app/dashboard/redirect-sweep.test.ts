@@ -263,6 +263,13 @@ describe("dashboard redirect sweep", () => {
 		expect(plansView).not.toContain("trpc.planService");
 	});
 
+	it("settings page uses REST instead of unsupported settings tRPC", () => {
+		const settingsView = read(path.join(dashboardDir, "settings/view.tsx"));
+		expect(settingsView).toContain("/api/settings");
+		expect(settingsView).toContain("/api/settings/update");
+		expect(settingsView).not.toContain("trpc.settings");
+	});
+
 	it("anchor-style MCP-adjacent pages do not point at dead anchors", () => {
 		// skills/workflows historically broke when #skills-workflows was renamed.
 		expect(homeSources).toContain('id="skills-workflows"');
