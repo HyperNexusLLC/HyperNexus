@@ -243,6 +243,17 @@ describe("dashboard redirect sweep", () => {
 		expect(namespacesView).not.toContain("trpc.namespaces");
 	});
 
+	it("MCP namespaces and endpoints use REST instead of unsupported tRPC", () => {
+		const namespacesView = read(path.join(dashboardDir, "mcp/namespaces/view.tsx"));
+		const endpointsView = read(path.join(dashboardDir, "mcp/endpoints/view.tsx"));
+		expect(namespacesView).toContain("/api/namespaces");
+		expect(namespacesView).not.toContain("trpc.namespaces");
+		expect(endpointsView).toContain("/api/endpoints");
+		expect(endpointsView).toContain("/api/namespaces");
+		expect(endpointsView).not.toContain("trpc.endpoints");
+		expect(endpointsView).not.toContain("trpc.namespaces");
+	});
+
 	it("anchor-style MCP-adjacent pages do not point at dead anchors", () => {
 		// skills/workflows historically broke when #skills-workflows was renamed.
 		expect(homeSources).toContain('id="skills-workflows"');

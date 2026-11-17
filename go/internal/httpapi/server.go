@@ -1866,6 +1866,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/namespaces/create", s.handleNamespacesCreate)
 	s.mux.HandleFunc("/api/namespaces/update", s.handleNamespacesUpdate)
 	s.mux.HandleFunc("/api/namespaces/delete", s.handleNamespacesDelete)
+	s.mux.HandleFunc("/api/endpoints", s.handleEndpointsList)
+	s.mux.HandleFunc("/api/endpoints/get", s.handleEndpointsGet)
+	s.mux.HandleFunc("/api/endpoints/create", s.handleEndpointsCreate)
+	s.mux.HandleFunc("/api/endpoints/update", s.handleEndpointsUpdate)
+	s.mux.HandleFunc("/api/endpoints/delete", s.handleEndpointsDelete)
 	s.mux.HandleFunc("/api/policies", s.handlePoliciesList)
 	s.mux.HandleFunc("/api/policies/get", s.handlePoliciesGet)
 	s.mux.HandleFunc("/api/policies/create", s.handlePoliciesCreate)
@@ -9960,6 +9965,95 @@ func (s *Server) handleNamespacesDelete(w http.ResponseWriter, r *http.Request) 
 	s.handleNamespaceMutation(w, r, "namespaces.delete", s.localDeleteNamespace)
 }
 
+func (s *Server) handleEndpointsList(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), "endpoints.list", nil, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge": map[string]any{
+				"upstreamBase": upstreamBase,
+				"procedure":    "endpoints.list",
+			},
+		})
+		return
+	}
+
+	endpoints, fallbackErr := s.localEndpoints()
+	if fallbackErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": fallbackErr.Error(), "detail": fallbackErr.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    endpoints,
+		"bridge": map[string]any{
+			"fallback":  "go-local-endpoint-db",
+			"procedure": "endpoints.list",
+			"reason":    "upstream unavailable; using local hypernexus endpoint records",
+		},
+	})
+}
+
+func (s *Server) handleEndpointsGet(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+	endpointUUID := strings.TrimSpace(r.URL.Query().Get("uuid"))
+	if endpointUUID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "missing uuid query parameter"})
+		return
+	}
+
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), "endpoints.get", map[string]any{"uuid": endpointUUID}, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge": map[string]any{
+				"upstreamBase": upstreamBase,
+				"procedure":    "endpoints.get",
+			},
+		})
+		return
+	}
+
+	endpoint, fallbackErr := s.localEndpoint(endpointUUID)
+	if fallbackErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": fallbackErr.Error(), "detail": fallbackErr.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    endpoint,
+		"bridge": map[string]any{
+			"fallback":  "go-local-endpoint-db",
+			"procedure": "endpoints.get",
+			"reason":    "upstream unavailable; using local hypernexus endpoint record",
+		},
+	})
+}
+
+func (s *Server) handleEndpointsCreate(w http.ResponseWriter, r *http.Request) {
+	s.handleEndpointMutation(w, r, "endpoints.create", s.localCreateEndpoint)
+}
+
+func (s *Server) handleEndpointsUpdate(w http.ResponseWriter, r *http.Request) {
+	s.handleEndpointMutation(w, r, "endpoints.update", s.localUpdateEndpoint)
+}
+
+func (s *Server) handleEndpointsDelete(w http.ResponseWriter, r *http.Request) {
+	s.handleEndpointMutation(w, r, "endpoints.delete", s.localDeleteEndpoint)
+}
+
 func (s *Server) handleSecretsList(w http.ResponseWriter, r *http.Request) {
 	var result any
 	upstreamBase, err := s.callUpstreamJSON(r.Context(), "secrets.list", nil, &result)
@@ -13592,6 +13686,280 @@ func (s *Server) localDeleteNamespace(payload map[string]any) (any, error) {
 	defer db.Close()
 
 	if _, err := db.Exec(`DELETE FROM namespaces WHERE uuid = ?`, namespaceUUID); err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+func (s *Server) handleEndpointMutation(w http.ResponseWriter, r *http.Request, procedure string, fallback func(map[string]any) (any, error)) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), procedure, payload, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge": map[string]any{
+				"upstreamBase": upstreamBase,
+				"procedure":    procedure,
+			},
+		})
+		return
+	}
+
+	fallbackResult, fallbackErr := fallback(payload)
+	if fallbackErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"success": false,
+			"error":   fallbackErr.Error(),
+			"detail":  fallbackErr.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    fallbackResult,
+		"bridge": map[string]any{
+			"fallback":  "go-local-endpoint-db",
+			"procedure": procedure,
+			"reason":    "upstream unavailable; applying local hypernexus endpoint mutation",
+		},
+	})
+}
+
+func (s *Server) openLocalEndpointDB() (*sql.DB, error) {
+	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS endpoints (
+		uuid TEXT PRIMARY KEY,
+		path TEXT NOT NULL,
+		method TEXT NOT NULL DEFAULT 'POST',
+		namespace_uuid TEXT NOT NULL,
+		auth_config TEXT DEFAULT '{}',
+		created_at INTEGER DEFAULT 0,
+		updated_at INTEGER DEFAULT 0,
+		UNIQUE(path, method)
+	)`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func endpointString(payload map[string]any, keys ...string) string {
+	for _, key := range keys {
+		if value, ok := payload[key].(string); ok && strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func normalizeEndpointMethod(value string) (string, error) {
+	method := strings.ToUpper(strings.TrimSpace(value))
+	if method == "" {
+		return "POST", nil
+	}
+	switch method {
+	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodOptions:
+		return method, nil
+	default:
+		return "", errors.New("unsupported endpoint method")
+	}
+}
+
+func normalizeEndpointAuthConfig(payload map[string]any) map[string]any {
+	if raw, ok := payload["auth_config"].(map[string]any); ok {
+		return raw
+	}
+	if raw, ok := payload["authConfig"].(map[string]any); ok {
+		return raw
+	}
+	authType := endpointString(payload, "authType", "auth_type")
+	if enabled, ok := payload["enable_oauth"].(bool); ok && enabled {
+		authType = "oauth2"
+	} else if enabled, ok := payload["enable_api_key_auth"].(bool); ok && enabled {
+		authType = "api-key"
+	}
+	if authType == "" {
+		authType = "api-key"
+	}
+	return map[string]any{
+		"enabled": authType != "none",
+		"type":    authType,
+	}
+}
+
+func (s *Server) localEndpoints() ([]map[string]any, error) {
+	db, err := s.openLocalEndpointDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	rows, err := db.Query(`SELECT uuid, path, method, namespace_uuid, auth_config, created_at, updated_at FROM endpoints ORDER BY created_at DESC, path ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	results := make([]map[string]any, 0)
+	for rows.Next() {
+		var endpointUUID, path, method, namespaceUUID, authRaw string
+		var createdAt, updatedAt int64
+		if err := rows.Scan(&endpointUUID, &path, &method, &namespaceUUID, &authRaw, &createdAt, &updatedAt); err != nil {
+			return nil, err
+		}
+		var authConfig any
+		if err := json.Unmarshal([]byte(authRaw), &authConfig); err != nil {
+			authConfig = map[string]any{}
+		}
+		results = append(results, map[string]any{
+			"uuid":           endpointUUID,
+			"path":           path,
+			"method":         method,
+			"namespace_uuid": namespaceUUID,
+			"auth_config":    authConfig,
+			"createdAt":      unixTimestampToRFC3339(createdAt),
+			"updatedAt":      unixTimestampToRFC3339(updatedAt),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
+func (s *Server) localEndpoint(endpointUUID string) (map[string]any, error) {
+	endpoints, err := s.localEndpoints()
+	if err != nil {
+		return nil, err
+	}
+	for _, endpoint := range endpoints {
+		if endpoint["uuid"] == endpointUUID {
+			return endpoint, nil
+		}
+	}
+	return nil, nil
+}
+
+func (s *Server) localCreateEndpoint(payload map[string]any) (any, error) {
+	path := strings.TrimPrefix(endpointString(payload, "path", "name"), "/")
+	if path == "" {
+		return nil, errors.New("missing endpoint path")
+	}
+	namespaceUUID := endpointString(payload, "namespace_uuid", "namespaceUuid", "namespaceUUID")
+	if namespaceUUID == "" {
+		return nil, errors.New("missing namespace uuid")
+	}
+	method, err := normalizeEndpointMethod(endpointString(payload, "method"))
+	if err != nil {
+		return nil, err
+	}
+	namespace, err := s.localNamespace(namespaceUUID)
+	if err != nil {
+		return nil, err
+	}
+	if namespace == nil {
+		return nil, errors.New("namespace not found")
+	}
+	authJSON, err := json.Marshal(normalizeEndpointAuthConfig(payload))
+	if err != nil {
+		return nil, err
+	}
+
+	db, err := s.openLocalEndpointDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	endpointUUID := fmt.Sprintf("endpoint-%d", time.Now().UnixNano())
+	now := time.Now().Unix()
+	if _, err := db.Exec(`INSERT INTO endpoints (uuid, path, method, namespace_uuid, auth_config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, endpointUUID, path, method, namespaceUUID, string(authJSON), now, now); err != nil {
+		return nil, err
+	}
+	return s.localEndpoint(endpointUUID)
+}
+
+func (s *Server) localUpdateEndpoint(payload map[string]any) (any, error) {
+	endpointUUID := endpointString(payload, "uuid")
+	if endpointUUID == "" {
+		return nil, errors.New("missing endpoint uuid")
+	}
+
+	db, err := s.openLocalEndpointDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	if path := strings.TrimPrefix(endpointString(payload, "path", "name"), "/"); path != "" {
+		if _, err := db.Exec(`UPDATE endpoints SET path = ?, updated_at = ? WHERE uuid = ?`, path, time.Now().Unix(), endpointUUID); err != nil {
+			return nil, err
+		}
+	}
+	if methodValue := endpointString(payload, "method"); methodValue != "" {
+		method, err := normalizeEndpointMethod(methodValue)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := db.Exec(`UPDATE endpoints SET method = ?, updated_at = ? WHERE uuid = ?`, method, time.Now().Unix(), endpointUUID); err != nil {
+			return nil, err
+		}
+	}
+	if namespaceUUID := endpointString(payload, "namespace_uuid", "namespaceUuid", "namespaceUUID"); namespaceUUID != "" {
+		namespace, err := s.localNamespace(namespaceUUID)
+		if err != nil {
+			return nil, err
+		}
+		if namespace == nil {
+			return nil, errors.New("namespace not found")
+		}
+		if _, err := db.Exec(`UPDATE endpoints SET namespace_uuid = ?, updated_at = ? WHERE uuid = ?`, namespaceUUID, time.Now().Unix(), endpointUUID); err != nil {
+			return nil, err
+		}
+	}
+	if _, hasAuth := payload["auth_config"]; hasAuth {
+		if _, hasCamel := payload["authConfig"]; hasAuth || hasCamel {
+			authJSON, err := json.Marshal(normalizeEndpointAuthConfig(payload))
+			if err != nil {
+				return nil, err
+			}
+			if _, err := db.Exec(`UPDATE endpoints SET auth_config = ?, updated_at = ? WHERE uuid = ?`, string(authJSON), time.Now().Unix(), endpointUUID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return s.localEndpoint(endpointUUID)
+}
+
+func (s *Server) localDeleteEndpoint(payload map[string]any) (any, error) {
+	endpointUUID := endpointString(payload, "uuid")
+	if endpointUUID == "" {
+		return nil, errors.New("missing endpoint uuid")
+	}
+
+	db, err := s.openLocalEndpointDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	if _, err := db.Exec(`DELETE FROM endpoints WHERE uuid = ?`, endpointUUID); err != nil {
 		return nil, err
 	}
 	return map[string]any{"ok": true}, nil
