@@ -13,8 +13,8 @@ Organized by category. Archived scripts are in `archive/2026-10-cleanup/`.
 | `ci-deploy-hetzner.sh` | CI/CD Hetzner deployment |
 | `create-deploy-package.sh` | Create deployment package |
 | `deploy-hetzner.sh` | Deploy to Hetzner |
-| `deploy-restart-kernel.sh` | Deploy + restart kernel |
-| `deploy-v1011.sh` | v1.0.11 deployment |
+| `archive/2026-11/deploy-restart-kernel.sh` | ARCHIVED 2026-11-16: server-side restart helper; superseded by `bin/swap-kernel.ps1` + watchdog (its `pkill -9 -f hypernexus` contradicts exact-swap discipline — do not resurrect as-is) |
+| `archive/2026-11/deploy-v1011.sh` | ARCHIVED 2026-11-16: one-off v1.0.11 Hetzner deploy; superseded by `deploy-hetzner.sh` / `ci-deploy-hetzner.sh` |
 | `hetzner-setup.sh` | Hetzner server setup |
 | `hetzner-rename.sh` | Hetzner hostname rename |
 | `sync-versions.mjs` | Sync versions across packages |
