@@ -15,6 +15,11 @@
 - **Deployed & verified live**: staging build (BelowNormal) + sanctioned swap; `workflow_list` via `/api/agent/tool` returns the local definitions (2,298 chars), `workflow_executions` surfaces the structured engine-unavailable fallback truthfully, `workflow_start` without `workflowId` → HTTP 400 (a real `full-build` start was deliberately NOT fired — it runs a monorepo build), and `GET /api/mcp/tools/search?query=workflow` now returns 3 tools, top `workflow_list` (was 0). Routed `mcp_call_tool` (hypernexus/echo) also re-verified. Dashboard `:7779` 200 through the swap, watchdog `Running`.
 - **Catalog note**: native tool count grows by 3 (registry-driven; the merged catalog count will read 74 on the next inventory refresh).
 
+# HANDOFF - Loop: tool variants verified + status benchmark 1.66ms/op (2026-11-16, v1.0.84) [muse-wonder-1.0 in muse-cli in C:\Users\hyper\workspace\HyperNexus on laptop]
+- **Tool variant matrix** via `/api/agent/tool`: `audit_query` by level/agentId/action (filters verified raw at REST: matching action returns entries, nonsense action returns `[]` — identical summary lengths in the batch were successive audit writes from the probes themselves), `skills_summary?query=hn-`, `skills_read` hit + nonexistent (structured error body, no crash), FTS limit/offset paging, empty-query `search_memory` (recent), `imported_sessions docs`, `workflow_list`. All correct.
+- **Benchmark**: `BenchmarkMCPStatus` = **1.66ms/op** in-process on this box (Threadripper 1950X) after the cooldown+singleflight fixes.
+- Health: kernel `:7778` ok, `:7779` 200, watchdog `Running`. Nothing to fix.
+
 # HANDOFF - Loop: vet clean + 90s soak zero errors under saturation (2026-11-16, v1.0.84) [muse-wonder-1.0 in muse-cli in C:\Users\hyper\workspace\HyperNexus on laptop]
 - **`go vet ./...`** over the whole module: clean (empty output).
 - **Soak** (`$env:TEMP\soak.mjs`, 90s, concurrency 8, rotating 8 hot endpoints incl. `mcp/status`, tool search, FTS, doctor, observability): **2,849 requests, 0 errors**, 31.6 rps. Uniform ~250ms averages tracked the box, not the kernel — CPU was at 100% from the machine's many agent processes, and single `/health` calls recovered to 11–17ms the moment the soak stopped. Zero errors under full saturation is the result that matters; there is no kernel-side limiter to fix.
