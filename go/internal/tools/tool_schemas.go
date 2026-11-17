@@ -188,6 +188,37 @@ var nativeToolCatalog = map[string]ToolMeta{
 			"objective": str("Current objective (optional hint for get, saved on set)"),
 		}),
 	},
+	"server_health_check": {
+		Name:        "server_health_check",
+		Description: "Check health metadata (status, crash count, attempts) for one MCP server by uuid or config key",
+		Schema: obj(map[string]any{
+			"serverUuid": str("Server UUID or config key, e.g. opencode"),
+		}, "serverUuid"),
+	},
+	"skills_summary": {
+		Name:        "skills_summary",
+		Description: "List local skill folders with progressive-disclosure metadata (id, name, folder)",
+		Schema: obj(map[string]any{
+			"query": str("Optional substring filter"),
+		}),
+	},
+	"skills_read": {
+		Name:        "skills_read",
+		Description: "Read a skill's full content by name",
+		Schema: obj(map[string]any{
+			"name": str("Skill name, e.g. hn-status"),
+		}, "name"),
+	},
+	"audit_query": {
+		Name:        "audit_query",
+		Description: "Query the local file-backed audit log by action, agent, or level",
+		Schema: obj(map[string]any{
+			"action":  str("Action filter, e.g. EXECUTE_TOOL"),
+			"agentId": str("Agent/user filter"),
+			"level":   str("Level/result filter, e.g. SUCCESS"),
+			"limit":   integer("Max entries (default 100)"),
+		}),
+	},
 	"workflow_list": {
 		Name:        "workflow_list",
 		Description: "List workflow definitions from the local workflow engine",
