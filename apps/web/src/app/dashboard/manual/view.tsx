@@ -33,6 +33,7 @@ import {
     Radio,
     Wrench,
     ArrowLeft,
+    Search,
 } from 'lucide-react';
 
 const OMNI_CONSOLE_SECTIONS = [
@@ -302,6 +303,15 @@ export default function ManualPage() {
                                         All background kernels, builds, and LLM harnesses run at <code>BelowNormal</code> OS CPU priority (<code>scripts/set-llm-priority.ps1</code>) so foreground UI never stutters.
                                     </p>
                                 </div>
+                            </div>
+
+                            <div className="p-4 bg-zinc-900 rounded-lg border border-zinc-800">
+                                <h3 className="font-bold flex items-center gap-2 mb-1 text-cyan-300">
+                                    <Search className="w-4 h-4" /> Per-Card Filters &amp; Honest States
+                                </h3>
+                                <p className="text-xs text-zinc-400">
+                                    The Skill Library, Workflow Library, Audit trail, and MCP Server Health cards each carry a labeled filter (type to narrow by name, description, or id, with a live <em>Showing X of Y</em> count). Every card distinguishes three states truthfully: <strong>loading</strong>, <strong>empty</strong> (the registry genuinely has nothing), and <strong>unavailable</strong> (the kernel or a transport is down) — an error is never rendered as an empty list. Where a backend capability does not exist in this deployment (for example Autonomy controls, or workflow executions while the engine is uninitialized), the console says so instead of firing dead calls.
+                                </p>
                             </div>
 
                             <div>
