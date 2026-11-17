@@ -51,12 +51,24 @@ func CalculateBM25Score(queryTokens []string, tool ToolEntry) (float64, map[stri
 	const weightDesc = 3.0
 	const weightTags = 5.0
 
-	// Name Scoring
+	// Name Scoring. Each query token scores at most once per field:
+	// counting every duplicate token occurrence lets long generic
+	// descriptions (find/grep) outrank an exact name match
+	// (search_memory) purely on verbosity.
 	nameScore := 0.0
 	for _, q := range queryTokens {
 		for _, nt := range nameTokens {
 			if strings.Contains(nt, q) {
 				nameScore += weightName
+				break
+			}
+		}
+		// An exact query-token == name-token match is the strongest
+		// signal available; weight it above substring hits.
+		for _, nt := range nameTokens {
+			if nt == q {
+				nameScore += weightName
+				break
 			}
 		}
 	}
@@ -66,12 +78,13 @@ func CalculateBM25Score(queryTokens []string, tool ToolEntry) (float64, map[stri
 		matchReasons = append(matchReasons, "Matched tool name")
 	}
 
-	// Description Scoring
+	// Description Scoring (once per query token, as above)
 	descScore := 0.0
 	for _, q := range queryTokens {
 		for _, dt := range descTokens {
 			if strings.Contains(dt, q) {
 				descScore += weightDesc
+				break
 			}
 		}
 	}
@@ -88,6 +101,7 @@ func CalculateBM25Score(queryTokens []string, tool ToolEntry) (float64, map[stri
 		for _, tag := range allTags {
 			if strings.Contains(strings.ToLower(tag), q) {
 				tagScore += weightTags
+				break
 			}
 		}
 	}
