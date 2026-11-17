@@ -19,7 +19,8 @@ import (
 )
 
 func (s *Server) handleMCPStatus(w http.ResponseWriter, r *http.Request) {
-	// Cache MCP status for 10s to reduce upstream calls
+	// Cache MCP status for 30s to reduce upstream calls; cache misses
+	// during the upstream-down cooldown skip the dead TS-core probe.
 	val, err := cache.Cached(s.cacheService, "mcp:status", func() (interface{}, error) {
 		return s.buildMCPStatus(r.Context())
 	}, 30000)
@@ -31,17 +32,21 @@ func (s *Server) handleMCPStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) buildMCPStatus(ctx context.Context) (map[string]any, error) {
-	var result any
-	upstreamBase, err := s.callUpstreamJSON(ctx, "mcp.getStatus", nil, &result)
-	if err == nil {
-		return map[string]any{
-			"success": true,
-			"data":    result,
-			"bridge": map[string]any{
-				"upstreamBase": upstreamBase,
-				"procedure":    "mcp.getStatus",
-			},
-		}, nil
+	if time.Now().UnixNano() >= s.mcpStatusUpstreamDownUntil.Load() {
+		var result any
+		upstreamBase, err := s.callUpstreamJSON(ctx, "mcp.getStatus", nil, &result)
+		if err == nil {
+			s.mcpStatusUpstreamDownUntil.Store(0)
+			return map[string]any{
+				"success": true,
+				"data":    result,
+				"bridge": map[string]any{
+					"upstreamBase": upstreamBase,
+					"procedure":    "mcp.getStatus",
+				},
+			}, nil
+		}
+		s.mcpStatusUpstreamDownUntil.Store(time.Now().Add(60 * time.Second).UnixNano())
 	}
 	_, summary, localErr := s.localMCPSummary(ctx)
 	if localErr != nil {

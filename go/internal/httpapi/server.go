@@ -220,6 +220,11 @@ type Server struct {
 	latency               *latencyTracker
 	archiveLoadMu         sync.Mutex
 	startupRefreshRunning atomic.Bool
+	// mcpStatusUpstreamDownUntil (unix nano) suppresses upstream
+	// mcp.getStatus probes for 60s after a failure: the TS core being
+	// down made every 30s cache miss pay a full dial/probe penalty
+	// (~0.5-1.4s) on this hot status endpoint.
+	mcpStatusUpstreamDownUntil atomic.Int64
 }
 
 // eventBusAdapter wraps *eventbus.EventBus so it satisfies the string-based
