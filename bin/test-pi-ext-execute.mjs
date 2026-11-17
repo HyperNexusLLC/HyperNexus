@@ -57,7 +57,11 @@ for (const name of names) {
     const testCtx = { ui: { notify() {}, setStatus() {} }, executeTool: (n, a, o) => mockPi._tools[n] ? mockPi._tools[n].execute("nested", a, o?.signal ?? AbortSignal.timeout(15000), () => {}, { ui: { notify() {}, setStatus() {} } }) : Promise.resolve({ content: [] }) };
     const res = await t.execute("test-id", args, signal, () => {}, testCtx);
     const s = JSON.stringify(res);
-    const bad = res?.isError || /404 page not found|Cannot read|undefined is not|TypeError|ReferenceError/i.test(s);
+    // Judge the error SHAPE, not payload substrings: real results
+    // (system overview, code search) legitimately contain source code
+    // mentioning TypeError/Cannot read inside their content.
+    const text = (res?.content ?? []).map((c) => c?.text ?? "").join("\n").trimStart();
+    const bad = res?.isError || /^(404 page not found|Cannot read|undefined is not|TypeError|ReferenceError)/i.test(text);
     if (bad) { fail++; fails.push(`${name}: ${s.slice(0, 90)}`); }
     else { ok++; }
   } catch (e) {

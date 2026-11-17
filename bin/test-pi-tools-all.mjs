@@ -67,9 +67,11 @@ const cases = [
   ["detect_chat_state", {}, t => /timestamp|window|state/i.test(t)],
   ["code_interpreter", { language: "javascript", code: "1+1" }, () => true],
   ["apply_search_replace", { file_path: W + "\\bin\\_pitest.txt", search_block: "pi-edit-ok", replace: "pi-asr-ok" }, () => true],
-  ["cloud_troubleshoot", { log: "error: connection refused" }, t => /diagnos|analy|potential/i.test(t)],
-  ["generate_devops_pipeline", {}, t => /pipeline|GitHub|GitLab|Jenkins/i.test(t)],
-  ["jira_create_issue", { summary: "test" }, () => true],
+  // Required args included: the kernel validates required arguments
+  // before these stub/generator handlers run (400 contract).
+  ["cloud_troubleshoot", { resource_id: "probe-resource", log: "error: connection refused" }, t => /diagnos|analy|potential/i.test(t)],
+  ["generate_devops_pipeline", { platform: "github_actions" }, t => /runs-on:|jobs:|steps:/i.test(t)],
+  ["jira_create_issue", { summary: "test", project_key: "PROBE" }, () => true],
   ["confluence_search", { query: "test" }, () => true],
   ["add_bookmark", { title: "t", url: "https://example.com" }, () => true],
   ["launch_webview", { url: "https://example.com" }, () => true],
