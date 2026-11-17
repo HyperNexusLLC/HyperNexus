@@ -26,8 +26,11 @@ for (const n of names) {
     const t = mod.default;
     const out = await t.execute(ARGS[n]);
     const s = typeof out === "string" ? out : JSON.stringify(out);
-    // "Works" = not a hard 404/unreachable error
-    const bad = /404 page not found|kernel unreachable|ERR_MODULE/i.test(s);
+    // "Works" = not a hard 404/unreachable error. Anchor to the response
+    // shape: content-bearing results (imported-session excerpts, memory
+    // text) legitimately contain "404 page not found" or "kernel
+    // unreachable" inside their payload and must not false-positive.
+    const bad = /^\s*{\s*"status":\s*404/.test(s) || /^\s*{\s*"error":\s*"HyperNexus kernel unreachable/.test(s);
     if (!bad) ok++; else results.push(`FAIL ${n}: ${s.slice(0, 80)}`);
   } catch (e) {
     results.push(`FAIL ${n}: ${String(e).slice(0, 80)}`);

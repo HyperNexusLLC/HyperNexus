@@ -118,8 +118,11 @@ console.log("\n== REALITY-5. registry stub honesty (simulated data must be label
 // -- so it gets a positive content assertion instead.
 const stubProbes = [
   ["confluence_search", { query: "probe" }],
-  ["jira_create_issue", { summary: "probe" }],
-  ["cloud_troubleshoot", { service: "probe" }],
+  // Required args included: the kernel validates required arguments
+  // before the stub handler runs (400 contract), so a bare {} probe
+  // would judge the validation error instead of the stub labeling.
+  ["jira_create_issue", { summary: "probe", project_key: "PROBE" }],
+  ["cloud_troubleshoot", { resource_id: "probe-resource" }],
 ];
 for (const [name, args] of stubProbes) {
   const res = await fetch(`${KERNEL}/api/agent/tool`, {
