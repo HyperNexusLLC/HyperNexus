@@ -626,6 +626,63 @@ func (rgs *RepoGraphService) SearchSymbols(query string, limit int) []*Node {
 	}
 
 	q := strings.ToLower(strings.TrimSpace(query))
+
+	// Multi-token phrase queries (e.g. "plugin hooks" from agents) can never
+	// substring-match a single symbol name, so they returned [] even though
+	// each token matches symbols. Rank by how many tokens hit the name or
+	// path instead: more token hits first, deterministic order within a tier.
+	if tokens := strings.Fields(q); len(tokens) > 1 {
+		type scoredNode struct {
+			node *Node
+			hits int
+			nameHit bool
+		}
+		var scored []scoredNode
+		for _, node := range rgs.graph.Nodes {
+			if node.Type == NodeFile || node.Type == NodeImport {
+				continue
+			}
+			lowerName := strings.ToLower(node.Name)
+			lowerPath := strings.ToLower(node.Path)
+			hits := 0
+			nameHit := false
+			for _, tok := range tokens {
+				if strings.Contains(lowerName, tok) {
+					hits++
+					nameHit = true
+				} else if strings.Contains(lowerPath, tok) {
+					hits++
+				}
+			}
+			if hits > 0 {
+				scored = append(scored, scoredNode{node: node, hits: hits, nameHit: nameHit})
+			}
+		}
+		sort.Slice(scored, func(i, j int) bool {
+			if scored[i].hits != scored[j].hits {
+				return scored[i].hits > scored[j].hits
+			}
+			if scored[i].nameHit != scored[j].nameHit {
+				return scored[i].nameHit
+			}
+			if scored[i].node.Name != scored[j].node.Name {
+				return scored[i].node.Name < scored[j].node.Name
+			}
+			if scored[i].node.Path != scored[j].node.Path {
+				return scored[i].node.Path < scored[j].node.Path
+			}
+			return scored[i].node.LineStart < scored[j].node.LineStart
+		})
+		if len(scored) > limit {
+			scored = scored[:limit]
+		}
+		results := make([]*Node, len(scored))
+		for i, m := range scored {
+			results[i] = m.node
+		}
+		return results
+	}
+
 	type rankedNode struct {
 		node *Node
 		tier int

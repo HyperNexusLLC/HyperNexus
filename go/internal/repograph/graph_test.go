@@ -269,6 +269,34 @@ func TestRepoGraphSearch(t *testing.T) {
 	}
 }
 
+func TestRepoGraphSearchMultiTokenPhrase(t *testing.T) {
+	tempDir := t.TempDir()
+	os.WriteFile(filepath.Join(tempDir, "a.go"), []byte("package a\nfunc PluginHooks() {}\nfunc PluginLoader() {}\nfunc HooksRunner() {}\nfunc Unrelated() {}"), 0644)
+
+	rgs := NewRepoGraphService(tempDir)
+	_, _ = rgs.Build(context.Background())
+
+	// A phrase query can never substring-match one symbol name; it must
+	// still return the symbols its tokens match, most token hits first.
+	results := rgs.SearchSymbols("plugin hooks", 10)
+	if len(results) == 0 {
+		t.Fatal("multi-token phrase search returned no results")
+	}
+	if results[0].Name != "PluginHooks" {
+		t.Errorf("expected PluginHooks (2 token hits) first, got %v", results[0].Name)
+	}
+	for _, r := range results {
+		if r.Name == "Unrelated" {
+			t.Errorf("Unrelated must not match 'plugin hooks'")
+		}
+	}
+	// Single-token behavior is unchanged.
+	single := rgs.SearchSymbols("PluginLoader", 10)
+	if len(single) != 1 || single[0].Name != "PluginLoader" {
+		t.Errorf("single-token exact search regressed, got %v", single)
+	}
+}
+
 func TestRepoGraphCircularDependency(t *testing.T) {
 	tempDir := t.TempDir()
 
