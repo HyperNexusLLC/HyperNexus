@@ -72,7 +72,7 @@ console.log("[claude-code-ext] skills + agents");
 for (const s of ["hypernexus", "hypernexus-ops", "hypernexus-workflows"]) {
   const t = fs.readFileSync(path.join(SRC_PLUGIN, "skills", s, "SKILL.md"), "utf8");
   ok(`skill ${s} has name+description frontmatter`,
-    /^---\nname:\s*\S/m.test(t) && /description:/.test(t));
+    /^---\r?\nname:\s*\S/m.test(t) && /description:/.test(t));
   ok(`skill ${s} references hypernexus MCP tools`, /mcp__hypernexus__/.test(t));
 }
 ok("agent orchestrator claude-flavored", (() => {
@@ -183,8 +183,10 @@ ok("minter mirrors canonical flow (thin shim -> shared minter, refresh -> /muse-
 ok("use-meta-model.ps1 mints fresh per run (no pasted snapshot)", (() => {
   try {
     const t = fs.readFileSync(path.join(ADDON, "use-meta-model.ps1"), "utf8");
+    // Dual-model launcher: --model takes the resolved $Model variable;
+    // the default (no META_MODEL override) must still be spark.
     return /meta-muse-key\.mjs/.test(t) && !/paste-your-token/.test(t)
-      && /--model muse-spark-1\.3-contributor/.test(t);
+      && /--model \$Model/.test(t) && /else \{ 'muse-spark-1\.3-contributor' \}/.test(t);
   } catch { return false; }
 })());
 ok("pi auth.json has meta oauth refresh (pi owns refresh)", (() => {

@@ -113,7 +113,7 @@ for (const [scope, dir] of [["project", path.join(REPO_ROOT, ".jcode")], ["globa
     let detail = dst;
     try {
       const body = fs.readFileSync(dst, "utf8");
-      const front = body.match(/^---\nname:\s*(\S+)\ndescription:/);
+      const front = body.match(/^---\r?\nname:\s*(\S+)\r?\ndescription:/);
       ok = body === fs.readFileSync(src, "utf8") && front?.[1] === name;
       if (!ok) detail = front ? "differs from source" : "bad frontmatter";
     } catch {
@@ -477,7 +477,7 @@ console.log("=== T15: commands (13 hn-*) ===");
       let detail = "";
       try {
         const body = fs.readFileSync(path.join(dir, "skills", name, "SKILL.md"), "utf8");
-        const front = body.match(/^---\nname:\s*(\S+)\ndescription:/);
+        const front = body.match(/^---\r?\nname:\s*(\S+)\r?\ndescription:/);
         ok = body === fs.readFileSync(path.join(REPO_ROOT, "addons", "jcode", "commands", `${name}.md`), "utf8") && front?.[1] === name;
         if (!ok) detail = front ? "differs from source" : "bad frontmatter";
       } catch { detail = "missing"; }

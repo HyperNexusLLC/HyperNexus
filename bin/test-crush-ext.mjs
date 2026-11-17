@@ -158,7 +158,7 @@ ok("minter delegates to shared canonical flow (refresh -> /muse-code/key -> api_
     if (!/shared\/bin\/meta-muse-key\.mjs/.test(a)) return false;
     const s = fs.readFileSync(path.join(ROOT, "addons", "shared", "bin", "meta-muse-key.mjs"), "utf8");
     return /meta\.refresh/.test(s) && /muse-code\/key/.test(s) && /api_key/.test(s) && /--check/.test(s)
-      && /process\.stdout\.write\(key\)/.test(s);
+      && /process\.stdout\.write\((apiKey|key)\)/.test(s);
   } catch { return false; }
 })());
 ok("use-meta-model.ps1 mints fresh per run (no pasted snapshot)", (() => {
