@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { trpc } from "@/utils/trpc";
+// REST-only page: see the MetricsPage note on unsupported tRPC metrics.
 import { normalizeKernelObservability, normalizeMetricsData } from './metrics-page-normalizers';
 
 interface RoutingRow {
@@ -55,10 +55,9 @@ const fetchJsonOrNull = async (url: string): Promise<unknown> => {
 };
 
 export default function MetricsPage() {
-    const { data, error, isLoading } = trpc.metrics.getStats.useQuery(
-        { windowMs: 3600000 },
-        { refetchInterval: 5000, retry: false }
-    );
+    // tRPC metrics.getStats is not supported natively (-32601) and its
+    // error banner rendered permanently even though the REST fallback
+    // below serves the same stats. Use the kernel REST metrics only.
     const [routing, setRouting] = React.useState<RoutingRow[]>([]);
     const [providers, setProviders] = React.useState<ProviderRow[]>([]);
     const [localStats, setLocalStats] = React.useState<unknown>(null);
@@ -112,8 +111,8 @@ export default function MetricsPage() {
         return `${pct.toFixed(1)}% (${hits.toLocaleString()}h / ${misses.toLocaleString()}m)`;
     };
 
-    // Prefer live tRPC stats; fall back to the kernel's local metrics store.
-    const statsSource = (data ?? localStats) as Record<string, unknown> | null;
+    const statsSource = localStats as Record<string, unknown> | null;
+    const isLoading = localStats === null && obsSummary === null;
     const normalized = normalizeMetricsData(statsSource);
     const kernelObs = normalizeKernelObservability(obsSummary, obsLatency);
     const providerRows = providers.length > 0
@@ -129,12 +128,6 @@ export default function MetricsPage() {
                     System performance telemetry, cache hit-rates, and per-route HTTP latency histograms.
                 </p>
             </div>
-
-            {error && (
-                <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-4 text-destructive">
-                    Error: {error.message}
-                </div>
-            )}
 
             {isLoading && (
                 <div className="text-muted-foreground animate-pulse">Loading metrics...</div>
