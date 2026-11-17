@@ -15,6 +15,11 @@
 - **Deployed & verified live**: staging build (BelowNormal) + sanctioned swap; `workflow_list` via `/api/agent/tool` returns the local definitions (2,298 chars), `workflow_executions` surfaces the structured engine-unavailable fallback truthfully, `workflow_start` without `workflowId` → HTTP 400 (a real `full-build` start was deliberately NOT fired — it runs a monorepo build), and `GET /api/mcp/tools/search?query=workflow` now returns 3 tools, top `workflow_list` (was 0). Routed `mcp_call_tool` (hypernexus/echo) also re-verified. Dashboard `:7779` 200 through the swap, watchdog `Running`.
 - **Catalog note**: native tool count grows by 3 (registry-driven; the merged catalog count will read 74 on the next inventory refresh).
 
+# HANDOFF - Loop: vet clean + 90s soak zero errors under saturation (2026-11-16, v1.0.84) [muse-wonder-1.0 in muse-cli in C:\Users\hyper\workspace\HyperNexus on laptop]
+- **`go vet ./...`** over the whole module: clean (empty output).
+- **Soak** (`$env:TEMP\soak.mjs`, 90s, concurrency 8, rotating 8 hot endpoints incl. `mcp/status`, tool search, FTS, doctor, observability): **2,849 requests, 0 errors**, 31.6 rps. Uniform ~250ms averages tracked the box, not the kernel — CPU was at 100% from the machine's many agent processes, and single `/health` calls recovered to 11–17ms the moment the soak stopped. Zero errors under full saturation is the result that matters; there is no kernel-side limiter to fix.
+- Health: kernel `:7778` ok, dashboard `:7779` 200, watchdog `Running`.
+
 # HANDOFF - Full-module race sweep clean: 44 packages, 0 races (2026-11-16, v1.0.84) [muse-wonder-1.0 in muse-cli in C:\Users\hyper\workspace\HyperNexus on laptop]
 - `go test -race ./... -count=1` over the whole Go module (BelowNormal): **44 packages ok, 0 DATA RACE warnings, 0 failures** (`$env:TEMP\hn-race-all.log`). The MetricsService race from the previous entry was the only one in the tree. This closes the concurrency-verification lane started by the cache-singleflight work: cache, tools, mcp, repograph, httpapi, and now every other tested package are detector-clean.
 - Health: kernel `:7778` ok v1.0.84 (post race-fix swap), dashboard `:7779` 200, watchdog `Running`. Nothing to fix.
