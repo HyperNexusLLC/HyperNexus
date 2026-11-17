@@ -278,6 +278,15 @@ describe("dashboard redirect sweep", () => {
 		expect(libraryView).not.toContain("trpc.skills.list");
 	});
 
+	it("saved scripts CRUD comes from REST, not unsupported tRPC", () => {
+		const scriptsView = read(path.join(dashboardDir, "mcp/scripts/view.tsx"));
+		expect(scriptsView).toContain("/api/scripts");
+		expect(scriptsView).toContain("/api/scripts/create");
+		expect(scriptsView).toContain("/api/scripts/delete");
+		expect(scriptsView).toContain("/api/scripts/execute");
+		expect(scriptsView).not.toContain("trpc.savedScripts");
+	});
+
 	it("anchor-style MCP-adjacent pages do not point at dead anchors", () => {
 		// skills/workflows historically broke when #skills-workflows was renamed.
 		expect(homeSources).toContain('id="skills-workflows"');
