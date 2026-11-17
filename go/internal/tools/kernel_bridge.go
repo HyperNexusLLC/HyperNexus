@@ -30,7 +30,11 @@ func KernelBaseURL() string {
 }
 
 func kernelGet(path string) (ToolResponse, error) {
-	client := &http.Client{Timeout: 15 * time.Second}
+	return kernelGetTimeout(path, 15*time.Second)
+}
+
+func kernelGetTimeout(path string, timeout time.Duration) (ToolResponse, error) {
+	client := &http.Client{Timeout: timeout}
 	resp, getErr := client.Get(KernelBaseURL() + path)
 	if getErr != nil {
 		return err(fmt.Sprintf("kernel bridge error: %v", getErr))
@@ -332,7 +336,11 @@ func HandleSessionContext(ctx context.Context, args map[string]interface{}) (Too
 		if enc := q.Encode(); enc != "" {
 			path += "?" + enc
 		}
-		return kernelGet(path)
+		// Cold bootstrap (first call after kernel start: embedding model +
+		// vecCache load) takes ~10s and exceeded the generic 15s bridge
+		// timeout under load, failing session_context while the direct
+		// endpoint succeeded. Warm calls complete in <1s.
+		return kernelGetTimeout(path, 60*time.Second)
 	case "set", "save", "update":
 		if goal == "" && objective == "" {
 			return err("goal or objective is required when action=set")
