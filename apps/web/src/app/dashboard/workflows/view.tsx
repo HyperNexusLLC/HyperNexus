@@ -3,6 +3,8 @@
 import React, { useState } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@hypernexus/ui";
 import { Button } from "@hypernexus/ui";
+import { Input } from "@hypernexus/ui";
+import { filterWorkflows } from "./workflows-filter";
 import { Badge } from "@hypernexus/ui";
 import { WorkflowVisualizer } from "@hypernexus/ui";
 import { trpc } from '@/utils/trpc';
@@ -87,6 +89,7 @@ function getStartResultId(value: unknown): string | null {
 export default function WorkflowsPage() {
     const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | null>(null);
     const [activeExecutionId, setActiveExecutionId] = useState<string | null>(null);
+    const [workflowFilter, setWorkflowFilter] = useState("");
 
     // 1. List Workflows (Mocked for now as engine returns empty)
     // Actually, let's try to fetch graph for hardcoded IDs if list is empty?
@@ -106,6 +109,7 @@ export default function WorkflowsPage() {
     });
 
     const workflowList = normalizeWorkflows(workflows);
+    const filteredWorkflows = filterWorkflows(workflowList, workflowFilter);
     const executionList = normalizeExecutions(executions);
     const normalizedGraphData = normalizeGraphData(graphData);
 
@@ -148,10 +152,30 @@ export default function WorkflowsPage() {
                         <CardTitle>Library</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-2">
+                        <div className="space-y-1">
+                            <label htmlFor="workflow-library-filter" className="text-xs font-medium" title="Filter the workflow Library by name or id without reloading from the kernel">
+                                Filter workflows
+                            </label>
+                            <Input
+                                id="workflow-library-filter"
+                                data-testid="workflow-library-filter"
+                                aria-label="Filter workflows by name or id"
+                                title="Type to narrow the workflow Library list. Clearing the filter restores the full list."
+                                placeholder="Filter by name or id…"
+                                value={workflowFilter}
+                                onChange={(e) => setWorkflowFilter(e.target.value)}
+                            />
+                            <p className="text-xs text-muted-foreground" aria-live="polite">
+                                Showing {filteredWorkflows.length} of {workflowList.length} workflows
+                            </p>
+                        </div>
                         {workflowList.length === 0 && (
                             <div className="text-sm text-muted-foreground">No workflows found.</div>
                         )}
-                        {workflowList.map((workflow) => (
+                        {workflowList.length > 0 && filteredWorkflows.length === 0 && (
+                            <div className="text-sm text-muted-foreground">No workflows match &ldquo;{workflowFilter.trim()}&rdquo;.</div>
+                        )}
+                        {filteredWorkflows.map((workflow) => (
                             <Button
                                 key={workflow.id}
                                 variant={selectedWorkflowId === workflow.id ? "secondary" : "ghost"}
