@@ -126,3 +126,7 @@ Organized by category. Archived scripts are in `archive/2026-10-cleanup/`.
 | `scan_ai_tools.ps1` | AI tools scan |
 | `referral-status.sh` | Referral status |
 | `growth-dashboard.sh` | Growth dashboard |
+
+## Archive note (2026-11-16, v1.0.84)
+
+Archived nondestructively to `bin/archive/2026-11/`: `kernel-live.err.log`, `kernel-live.out.log` (superseded Nov-12 kernel logs), `hypernexus-new.exe~` / `hypernexus.exe~` (editor binary backups), `_muse-coord.log`. All untracked, unreferenced (`bin/_syntax_check.js` kept: referenced by `bin/test-syntax.mjs`).

@@ -108,6 +108,20 @@ describe("dashboard redirect sweep", () => {
 		}
 	});
 
+	it("every consolidated section carries a label, test id, and tooltip", () => {
+		const sections = read(path.join(dashboardDir, "dashboard-consolidated-sections.tsx"));
+		const tags = sections.match(/<section\b[^>]*>/g) ?? [];
+		expect(tags.length).toBeGreaterThanOrEqual(5);
+		for (const tag of tags) {
+			expect(tag, tag).toContain("data-testid=");
+			expect(tag, tag).toContain("aria-label=");
+		}
+		// Section headings carry the descriptive tooltip, matching the
+		// health/skills/security/operator sections' pattern.
+		const headings = sections.match(/<h2\b[^>]*>/g) ?? [];
+		for (const h of headings) expect(h, h).toContain("title=");
+	});
+
 	it("anchor-style MCP-adjacent pages do not point at dead anchors", () => {
 		// skills/workflows historically broke when #skills-workflows was renamed.
 		expect(homeSources).toContain('id="skills-workflows"');

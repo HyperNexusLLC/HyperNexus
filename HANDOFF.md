@@ -1,3 +1,9 @@
+# HANDOFF - Healer-cognition labels + bin archive batch 2 (2026-11-16, v1.0.84) [muse-wonder-1.0 in muse-cli in C:\Users\hyper\workspace\HyperNexus on laptop]
+- **Dashboard**: `healer-cognition` was the only consolidated section missing `aria-label`/`data-testid`/tooltips. Added all three (brain + healer wrappers), plus a `redirect-sweep.test.ts` invariant that every consolidated section and heading carries them. Vitest 7/7, `tsc --noEmit` clean, `next build` green (all BelowNormal priority).
+- **Archive**: moved 5 stale untracked artifacts to `bin/archive/2026-11/` (`kernel-live.err/out.log`, `hypernexus-new.exe~`, `hypernexus.exe~`, `_muse-coord.log`); noted in `scripts/SCRIPTS_INDEX.md`. `bin/_syntax_check.js` deliberately kept (referenced by `bin/test-syntax.mjs`).
+- **Restart/verify**: stopped the `:7779` node process; the running watchdog restarted the dashboard from the new standalone build (200). Kernel `:7778` health `ok` v1.0.84, observability 0 errors / 121 requests, watchdog `Running`. The section markup is in the built chunks and lazy-rendered, so it is not in the initial HTML — expected.
+- **Next**: dashboard per-card forms/filters onto consolidated sections; GUI harness launch smokes; combined-Go-test load timeout (packages pass separately).
+
 # HANDOFF - Watchdog task started (2026-11-16, later same day) [muse-wonder-1.0 in muse-cli in C:\Users\hyper\workspace\HyperNexus on laptop]
 - `HyperNexus-KernelWatchdog` scheduled task existed but was `Ready` (not running). Started it; state `Running`. It monitors `:7778/health` every 30s (stall-aware: a live-but-slow kernel is not restarted, real death restarts after 3 failures), keeps the `:7779` dashboard alive, and pins LLM inference processes to BelowNormal. Kernel uptime was continuous through its first cycles — no spurious restart. This removes the "kernel will not auto-recover" gap noted below.
 

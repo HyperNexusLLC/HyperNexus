@@ -72,17 +72,17 @@ export function DashboardConsolidatedSections() {
 				</p>
 			</section>
 
-			<section id="healer-cognition" className="scroll-mt-6 space-y-4">
-				<h2 className="text-lg font-bold text-white tracking-wide">
+			<section id="healer-cognition" className="scroll-mt-6 space-y-4" data-testid="section-healer-cognition" aria-label="Cognition and self-healing">
+				<h2 className="text-lg font-bold text-white tracking-wide" title="Cognitive brain state and autonomous self-healing. Repairs are proposed and verified, never applied silently.">
 					🧠 Cognition &amp; Self-Healing
 				</h2>
-				<p className="text-xs text-slate-400">
-					Cognitive brain dashboard and autonomous self-healing system.
+				<p className="text-xs text-slate-400" title="CognitiveBrainDashboard shows brain/GraphRAG state; HealerDashboard watches build, test, and MCP health and isolates crash loops.">
+					Cognitive brain dashboard and autonomous self-healing system. Each card handles loading, error (kernel down), and empty states.
 				</p>
-				<div className="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
+				<div className="rounded-xl border border-slate-800 bg-slate-900/40 p-4" title="Cognitive brain: GraphRAG entities, relations, and reasoning state" data-testid="brain-page-wrap">
 					<CognitiveBrainDashboard />
 				</div>
-				<div className="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
+				<div className="rounded-xl border border-slate-800 bg-slate-900/40 p-4" title="Self-healing: watches build/test/MCP telemetry, isolates crash loops, proposes verified repairs" data-testid="healer-page-wrap">
 					<HealerDashboard />
 				</div>
 			</section>
