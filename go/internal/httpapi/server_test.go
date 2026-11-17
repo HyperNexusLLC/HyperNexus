@@ -10029,6 +10029,53 @@ func TestPoliciesCreateDeleteFallBackToLocalDB(t *testing.T) {
 	}
 }
 
+func TestNamespacesCreateUpdateDeleteFallBackToLocalDB(t *testing.T) {
+	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
+
+	cfg := config.Default()
+	cfg.WorkspaceRoot = t.TempDir()
+	cfg.MainConfigDir = t.TempDir()
+	server := New(cfg, stubDetector{})
+	defer server.Close()
+
+	post := func(path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		server.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+
+	createRec := post("/api/namespaces/create", `{"name":"Probe Namespace","description":"local fallback"}`)
+	if createRec.Code != http.StatusOK || !strings.Contains(createRec.Body.String(), `"fallback":"go-local-namespace-db"`) {
+		t.Fatalf("expected local namespace create, got %d with body %s", createRec.Code, createRec.Body.String())
+	}
+	var created struct {
+		Data struct {
+			UUID string `json:"uuid"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(createRec.Body.Bytes(), &created); err != nil || created.Data.UUID == "" {
+		t.Fatalf("expected created namespace uuid, err=%v body=%s", err, createRec.Body.String())
+	}
+
+	updateRec := post("/api/namespaces/update", `{"uuid":"`+created.Data.UUID+`","name":"Probe Namespace Updated","description":"updated"}`)
+	if updateRec.Code != http.StatusOK || !strings.Contains(updateRec.Body.String(), `"name":"Probe Namespace Updated"`) {
+		t.Fatalf("expected local namespace update, got %d with body %s", updateRec.Code, updateRec.Body.String())
+	}
+
+	deleteRec := post("/api/namespaces/delete", `{"uuid":"`+created.Data.UUID+`"}`)
+	if deleteRec.Code != http.StatusOK || !strings.Contains(deleteRec.Body.String(), `"ok":true`) {
+		t.Fatalf("expected local namespace delete, got %d with body %s", deleteRec.Code, deleteRec.Body.String())
+	}
+
+	listRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, "/api/namespaces", nil))
+	if strings.Contains(listRec.Body.String(), `"name":"Probe Namespace Updated"`) {
+		t.Fatalf("expected namespace removed from list, got %s", listRec.Body.String())
+	}
+}
+
 func TestToolSetsCreateUpdateDeleteFallBackToLocalDB(t *testing.T) {
 	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
 

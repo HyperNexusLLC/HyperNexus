@@ -233,6 +233,16 @@ describe("dashboard redirect sweep", () => {
 		expect(toolSetsView).not.toContain("trpc.tools");
 	});
 
+	it("MCP namespaces use REST instead of unsupported tRPC", () => {
+		const namespacesView = read(
+			path.join(dashboardDir, "mcp/namespaces/view.tsx"),
+		);
+		expect(namespacesView).toContain("/api/namespaces");
+		expect(namespacesView).toContain("/api/namespaces/create");
+		expect(namespacesView).toContain("/api/namespaces/delete");
+		expect(namespacesView).not.toContain("trpc.namespaces");
+	});
+
 	it("anchor-style MCP-adjacent pages do not point at dead anchors", () => {
 		// skills/workflows historically broke when #skills-workflows was renamed.
 		expect(homeSources).toContain('id="skills-workflows"');

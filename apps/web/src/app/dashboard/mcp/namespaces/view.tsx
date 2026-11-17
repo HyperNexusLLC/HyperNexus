@@ -1,15 +1,45 @@
 "use client";
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from "@hypernexus/ui";
 import { Button } from "@hypernexus/ui";
 import { Loader2, Plus, Box, Shield, Trash2, Edit2 } from "lucide-react";
-import { trpc } from '@/utils/trpc';
 import { toast } from 'sonner';
 
+async function namespaceRequest(path: string, body?: unknown) {
+    const res = await fetch(`/api/go${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const payload = await res.json().catch(() => null);
+    if (!res.ok || payload?.success === false) {
+        throw new Error(payload?.error ?? `kernel returned ${res.status}`);
+    }
+    return payload?.data;
+}
+
 export default function NamespacesDashboard() {
-    const { data: namespaces, isLoading, refetch } = trpc.namespaces.list.useQuery();
+    const [namespaces, setNamespaces] = useState<any[]>([]);
+    const [isLoading, setIsLoading] = useState(true);
     const [isCreateOpen, setIsCreateOpen] = useState(false);
+
+    const refetch = useCallback(async () => {
+        setIsLoading(true);
+        try {
+            const data = await namespaceRequest('/api/namespaces');
+            setNamespaces(Array.isArray(data) ? data : []);
+        } catch (err) {
+            toast.error(`Failed to load namespaces: ${err instanceof Error ? err.message : String(err)}`);
+            setNamespaces([]);
+        } finally {
+            setIsLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        void refetch();
+    }, [refetch]);
 
     return (
         <div className="p-8 space-y-8">
@@ -50,16 +80,21 @@ export default function NamespacesDashboard() {
     );
 }
 
-function NamespaceCard({ namespace, onUpdate }: { namespace: any; onUpdate: () => void }) {
-    const deleteMutation = trpc.namespaces.delete.useMutation({
-        onSuccess: () => {
+function NamespaceCard({ namespace, onUpdate }: { namespace: any; onUpdate: () => void | Promise<void> }) {
+    const [isDeleting, setIsDeleting] = useState(false);
+
+    const handleDelete = async () => {
+        setIsDeleting(true);
+        try {
+            await namespaceRequest('/api/namespaces/delete', { uuid: namespace.uuid });
             toast.success("Namespace deleted");
-            onUpdate();
-        },
-        onError: (err) => {
-            toast.error(`Failed to delete: ${err.message}`);
+            await onUpdate();
+        } catch (err) {
+            toast.error(`Failed to delete: ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+            setIsDeleting(false);
         }
-    });
+    };
 
     return (
         <Card className="bg-zinc-900 border-zinc-800 hover:border-zinc-700 transition-colors group">
@@ -72,8 +107,8 @@ function NamespaceCard({ namespace, onUpdate }: { namespace: any; onUpdate: () =
                     <button
                         onClick={(e) => {
                             e.stopPropagation();
-                            if (confirm(`Delete namespace "${namespace.name}"?`)) {
-                                deleteMutation.mutate({ uuid: namespace.uuid });
+                            if (!isDeleting && confirm(`Delete namespace "${namespace.name}"?`)) {
+                                void handleDelete();
                             }
                         }}
                         className="text-zinc-600 hover:text-red-400 transition-colors"
@@ -99,25 +134,27 @@ function NamespaceCard({ namespace, onUpdate }: { namespace: any; onUpdate: () =
     );
 }
 
-function CreateNamespaceForm({ onSuccess }: { onSuccess: () => void }) {
+function CreateNamespaceForm({ onSuccess }: { onSuccess: () => void | Promise<void> }) {
     const [formData, setFormData] = useState({
         name: '',
         description: '',
     });
 
-    const createMutation = trpc.namespaces.create.useMutation({
-        onSuccess: () => {
-            toast.success("Namespace created");
-            onSuccess();
-        },
-        onError: (err) => {
-            toast.error(`Error creating namespace: ${err.message}`);
-        }
-    });
+    const [isCreating, setIsCreating] = useState(false);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        createMutation.mutate(formData);
+        if (isCreating) return;
+        setIsCreating(true);
+        try {
+            await namespaceRequest('/api/namespaces/create', formData);
+            toast.success("Namespace created");
+            await onSuccess();
+        } catch (err) {
+            toast.error(`Error creating namespace: ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+            setIsCreating(false);
+        }
     };
 
     return (
@@ -154,8 +191,8 @@ function CreateNamespaceForm({ onSuccess }: { onSuccess: () => void }) {
                     </div>
 
                     <div className="flex justify-end pt-2">
-                        <Button type="submit" disabled={createMutation.isPending} className="bg-purple-600 hover:bg-purple-500 text-white font-medium">
-                            {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        <Button type="submit" disabled={isCreating} className="bg-purple-600 hover:bg-purple-500 text-white font-medium">
+                            {isCreating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                             Create Namespace
                         </Button>
                     </div>

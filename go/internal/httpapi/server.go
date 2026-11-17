@@ -1861,6 +1861,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/expert/status", s.handleExpertStatus)
 	s.mux.HandleFunc("/api/expert/predict", s.handleExpertPredict)
 	s.mux.HandleFunc("/api/expert/groom", s.handleExpertGroom)
+	s.mux.HandleFunc("/api/namespaces", s.handleNamespacesList)
+	s.mux.HandleFunc("/api/namespaces/get", s.handleNamespacesGet)
+	s.mux.HandleFunc("/api/namespaces/create", s.handleNamespacesCreate)
+	s.mux.HandleFunc("/api/namespaces/update", s.handleNamespacesUpdate)
+	s.mux.HandleFunc("/api/namespaces/delete", s.handleNamespacesDelete)
 	s.mux.HandleFunc("/api/policies", s.handlePoliciesList)
 	s.mux.HandleFunc("/api/policies/get", s.handlePoliciesGet)
 	s.mux.HandleFunc("/api/policies/create", s.handlePoliciesCreate)
@@ -9866,6 +9871,95 @@ func (s *Server) handlePoliciesDelete(w http.ResponseWriter, r *http.Request) {
 	s.handlePolicyMutation(w, r, "policies.delete", s.localDeletePolicy)
 }
 
+func (s *Server) handleNamespacesList(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), "namespaces.list", nil, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge": map[string]any{
+				"upstreamBase": upstreamBase,
+				"procedure":    "namespaces.list",
+			},
+		})
+		return
+	}
+
+	namespaces, fallbackErr := s.localNamespaces()
+	if fallbackErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": fallbackErr.Error(), "detail": fallbackErr.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    namespaces,
+		"bridge": map[string]any{
+			"fallback":  "go-local-namespace-db",
+			"procedure": "namespaces.list",
+			"reason":    "upstream unavailable; using local hypernexus namespace records",
+		},
+	})
+}
+
+func (s *Server) handleNamespacesGet(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+	namespaceUUID := strings.TrimSpace(r.URL.Query().Get("uuid"))
+	if namespaceUUID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "missing uuid query parameter"})
+		return
+	}
+
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), "namespaces.get", map[string]any{"uuid": namespaceUUID}, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge": map[string]any{
+				"upstreamBase": upstreamBase,
+				"procedure":    "namespaces.get",
+			},
+		})
+		return
+	}
+
+	namespace, fallbackErr := s.localNamespace(namespaceUUID)
+	if fallbackErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": fallbackErr.Error(), "detail": fallbackErr.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    namespace,
+		"bridge": map[string]any{
+			"fallback":  "go-local-namespace-db",
+			"procedure": "namespaces.get",
+			"reason":    "upstream unavailable; using local hypernexus namespace record",
+		},
+	})
+}
+
+func (s *Server) handleNamespacesCreate(w http.ResponseWriter, r *http.Request) {
+	s.handleNamespaceMutation(w, r, "namespaces.create", s.localCreateNamespace)
+}
+
+func (s *Server) handleNamespacesUpdate(w http.ResponseWriter, r *http.Request) {
+	s.handleNamespaceMutation(w, r, "namespaces.update", s.localUpdateNamespace)
+}
+
+func (s *Server) handleNamespacesDelete(w http.ResponseWriter, r *http.Request) {
+	s.handleNamespaceMutation(w, r, "namespaces.delete", s.localDeleteNamespace)
+}
+
 func (s *Server) handleSecretsList(w http.ResponseWriter, r *http.Request) {
 	var result any
 	upstreamBase, err := s.callUpstreamJSON(r.Context(), "secrets.list", nil, &result)
@@ -13321,6 +13415,183 @@ func (s *Server) localDeletePolicy(payload map[string]any) (any, error) {
 	defer db.Close()
 
 	if _, err := db.Exec(`DELETE FROM policies WHERE uuid = ?`, policyUUID); err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+func (s *Server) handleNamespaceMutation(w http.ResponseWriter, r *http.Request, procedure string, fallback func(map[string]any) (any, error)) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), procedure, payload, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge": map[string]any{
+				"upstreamBase": upstreamBase,
+				"procedure":    procedure,
+			},
+		})
+		return
+	}
+
+	fallbackResult, fallbackErr := fallback(payload)
+	if fallbackErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"success": false,
+			"error":   fallbackErr.Error(),
+			"detail":  fallbackErr.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    fallbackResult,
+		"bridge": map[string]any{
+			"fallback":  "go-local-namespace-db",
+			"procedure": procedure,
+			"reason":    "upstream unavailable; applying local hypernexus namespace mutation",
+		},
+	})
+}
+
+func (s *Server) openLocalNamespaceDB() (*sql.DB, error) {
+	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS namespaces (
+		uuid TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		description TEXT DEFAULT '',
+		created_at INTEGER DEFAULT 0,
+		updated_at INTEGER DEFAULT 0
+	)`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func (s *Server) localNamespaces() ([]map[string]any, error) {
+	db, err := s.openLocalNamespaceDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	rows, err := db.Query(`SELECT uuid, name, description, created_at, updated_at FROM namespaces ORDER BY created_at DESC, name ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	results := make([]map[string]any, 0)
+	for rows.Next() {
+		var namespaceUUID, name string
+		var description sql.NullString
+		var createdAt, updatedAt int64
+		if err := rows.Scan(&namespaceUUID, &name, &description, &createdAt, &updatedAt); err != nil {
+			return nil, err
+		}
+		results = append(results, map[string]any{
+			"uuid":        namespaceUUID,
+			"name":        name,
+			"description": nullStringToAny(description),
+			"createdAt":   unixTimestampToRFC3339(createdAt),
+			"updatedAt":   unixTimestampToRFC3339(updatedAt),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
+func (s *Server) localNamespace(namespaceUUID string) (map[string]any, error) {
+	namespaces, err := s.localNamespaces()
+	if err != nil {
+		return nil, err
+	}
+	for _, namespace := range namespaces {
+		if namespace["uuid"] == namespaceUUID {
+			return namespace, nil
+		}
+	}
+	return nil, nil
+}
+
+func (s *Server) localCreateNamespace(payload map[string]any) (any, error) {
+	name, _ := payload["name"].(string)
+	if strings.TrimSpace(name) == "" {
+		return nil, errors.New("missing namespace name")
+	}
+	description, _ := payload["description"].(string)
+
+	db, err := s.openLocalNamespaceDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	namespaceUUID := fmt.Sprintf("namespace-%d", time.Now().UnixNano())
+	now := time.Now().Unix()
+	if _, err := db.Exec(`INSERT INTO namespaces (uuid, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`, namespaceUUID, strings.TrimSpace(name), description, now, now); err != nil {
+		return nil, err
+	}
+	return s.localNamespace(namespaceUUID)
+}
+
+func (s *Server) localUpdateNamespace(payload map[string]any) (any, error) {
+	namespaceUUID, _ := payload["uuid"].(string)
+	if strings.TrimSpace(namespaceUUID) == "" {
+		return nil, errors.New("missing namespace uuid")
+	}
+
+	db, err := s.openLocalNamespaceDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	if name, ok := payload["name"].(string); ok && strings.TrimSpace(name) != "" {
+		if _, err := db.Exec(`UPDATE namespaces SET name = ?, updated_at = ? WHERE uuid = ?`, strings.TrimSpace(name), time.Now().Unix(), namespaceUUID); err != nil {
+			return nil, err
+		}
+	}
+	if description, ok := payload["description"].(string); ok {
+		if _, err := db.Exec(`UPDATE namespaces SET description = ?, updated_at = ? WHERE uuid = ?`, description, time.Now().Unix(), namespaceUUID); err != nil {
+			return nil, err
+		}
+	}
+	return s.localNamespace(namespaceUUID)
+}
+
+func (s *Server) localDeleteNamespace(payload map[string]any) (any, error) {
+	namespaceUUID, _ := payload["uuid"].(string)
+	if strings.TrimSpace(namespaceUUID) == "" {
+		return nil, errors.New("missing namespace uuid")
+	}
+
+	db, err := s.openLocalNamespaceDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	if _, err := db.Exec(`DELETE FROM namespaces WHERE uuid = ?`, namespaceUUID); err != nil {
 		return nil, err
 	}
 	return map[string]any{"ok": true}, nil
