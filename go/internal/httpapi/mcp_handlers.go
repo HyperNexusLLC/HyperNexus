@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -352,6 +353,21 @@ func mergeToolResults(upstream, local []map[string]any, limit int) []map[string]
 		}
 		merged = append(merged, item)
 	}
+	// Rank the merged set by score so a high-scoring local hit is not
+	// buried below upstream/catalog order (stable: score ties keep the
+	// upstream-first order).
+	scoreOf := func(item map[string]any) float64 {
+		switch v := item["score"].(type) {
+		case float64:
+			return v
+		case int:
+			return float64(v)
+		case int64:
+			return float64(v)
+		}
+		return 0
+	}
+	sort.SliceStable(merged, func(i, j int) bool { return scoreOf(merged[i]) > scoreOf(merged[j]) })
 	if limit > 0 && len(merged) > limit {
 		merged = merged[:limit]
 	}
@@ -1076,11 +1092,21 @@ func (s *Server) searchAccessoryTools(query string, limit int) []map[string]any 
 		descTokens := mcp.Tokenize(desc)
 		score := 0.0
 		matchReason := ""
+		// Once per query token per field (mirrors mcp.CalculateBM25Score):
+		// duplicate occurrences in long descriptions must not outrank an
+		// exact name match.
 		for _, q := range qTokens {
 			for _, nt := range nameTokens {
 				if strings.Contains(nt, q) {
 					score += 10.0
 					matchReason = "Matched tool name"
+					break
+				}
+			}
+			for _, nt := range nameTokens {
+				if nt == q {
+					score += 10.0
+					break
 				}
 			}
 			for _, dt := range descTokens {
@@ -1089,6 +1115,7 @@ func (s *Server) searchAccessoryTools(query string, limit int) []map[string]any 
 					if matchReason == "" {
 						matchReason = "Matched description"
 					}
+					break
 				}
 			}
 		}
@@ -1096,10 +1123,18 @@ func (s *Server) searchAccessoryTools(query string, limit int) []map[string]any 
 			t["score"] = score
 			t["matchReason"] = matchReason
 			results = append(results, t)
-			if len(results) >= limit {
-				break
-			}
 		}
+	}
+	// Rank by score (stable, so catalog order breaks ties) — collecting in
+	// catalog order and stopping at the limit previously returned the
+	// first N matches, not the best N.
+	sort.SliceStable(results, func(i, j int) bool {
+		si, _ := results[i]["score"].(float64)
+		sj, _ := results[j]["score"].(float64)
+		return si > sj
+	})
+	if len(results) > limit {
+		results = results[:limit]
 	}
 	return results
 }
