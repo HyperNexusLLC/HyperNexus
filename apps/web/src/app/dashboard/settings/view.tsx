@@ -1,32 +1,60 @@
 'use client';
 
-import { trpc } from '@/utils/trpc';
 import { useState, useEffect } from 'react';
 import { Card, Button, Textarea, Tabs, TabsContent, TabsList, TabsTrigger } from '@hypernexus/ui';
 import DirectorConfig from "@/components/DirectorConfig";
 
+async function settingsRequest(path: string, body?: unknown) {
+    const res = await fetch(`/api/go${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const payload = await res.json().catch(() => null);
+    if (!res.ok || payload?.success === false) {
+        throw new Error(payload?.error ?? `kernel returned ${res.status}`);
+    }
+    return payload?.data;
+}
+
 export default function SettingsDashboard() {
     const [configJson, setConfigJson] = useState('');
     const [log, setLog] = useState('');
+    const [isLoading, setIsLoading] = useState(true);
+    const [isSaving, setIsSaving] = useState(false);
 
-    // Fetch settings
-    const settingsQuery = trpc.settings.get.useQuery();
-    const updateMutation = trpc.settings.update.useMutation();
+    // Fetch settings via REST: settings.get/update tRPC procedures are
+    // not supported natively; /api/settings serves the local config.
+    const loadSettings = async () => {
+        setIsLoading(true);
+        try {
+            const data = await settingsRequest('/api/settings');
+            setConfigJson(JSON.stringify(data ?? {}, null, 2));
+        } catch (e: any) {
+            setLog(`❌ Error loading config: ${e.message}`);
+            setConfigJson('{}');
+        } finally {
+            setIsLoading(false);
+        }
+    };
 
     useEffect(() => {
-        if (settingsQuery.data) {
-            setConfigJson(JSON.stringify(settingsQuery.data, null, 2));
-        }
-    }, [settingsQuery.data]);
+        void loadSettings();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     const handleSave = async () => {
+        if (isSaving) return;
+        setIsSaving(true);
         try {
             const config = JSON.parse(configJson);
-            await updateMutation.mutateAsync({ config });
+            await settingsRequest('/api/settings/update', { config });
             setLog('✅ Configuration saved successfully.');
-            settingsQuery.refetch();
+            await loadSettings();
         } catch (e: any) {
             setLog(`❌ Error saving config: ${e.message}`);
+        } finally {
+            setIsSaving(false);
         }
     };
 
@@ -55,10 +83,10 @@ export default function SettingsDashboard() {
                     <div className="flex justify-end">
                         <Button
                             onClick={handleSave}
-                            disabled={updateMutation.isPending}
+                            disabled={isSaving}
                             className="bg-yellow-600 hover:bg-yellow-500 text-white font-medium px-4 py-2 rounded-lg"
                         >
-                            {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+                            {isSaving ? 'Saving...' : 'Save Changes'}
                         </Button>
                     </div>
 
@@ -69,7 +97,7 @@ export default function SettingsDashboard() {
                             </div>
                         )}
 
-                        {settingsQuery.isPending ? (
+                        {isLoading ? (
                             <div className="text-zinc-500 font-mono">Loading configuration...</div>
                         ) : (
                             <Textarea
