@@ -10076,6 +10076,66 @@ func TestNamespacesCreateUpdateDeleteFallBackToLocalDB(t *testing.T) {
 	}
 }
 
+func TestEndpointsCreateUpdateDeleteFallBackToLocalDB(t *testing.T) {
+	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
+
+	cfg := config.Default()
+	cfg.WorkspaceRoot = t.TempDir()
+	cfg.MainConfigDir = t.TempDir()
+	server := New(cfg, stubDetector{})
+	defer server.Close()
+
+	post := func(path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		server.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+
+	namespaceRec := post("/api/namespaces/create", `{"name":"Endpoint Probe Namespace","description":"probe"}`)
+	var namespaceCreated struct {
+		Data struct {
+			UUID string `json:"uuid"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(namespaceRec.Body.Bytes(), &namespaceCreated); err != nil || namespaceCreated.Data.UUID == "" {
+		t.Fatalf("expected namespace for endpoint test, err=%v body=%s", err, namespaceRec.Body.String())
+	}
+
+	createRec := post("/api/endpoints/create", `{"name":"loop-tools","namespace_uuid":"`+namespaceCreated.Data.UUID+`","enable_api_key_auth":true,"enable_oauth":false}`)
+	if createRec.Code != http.StatusOK || !strings.Contains(createRec.Body.String(), `"fallback":"go-local-endpoint-db"`) {
+		t.Fatalf("expected local endpoint create, got %d with body %s", createRec.Code, createRec.Body.String())
+	}
+	var created struct {
+		Data struct {
+			UUID string `json:"uuid"`
+			Path string `json:"path"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(createRec.Body.Bytes(), &created); err != nil || created.Data.UUID == "" || created.Data.Path != "loop-tools" {
+		t.Fatalf("expected created endpoint, err=%v body=%s", err, createRec.Body.String())
+	}
+
+	updateRec := post("/api/endpoints/update", `{"uuid":"`+created.Data.UUID+`","path":"loop-tools-v2","method":"GET","auth_config":{"enabled":false,"type":"none"}}`)
+	if updateRec.Code != http.StatusOK || !strings.Contains(updateRec.Body.String(), `"path":"loop-tools-v2"`) {
+		t.Fatalf("expected local endpoint update, got %d with body %s", updateRec.Code, updateRec.Body.String())
+	}
+
+	deleteRec := post("/api/endpoints/delete", `{"uuid":"`+created.Data.UUID+`"}`)
+	if deleteRec.Code != http.StatusOK || !strings.Contains(deleteRec.Body.String(), `"ok":true`) {
+		t.Fatalf("expected local endpoint delete, got %d with body %s", deleteRec.Code, deleteRec.Body.String())
+	}
+
+	listRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, "/api/endpoints", nil))
+	if strings.Contains(listRec.Body.String(), `"path":"loop-tools-v2"`) {
+		t.Fatalf("expected endpoint removed from list, got %s", listRec.Body.String())
+	}
+
+	_ = post("/api/namespaces/delete", `{"uuid":"`+namespaceCreated.Data.UUID+`"}`)
+}
+
 func TestToolSetsCreateUpdateDeleteFallBackToLocalDB(t *testing.T) {
 	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
 
