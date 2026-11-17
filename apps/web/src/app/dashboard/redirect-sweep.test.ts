@@ -179,6 +179,15 @@ describe("dashboard redirect sweep", () => {
 		expect(securityView).not.toContain("trpc.autonomy");
 	});
 
+	it("healer and command pages use REST, not unsupported tRPC", () => {
+		const healerView = read(path.join(dashboardDir, "healer/view.tsx"));
+		const commandView = read(path.join(dashboardDir, "command/view.tsx"));
+		expect(healerView).toContain("/api/go/api/agent-memory/recent");
+		expect(healerView).not.toContain("trpc.healer");
+		expect(commandView).toContain("/api/go/api/commands");
+		expect(commandView).not.toContain("trpc.commands");
+	});
+
 	it("anchor-style MCP-adjacent pages do not point at dead anchors", () => {
 		// skills/workflows historically broke when #skills-workflows was renamed.
 		expect(homeSources).toContain('id="skills-workflows"');

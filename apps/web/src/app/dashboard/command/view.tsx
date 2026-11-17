@@ -1,9 +1,8 @@
 "use client";
 
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { Card, CardHeader, CardTitle, CardContent, Badge, Button, ScrollArea } from "@hypernexus/ui";
 import { Terminal, Play, Loader2, ChevronRight, Search, Trash2 } from "lucide-react";
-import { trpc } from '@/utils/trpc';
 import { toast } from 'sonner';
 
 type CommandResult = {
@@ -20,31 +19,62 @@ export default function CommandDashboard() {
     const [historyIndex, setHistoryIndex] = useState(-1);
     const [filter, setFilter] = useState('');
 
-    const commandsQuery = trpc.commands.list.useQuery();
-    const executeMutation = trpc.commands.execute.useMutation({
-        onSuccess: (result) => {
+    // Commands via REST: tRPC commands.* is not supported natively
+    // (-32601). The local command registry is currently empty, and
+    // execute returns 503 while the upstream handler is unavailable —
+    // both surfaced truthfully below.
+    const [commands, setCommands] = useState<Array<{ name: string; description?: string }>>([]);
+    const [executing, setExecuting] = useState(false);
+
+    React.useEffect(() => {
+        let cancelled = false;
+        fetch("/api/go/api/commands")
+            .then((r) => r.json())
+            .then((body) => { if (!cancelled) setCommands(Array.isArray(body?.data) ? body.data : []); })
+            .catch(() => { if (!cancelled) setCommands([]); });
+        return () => { cancelled = true; };
+    }, []);
+
+    const executeCommand = async (trimmed: string) => {
+        setExecuting(true);
+        try {
+            const r = await fetch("/api/go/api/commands/execute", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ input: trimmed }),
+            });
+            const body = await r.json().catch(() => null);
+            const result = body?.data ?? body ?? {};
+            if (!r.ok) {
+                toast.error(`Command failed: kernel returned ${r.status} (command execution unavailable).`);
+                setHistory(prev => [{
+                    input: trimmed,
+                    output: null,
+                    error: `kernel returned ${r.status}`,
+                    handled: false,
+                    timestamp: Date.now(),
+                }, ...prev]);
+                return;
+            }
             setHistory(prev => [{
-                input: currentInput,
+                input: trimmed,
                 output: result.output ?? null,
                 error: result.error ?? null,
-                handled: result.handled,
+                handled: Boolean(result.handled),
                 timestamp: Date.now(),
             }, ...prev]);
-        },
-        onError: (err) => {
-            toast.error(`Command failed: ${err.message}`);
-        },
-    });
-
-    // Track the input at time of submission for the history entry.
-    const [currentInput, setCurrentInput] = useState('');
+        } catch (err) {
+            toast.error(`Command failed: ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+            setExecuting(false);
+        }
+    };
 
     const handleExecute = () => {
         const trimmed = input.trim();
-        if (!trimmed) return;
-        setCurrentInput(trimmed);
+        if (!trimmed || executing) return;
         setHistoryIndex(-1);
-        executeMutation.mutate({ input: trimmed });
+        void executeCommand(trimmed);
         setInput('');
     };
 
@@ -68,7 +98,7 @@ export default function CommandDashboard() {
         }
     };
 
-    const filteredCommands = (commandsQuery.data ?? []).filter(
+    const filteredCommands = commands.filter(
         cmd => !filter || cmd.name.toLowerCase().includes(filter.toLowerCase()) || cmd.description?.toLowerCase().includes(filter.toLowerCase())
     );
 
@@ -90,7 +120,7 @@ export default function CommandDashboard() {
                     <div className="flex items-center justify-between">
                         <h2 className="text-sm font-bold text-zinc-400 uppercase tracking-widest">Available Commands</h2>
                         <Badge variant="secondary" className="text-xs">
-                            {filteredCommands.length} of {commandsQuery.data?.length ?? 0}
+                            {filteredCommands.length} of {commands.length}
                         </Badge>
                     </div>
 
@@ -107,11 +137,7 @@ export default function CommandDashboard() {
                     </div>
 
                     <ScrollArea className="h-[420px]">
-                        {commandsQuery.isLoading ? (
-                            <div className="flex justify-center p-8">
-                                <Loader2 className="h-6 w-6 animate-spin text-zinc-500" />
-                            </div>
-                        ) : filteredCommands.length === 0 ? (
+                        {filteredCommands.length === 0 ? (
                             <div className="text-center p-8 text-zinc-600 text-sm border border-dashed border-zinc-800 rounded-lg">
                                 {filter ? 'No commands match the filter.' : 'No commands registered.'}
                             </div>
@@ -173,10 +199,10 @@ export default function CommandDashboard() {
                         </div>
                         <Button
                             onClick={handleExecute}
-                            disabled={!input.trim() || executeMutation.isPending}
+                            disabled={!input.trim() || executing}
                             className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 shrink-0"
                         >
-                            {executeMutation.isPending ? (
+                            {executing ? (
                                 <Loader2 className="h-4 w-4 animate-spin" />
                             ) : (
                                 <Play className="h-4 w-4" />
