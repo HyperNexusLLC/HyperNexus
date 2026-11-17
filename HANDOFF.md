@@ -1,3 +1,8 @@
+# HANDOFF - Loop iteration 2: slow-route scare traced to cold start (2026-11-16, v1.0.84) [muse-wonder-1.0 in muse-cli in C:\Users\hyper\workspace\HyperNexus on laptop]
+- Observability showed `peakP95 10377ms` — traced to `GET /api/mcp/status` (3 samples, avg 3.4s) from the cold post-swap inventory build. Re-timed live: 282ms, then 17ms / 15ms cached. All other routes ≤146ms, `totalErrors` 0 across 461 requests. No defect, no fix.
+- muse.ai thread `b6ac3348` still shows no reply to the coordination message (its activity ends at the same entries; it is working RealEstateCRM). No Gemini/ChatGPT tabs in CDP `:9222`. Did not re-send — one clear message is already in that thread.
+- Health filter still not live (`BUILD_ID` still 21:16 build) — owner's elevated rebuild remains the only dashboard deploy blocker. Kernel `:7778` ok, `:7779` 200, watchdog `Running`, loop job `b7080890` active (next fire pending, `fire_count` 0 — fires skip while runs are active).
+
 # HANDOFF - Loop iteration: cross-surface test pass all green (2026-11-16, v1.0.84) [muse-wonder-1.0 in muse-cli in C:\Users\hyper\workspace\HyperNexus on laptop]
 - 15m loop (`b7080890`) first fire + immediate run: `POST /api/agent/orchestrate` recalled/persisted the test plan (scratchpad `orchestrate:default`); MCP status `success`, tool catalog 71 tools, billing `success`, RepoGraph stats endpoint responding; dashboard sweep 10/10 routes 200 (`/dashboard`, `operator-apis`, `mcp`, `skills`, `workflows`, `health`, `security`, `audit`, `brain`, `healer`); kernel `:7778` ok v1.0.84. No defects found this pass; nothing to fix.
 
