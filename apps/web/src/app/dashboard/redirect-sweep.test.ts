@@ -155,6 +155,20 @@ describe("dashboard redirect sweep", () => {
 		expect(healthView).toContain("filterHealthServers(normalizedServers, serverFilter)");
 	});
 
+	it("workflows, audit, and health pages use REST, not unsupported tRPC", () => {
+		const workflowsView = read(path.join(dashboardDir, "workflows/view.tsx"));
+		const auditView = read(path.join(dashboardDir, "audit/view.tsx"));
+		const healthView = read(path.join(dashboardDir, "health/view.tsx"));
+		expect(workflowsView).toContain("/api/go/api/workflows");
+		expect(workflowsView).not.toContain("trpc.workflow");
+		expect(auditView).toContain("/api/go/api/audit");
+		expect(auditView).not.toContain("trpc.audit");
+		expect(healthView).toContain("/api/go/api/mcp/servers");
+		expect(healthView).toContain("/api/go/api/server-health/check");
+		expect(healthView).not.toContain("trpc.mcpServers");
+		expect(healthView).not.toContain("trpc.serverHealth");
+	});
+
 	it("anchor-style MCP-adjacent pages do not point at dead anchors", () => {
 		// skills/workflows historically broke when #skills-workflows was renamed.
 		expect(homeSources).toContain('id="skills-workflows"');

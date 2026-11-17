@@ -5,9 +5,8 @@ import { Badge } from "@hypernexus/ui";
 import { Button } from "@hypernexus/ui";
 import { Input } from "@hypernexus/ui";
 import { Activity, Server, AlertTriangle, RefreshCcw, HardDrive, Cpu, Network, Radio } from "lucide-react";
-import { trpc } from '@/utils/trpc';
 import { toast } from 'sonner';
-import { ComponentType, useState } from 'react';
+import React, { ComponentType, useEffect, useState } from 'react';
 import type { DashboardStartupStatus } from '../dashboard-home-view';
 import { buildSystemEnvironmentRows, buildSystemStartupNotice } from '../mcp/system/system-status-helpers';
 import { getEventBusMetric, getMcpRouterMetric } from './health-metrics';
@@ -18,15 +17,40 @@ import { useStartupStatus, useMcpStatus } from '@/hooks/use-startup-status';
 export default function HealthDashboard() {
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [serverFilter, setServerFilter] = useState("");
-    const utils = trpc.useUtils();
-    const toolsClient = trpc.tools as any;
+    const [serversRaw, setServersRaw] = useState<unknown>(null);
+    const [healthTick, setHealthTick] = useState(0);
 
     const { data: mcpStatus, refetch: refetchMcpStatus } = useMcpStatus();
     const { data: startupStatus, refetch: refetchStartup } = useStartupStatus(5000);
-    const { data: servers, refetch: refetchServers } = trpc.mcpServers.list.useQuery(undefined, { retry: false });
-    const installArtifactsQuery = toolsClient?.detectInstallSurfaces?.useQuery
-        ? toolsClient.detectInstallSurfaces.useQuery(undefined, { refetchInterval: 10000 })
-        : ({ data: null, refetch: async () => undefined } as { data: null; refetch: () => Promise<unknown> });
+    // Server list via REST: tRPC mcpServers.list is not supported
+    // natively (-32601); /api/mcp/servers serves the local inventory.
+    const refetchServers = React.useCallback(async () => {
+        try {
+            const r = await fetch("/api/go/api/mcp/servers");
+            const body = await r.json().catch(() => null);
+            const items = (body?.data ?? []) as Array<{ name: string; kind?: string }>;
+            setServersRaw(
+                items
+                    .filter((s) => s && typeof s.name === "string")
+                    .map((s) => ({
+                        uuid: s.name,
+                        configKey: s.name,
+                        name: s.name,
+                        transportType: s.kind ?? "unknown",
+                    })),
+            );
+        } catch {
+            setServersRaw([]);
+        }
+    }, []);
+
+    useEffect(() => {
+        void refetchServers();
+    }, [refetchServers]);
+
+    // tools.detectInstallSurfaces is also unsupported natively; the
+    // startup view model already tolerates a null artifacts payload.
+    const installArtifactsQuery = { data: null, refetch: async () => undefined } as { data: null; refetch: () => Promise<unknown> };
     
     // We will query health for each server via a separate component or handle it manually if we need bulk
     // For simplicity, we just leverage TRPC queries directly where we render individual servers
@@ -39,7 +63,7 @@ export default function HealthDashboard() {
                 refetchStartup(),
                 refetchServers(),
                 installArtifactsQuery.refetch(),
-                utils.serverHealth.check.invalidate(),
+                Promise.resolve(setHealthTick((t) => t + 1)),
             ]);
             toast.success("Health data refreshed");
         } finally {
@@ -60,7 +84,7 @@ export default function HealthDashboard() {
     const eventBusMetric = getEventBusMetric(startupSnapshot);
     const mcpRouterMetric = getMcpRouterMetric(startupSnapshot, Boolean(mcpStatus?.initialized));
     const connectedServers = getConnectedServerKeys(mcpStatus);
-    const normalizedServers = normalizeHealthServers(servers);
+    const normalizedServers = normalizeHealthServers(serversRaw);
     const filteredServers = filterHealthServers(normalizedServers, serverFilter);
 
     return (
@@ -172,10 +196,11 @@ export default function HealthDashboard() {
                                     </div>
                                 ) : (
                                     filteredServers.map((server) => (
-                                        <ServerHealthRow 
-                                            key={server.uuid} 
-                                            server={server} 
-                                            isConnected={connectedServers.includes(server.configKey)} 
+                                        <ServerHealthRow
+                                            key={server.uuid}
+                                            server={server}
+                                            isConnected={connectedServers.includes(server.configKey)}
+                                            refreshKey={healthTick}
                                         />
                                     ))
                                 )}
@@ -243,17 +268,45 @@ function MetricCard({ title, status, icon: Icon, color, detail }: { title: strin
     );
 }
 
-function ServerHealthRow({ server, isConnected }: { server: any, isConnected: boolean }) {
-    const { data: health, refetch } = trpc.serverHealth.check.useQuery({ serverUuid: server.uuid }, { refetchInterval: 5000 });
-    const resetHealth = trpc.serverHealth.reset.useMutation({
-        onSuccess: () => {
+function ServerHealthRow({ server, isConnected, refreshKey }: { server: any, isConnected: boolean, refreshKey?: number }) {
+    // Health via REST: tRPC serverHealth.* is not supported natively
+    // (-32601); /api/server-health/check serves local cached metadata.
+    const [health, setHealth] = useState<{ status?: string; crashCount?: number; maxAttempts?: number } | null>(null);
+    const [resetting, setResetting] = useState(false);
+
+    const refetch = React.useCallback(async () => {
+        try {
+            const r = await fetch(`/api/go/api/server-health/check?serverUuid=${encodeURIComponent(server.uuid)}`);
+            const body = await r.json().catch(() => null);
+            setHealth(body?.data ?? null);
+        } catch {
+            setHealth(null);
+        }
+    }, [server.uuid]);
+
+    useEffect(() => {
+        void refetch();
+        const t = setInterval(() => void refetch(), 5000);
+        return () => clearInterval(t);
+    }, [refetch, refreshKey]);
+
+    const resetHealth = async () => {
+        setResetting(true);
+        try {
+            const r = await fetch("/api/go/api/server-health/reset", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ serverUuid: server.uuid }),
+            });
+            if (!r.ok) throw new Error(String(r.status));
             toast.success(`Reset health state for ${server.configKey}`);
             void refetch();
-        },
-        onError: (err) => {
-            toast.error(`Failed to reset health: ${err.message}`);
+        } catch (err) {
+            toast.error(`Failed to reset health: ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+            setResetting(false);
         }
-    });
+    };
 
     const isError = health?.status === 'ERROR';
     const isHealthy = health?.status === 'HEALTHY' && isConnected;
@@ -285,8 +338,8 @@ function ServerHealthRow({ server, isConnected }: { server: any, isConnected: bo
                     size="sm" 
                     variant="outline" 
                     className={`h-8 text-xs ${isError ? 'border-red-500/50 text-red-400 hover:bg-red-950 hover:text-red-300' : 'border-zinc-700'}`}
-                    disabled={!isError || resetHealth.isPending}
-                    onClick={() => resetHealth.mutate({ serverUuid: server.uuid })}
+                    disabled={!isError || resetting}
+                    onClick={() => void resetHealth()}
                 >
                     Reset Health
                 </Button>

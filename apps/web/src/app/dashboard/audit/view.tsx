@@ -1,12 +1,11 @@
 "use client";
 
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@hypernexus/ui";
 import { Button } from "@hypernexus/ui";
 import { Input } from "@hypernexus/ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hypernexus/ui";
 import { FileText, Search, RefreshCcw } from "lucide-react";
-import { trpc } from '@/utils/trpc';
 import { toast } from 'sonner';
 import { filterAuditLogs } from "./audit-filter";
 
@@ -26,9 +25,39 @@ function formatTime(timestamp: number | string) {
 export default function AuditDashboard() {
     const [searchQuery, setSearchQuery] = useState("");
     const [limit, setLimit] = useState(100);
+    const [auditLogs, setAuditLogs] = useState<any[]>([]);
+    const [isFetching, setIsFetching] = useState(false);
 
-    // Fetch audit entries
-    const { data: auditLogs, refetch, isFetching } = trpc.audit.list.useQuery({ limit });
+    // Fetch audit entries via REST: the kernel's tRPC audit.list
+    // procedure is not supported natively (it errors -32601), while
+    // /api/audit serves the local file-backed audit log. Kernel entries
+    // use userId/result/resource/metadata; map them onto the table's
+    // agentId/level/details fields.
+    const refetch = React.useCallback(async () => {
+        setIsFetching(true);
+        try {
+            const r = await fetch(`/api/go/api/audit?limit=${limit}`);
+            const body = await r.json().catch(() => null);
+            const entries = (body?.data ?? []) as any[];
+            setAuditLogs(
+                entries.map((e, i) => ({
+                    ...e,
+                    id: e.id ?? `${e.timestamp ?? "audit"}-${i}`,
+                    agentId: e.agentId ?? e.userId ?? "system",
+                    level: e.level ?? e.result ?? "info",
+                    details: e.details ?? { resource: e.resource, ...(e.metadata ?? {}) },
+                })),
+            );
+        } catch {
+            setAuditLogs([]);
+        } finally {
+            setIsFetching(false);
+        }
+    }, [limit]);
+
+    React.useEffect(() => {
+        void refetch();
+    }, [refetch]);
 
     const handleRefresh = async () => {
         await refetch();
@@ -36,7 +65,7 @@ export default function AuditDashboard() {
     };
 
     // Filter audit logs client-side
-    const typedAuditLogs = (auditLogs as any[] | undefined) ?? [];
+    const typedAuditLogs = auditLogs;
     const filteredLogs = filterAuditLogs(typedAuditLogs, searchQuery);
 
     return (
