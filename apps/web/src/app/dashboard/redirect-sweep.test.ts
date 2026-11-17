@@ -127,6 +127,11 @@ describe("dashboard redirect sweep", () => {
 		expect(skillsView).toContain('data-testid="skill-library-filter"');
 		expect(skillsView).toContain('aria-label="Filter skills by name, description, or id"');
 		expect(skillsView).toContain("filterSkills(skillList, skillFilter)");
+		// The kernel tRPC skills.* procedures are not supported natively;
+		// the page must use the working REST endpoints instead.
+		expect(skillsView).toContain("/api/go/api/skills/summary");
+		expect(skillsView).toContain("/api/go/api/skills/assimilate");
+		expect(skillsView).not.toContain("trpc.skills");
 	});
 
 	it("workflow library filter is wired into the consolidated home view", () => {
