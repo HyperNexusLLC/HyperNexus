@@ -143,6 +143,13 @@ describe("dashboard redirect sweep", () => {
 		expect(auditView).toContain("filterAuditLogs(typedAuditLogs, searchQuery)");
 	});
 
+	it("health server filter is wired into the consolidated home view", () => {
+		const healthView = read(path.join(dashboardDir, "health/view.tsx"));
+		expect(healthView).toContain('data-testid="health-server-filter"');
+		expect(healthView).toContain('aria-label="Filter MCP servers by name, config key, or transport"');
+		expect(healthView).toContain("filterHealthServers(normalizedServers, serverFilter)");
+	});
+
 	it("anchor-style MCP-adjacent pages do not point at dead anchors", () => {
 		// skills/workflows historically broke when #skills-workflows was renamed.
 		expect(homeSources).toContain('id="skills-workflows"');

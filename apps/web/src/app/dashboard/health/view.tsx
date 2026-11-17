@@ -3,6 +3,7 @@
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@hypernexus/ui";
 import { Badge } from "@hypernexus/ui";
 import { Button } from "@hypernexus/ui";
+import { Input } from "@hypernexus/ui";
 import { Activity, Server, AlertTriangle, RefreshCcw, HardDrive, Cpu, Network, Radio } from "lucide-react";
 import { trpc } from '@/utils/trpc';
 import { toast } from 'sonner';
@@ -10,12 +11,13 @@ import { ComponentType, useState } from 'react';
 import type { DashboardStartupStatus } from '../dashboard-home-view';
 import { buildSystemEnvironmentRows, buildSystemStartupNotice } from '../mcp/system/system-status-helpers';
 import { getEventBusMetric, getMcpRouterMetric } from './health-metrics';
-import { getConnectedServerKeys, normalizeHealthServers } from './health-server-list';
+import { filterHealthServers, getConnectedServerKeys, normalizeHealthServers } from './health-server-list';
 import { buildHealthStartupViewModel } from './health-startup-view-model';
 import { useStartupStatus, useMcpStatus } from '@/hooks/use-startup-status';
 
 export default function HealthDashboard() {
     const [isRefreshing, setIsRefreshing] = useState(false);
+    const [serverFilter, setServerFilter] = useState("");
     const utils = trpc.useUtils();
     const toolsClient = trpc.tools as any;
 
@@ -59,6 +61,7 @@ export default function HealthDashboard() {
     const mcpRouterMetric = getMcpRouterMetric(startupSnapshot, Boolean(mcpStatus?.initialized));
     const connectedServers = getConnectedServerKeys(mcpStatus);
     const normalizedServers = normalizeHealthServers(servers);
+    const filteredServers = filterHealthServers(normalizedServers, serverFilter);
 
     return (
         <div className="p-8 space-y-8 h-full overflow-y-auto">
@@ -141,13 +144,34 @@ export default function HealthDashboard() {
                             </CardDescription>
                         </CardHeader>
                         <CardContent>
+                            <div className="mb-3 space-y-1">
+                                <label htmlFor="health-server-filter" className="text-xs font-medium text-zinc-300" title="Filter the MCP server list by name, config key, or transport without reloading from the kernel">
+                                    Filter servers
+                                </label>
+                                <Input
+                                    id="health-server-filter"
+                                    data-testid="health-server-filter"
+                                    aria-label="Filter MCP servers by name, config key, or transport"
+                                    title="Type to narrow the MCP Server Health list. Clearing the filter restores the full list."
+                                    placeholder="Filter by name, config key, or transport…"
+                                    value={serverFilter}
+                                    onChange={(e) => setServerFilter(e.target.value)}
+                                />
+                                <p className="text-xs text-zinc-500" aria-live="polite">
+                                    Showing {filteredServers.length} of {normalizedServers.length} servers
+                                </p>
+                            </div>
                             <div className="space-y-3">
                                 {normalizedServers.length === 0 ? (
                                     <div className="text-zinc-500 text-center py-8 bg-zinc-950/50 rounded border border-zinc-800/50 border-dashed">
                                         No MCP servers configured or detected.
                                     </div>
+                                ) : filteredServers.length === 0 ? (
+                                    <div className="text-zinc-500 text-center py-8 bg-zinc-950/50 rounded border border-zinc-800/50 border-dashed">
+                                        No servers match &ldquo;{serverFilter.trim()}&rdquo;.
+                                    </div>
                                 ) : (
-                                    normalizedServers.map((server) => (
+                                    filteredServers.map((server) => (
                                         <ServerHealthRow 
                                             key={server.uuid} 
                                             server={server} 
