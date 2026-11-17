@@ -21,13 +21,25 @@ import (
 func (s *Server) handleMCPStatus(w http.ResponseWriter, r *http.Request) {
 	// Cache MCP status for 30s to reduce upstream calls; cache misses
 	// during the upstream-down cooldown skip the dead TS-core probe.
-	val, err := cache.Cached(s.cacheService, "mcp:status", func() (interface{}, error) {
-		return s.buildMCPStatus(r.Context())
-	}, 30000)
+	if val, ok := s.cacheService.Get("mcp:status"); ok {
+		writeJSON(w, http.StatusOK, val)
+		return
+	}
+	// Singleflight the build: at a cache expiry under harness polling,
+	// dozens of concurrent misses each ran the heavy local summary and
+	// the failures/tail latency landed in this route's error count.
+	s.mcpStatusBuildMu.Lock()
+	defer s.mcpStatusBuildMu.Unlock()
+	if val, ok := s.cacheService.Get("mcp:status"); ok {
+		writeJSON(w, http.StatusOK, val)
+		return
+	}
+	val, err := s.buildMCPStatus(r.Context())
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": err.Error()})
 		return
 	}
+	s.cacheService.SetTTL("mcp:status", val, 30000)
 	writeJSON(w, http.StatusOK, val)
 }
 
