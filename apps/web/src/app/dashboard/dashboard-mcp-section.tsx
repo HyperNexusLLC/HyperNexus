@@ -1,7 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { trpc } from "../../utils/trpc";
+import { useEffect, useState } from "react";
 
 export function DashboardMcpSection({
 	swarmRunning,
@@ -11,25 +10,81 @@ export function DashboardMcpSection({
 	triggerSwarmGen: () => void;
 }) {
 	// --- PUBLIC MCP REGISTRY ---
+	// Via REST: the kernel's tRPC mcpServers.* procedures are not supported
+	// natively (-32601). The configured-server and create endpoints have
+	// local kernel fallbacks; registry-snapshot currently returns 503 when
+	// its master index is absent, which the fallback-template render below
+	// labels honestly.
 	const [registryFilter, setRegistryFilter] = useState("");
-	const { data: installedMcpServers } = trpc.mcpServers.list.useQuery();
-	const { data: registrySnapshot, isLoading: loadingRegistry } =
-		trpc.mcpServers.registrySnapshot.useQuery();
-	const installMcpMutation = trpc.mcpServers.create.useMutation();
+	const [installedMcpServers, setInstalledMcpServers] = useState<any[]>([]);
+	const [registrySnapshot, setRegistrySnapshot] = useState<any[]>([]);
+	const [loadingRegistry, setLoadingRegistry] = useState(true);
+	const [installingName, setInstallingName] = useState<string | null>(null);
+	const [installNotice, setInstallNotice] = useState<string | null>(null);
 
-	const handleInstallMcpServer = (
+	const refreshMcpServers = async () => {
+		try {
+			const [configuredRes, registryRes] = await Promise.all([
+				fetch("/api/go/api/mcp/servers/configured"),
+				fetch("/api/go/api/mcp/servers/registry-snapshot"),
+			]);
+			const configuredBody = await configuredRes.json().catch(() => null);
+			setInstalledMcpServers(
+				configuredRes.ok && Array.isArray(configuredBody?.data)
+					? configuredBody.data
+					: [],
+			);
+			const registryBody = await registryRes.json().catch(() => null);
+			setRegistrySnapshot(
+				registryRes.ok && Array.isArray(registryBody?.data)
+					? registryBody.data
+					: [],
+			);
+		} catch {
+			setInstalledMcpServers([]);
+			setRegistrySnapshot([]);
+		} finally {
+			setLoadingRegistry(false);
+		}
+	};
+
+	useEffect(() => {
+		void refreshMcpServers();
+	}, []);
+
+	const handleInstallMcpServer = async (
 		name: string,
 		command: string,
 		args: string[],
 		env: any,
 	) => {
-		installMcpMutation.mutate({
-			name,
-			type: "STDIO",
-			command,
-			args,
-			env: env || {},
-		});
+		if (installingName) return;
+		setInstallingName(name);
+		setInstallNotice(null);
+		try {
+			const res = await fetch("/api/go/api/mcp/servers/create", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					name,
+					type: "STDIO",
+					command,
+					args,
+					env: env || {},
+				}),
+			});
+			if (!res.ok) {
+				throw new Error(`kernel returned ${res.status}`);
+			}
+			await refreshMcpServers();
+			setInstallNotice(`Installed ${name}.`);
+		} catch (err) {
+			setInstallNotice(
+				`Install failed for ${name}: ${err instanceof Error ? err.message : String(err)}`,
+			);
+		} finally {
+			setInstallingName(null);
+		}
 	};
 
 	const [alwaysOnTools, setAlwaysOnTools] = useState<Record<string, boolean>>({
@@ -380,6 +435,12 @@ export function DashboardMcpSection({
 							</div>
 						</div>
 
+						{installNotice && (
+							<p className="text-xs text-cyan-300" aria-live="polite">
+								{installNotice}
+							</p>
+						)}
+
 						{/* Search filter */}
 						<div className="relative">
 							<input
@@ -506,7 +567,7 @@ export function DashboardMcpSection({
 														}
 														disabled={
 															isInstalled ||
-															installMcpMutation.isPending ||
+															installingName !== null ||
 															!item.command ||
 															!item.args
 														}
@@ -514,7 +575,7 @@ export function DashboardMcpSection({
 													>
 														{isInstalled
 															? "Already Active ✓"
-															: installMcpMutation.isPending
+															: installingName === item.name
 																? "Configuring..."
 																: "Download & Auto-Install"}
 													</button>
