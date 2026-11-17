@@ -190,8 +190,11 @@ func (ms *MetricsService) IncCounter(name string, value float64, labels map[stri
 		ms.counters[key] = lv
 	}
 	lv.value += value
+	newVal := lv.value
 	ms.mu.Unlock()
-	ms.emitCallback(name, "counter", lv.value, labels)
+	// Emit the value captured under the lock: reading lv.value here
+	// raced the next locked increment (found by go test -race).
+	ms.emitCallback(name, "counter", newVal, labels)
 }
 
 func (ms *MetricsService) GetCounter(name string, labels map[string]string) float64 {
@@ -238,8 +241,9 @@ func (ms *MetricsService) IncGauge(name string, value float64, labels map[string
 		ms.gauges[key] = lv
 	}
 	lv.value += value
+	newVal := lv.value
 	ms.mu.Unlock()
-	ms.emitCallback(name, "gauge", lv.value, labels)
+	ms.emitCallback(name, "gauge", newVal, labels)
 }
 
 func (ms *MetricsService) DecGauge(name string, value float64, labels map[string]string) {
