@@ -379,6 +379,55 @@ func HandleWorkflowStart(ctx context.Context, args map[string]interface{}) (Tool
 	return kernelPost("/api/workflows/start", map[string]any{"workflowId": workflowID}, 60*time.Second)
 }
 
+// HandleServerHealthCheck — server_health_check: health metadata for one MCP server by uuid/config key.
+func HandleServerHealthCheck(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	serverUUID := strings.TrimSpace(strArg(args, "serverUuid", "server_uuid", "server", "name"))
+	if serverUUID == "" {
+		return err("serverUuid is required")
+	}
+	return kernelGet("/api/server-health/check?serverUuid=" + url.QueryEscape(serverUUID))
+}
+
+// HandleSkillsSummary — skills_summary: list local skill folders with progressive-disclosure metadata.
+func HandleSkillsSummary(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	path := "/api/skills/summary"
+	if q := strings.TrimSpace(strArg(args, "query", "q")); q != "" {
+		path += "?query=" + url.QueryEscape(q)
+	}
+	return kernelGet(path)
+}
+
+// HandleSkillsRead — skills_read: read a skill's full content by name.
+func HandleSkillsRead(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	name := strings.TrimSpace(strArg(args, "name", "skill", "id"))
+	if name == "" {
+		return err("name is required")
+	}
+	return kernelGet("/api/skills/read?name=" + url.QueryEscape(name))
+}
+
+// HandleAuditQuery — audit_query: query the local file-backed audit log by action/agent/level.
+func HandleAuditQuery(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	q := url.Values{}
+	if v := strings.TrimSpace(strArg(args, "action")); v != "" {
+		q.Set("action", v)
+	}
+	if v := strings.TrimSpace(strArg(args, "agentId", "agent_id", "userId")); v != "" {
+		q.Set("agentId", v)
+	}
+	if v := strings.TrimSpace(strArg(args, "level", "result")); v != "" {
+		q.Set("level", v)
+	}
+	if limit, ok := getInt(args, "limit"); ok && limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	path := "/api/audit/query"
+	if enc := q.Encode(); enc != "" {
+		path += "?" + enc
+	}
+	return kernelGet(path)
+}
+
 // HandleToolContext — tool_context: JIT RepoGraph symbol paths + L2 tool usage context.
 func HandleToolContext(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
 	toolName := strings.TrimSpace(strArg(args, "toolName", "tool", "name"))

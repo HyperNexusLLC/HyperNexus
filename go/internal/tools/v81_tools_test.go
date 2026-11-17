@@ -77,6 +77,14 @@ func TestKernelBridgeSessionToolMaintenanceObservabilityAndDoctorAliases(t *test
 			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "compacted": true})
 		case "/api/observability/summary":
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "success": true})
+		case "/api/server-health/check":
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"status": "HEALTHY", "serverUuid": r.URL.Query().Get("serverUuid")}})
+		case "/api/skills/summary":
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []map[string]any{{"id": "hn-status", "name": "hn-status", "folder": "hn-status"}}})
+		case "/api/skills/read":
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "name": r.URL.Query().Get("name"), "content": "skill body"})
+		case "/api/audit/query":
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []map[string]any{{"action": r.URL.Query().Get("action"), "level": "SUCCESS"}}})
 		case "/api/workflows":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"success": true,
@@ -174,6 +182,35 @@ func TestKernelBridgeSessionToolMaintenanceObservabilityAndDoctorAliases(t *test
 		t.Fatalf("workflow_start without workflowId must error")
 	}
 	for _, name := range []string{"workflow_list", "workflow_executions", "workflow_start"} {
+		if _, ok := reg.Describe(name); !ok {
+			t.Fatalf("native tool %s has no schema metadata", name)
+		}
+	}
+
+	// 7. server_health_check / skills_summary / skills_read / audit_query
+	shRes, err := reg.Execute(ctx, "server_health_check", map[string]interface{}{"serverUuid": "opencode"})
+	if err != nil || !strings.Contains(shRes.Content[0].Text, `"HEALTHY"`) {
+		t.Fatalf("server_health_check failed: %v %#v", err, shRes)
+	}
+	if _, err := reg.Execute(ctx, "server_health_check", map[string]interface{}{}); err == nil {
+		t.Fatalf("server_health_check without serverUuid must error")
+	}
+	ssRes, err := reg.Execute(ctx, "skills_summary", map[string]interface{}{})
+	if err != nil || !strings.Contains(ssRes.Content[0].Text, "hn-status") {
+		t.Fatalf("skills_summary failed: %v %#v", err, ssRes)
+	}
+	srRes, err := reg.Execute(ctx, "skills_read", map[string]interface{}{"name": "hn-status"})
+	if err != nil || !strings.Contains(srRes.Content[0].Text, "skill body") {
+		t.Fatalf("skills_read failed: %v %#v", err, srRes)
+	}
+	if _, err := reg.Execute(ctx, "skills_read", map[string]interface{}{}); err == nil {
+		t.Fatalf("skills_read without name must error")
+	}
+	aqRes, err := reg.Execute(ctx, "audit_query", map[string]interface{}{"action": "EXECUTE_TOOL", "limit": float64(3)})
+	if err != nil || !strings.Contains(aqRes.Content[0].Text, "EXECUTE_TOOL") {
+		t.Fatalf("audit_query failed: %v %#v", err, aqRes)
+	}
+	for _, name := range []string{"server_health_check", "skills_summary", "skills_read", "audit_query"} {
 		if _, ok := reg.Describe(name); !ok {
 			t.Fatalf("native tool %s has no schema metadata", name)
 		}
