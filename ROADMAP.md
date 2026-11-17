@@ -1,8 +1,14 @@
 # HyperNexus — ROADMAP (structural, long-term)
 
-> Version source of truth: `VERSION` (`1.0.75`). Every milestone bump commits + pushes with the exact version in the message.
+> Version source of truth: `VERSION` (`1.0.84`). Every milestone bump commits + pushes with the exact version in the message.
 
-## Current State Snapshot (2026-11-15, v1.0.75)
+## Current State Snapshot (2026-11-16, v1.0.84)
+
+> **Recent work (2026-11-16, v1.0.84 session series)**:
+> - **Tool-search ranking fix** (`fe656e95f0`): once-per-token scoring + exact name-token bonus, merged results sorted by score — `search_memory` ranks first live on `:7778`.
+> - **Dashboard per-card filter sweep**: Skill, Workflow, Audit filters live on `:7779`; MCP Server Health filter (`cbda8f259e`) pending owner's elevated rebuild. Consolidated sections all carry `aria-label`/`data-testid`/tooltips, pinned by `redirect-sweep.test.ts`.
+> - **Watchdog started** (`HyperNexus-KernelWatchdog` Running), **GUI harness batteries 15/15 green** (120 checks, doctor 39/39), **combined Go test timeout root-caused** as load contention (combined suite passes 34.6s).
+> - **Milestone 4 LFS quiesced window executed**: WAL checkpoint + pointer cutover `2ab9999ee6`, documented `d1a5df6b00`.
 
 > **Recent milestones (v1.0.46 -> v1.0.75)**:
 > - **v1.0.46–v1.0.47**: Repo sync `SYNC5`; `dashboard-home-view.tsx` decomposition completed (`4,958` -> `760` lines across modular section components; `15/15` Vitest files / `107/107` tests green; `122/122` Next.js standalone pages built).
@@ -13,9 +19,9 @@
 
 | Layer | Status |
 |---|---|
-| Go kernel (`:7778`) | ✅ Running (`v1.0.75` repo build, `BelowNormal`), 56 native tools, `/api/observability/latency`, indexed `/api/sessions/bus/*`, auto-minting Meta `/v1` shims, shared-GUID systray |
-| Dashboard (`:7779`) | ✅ Running (Next.js standalone, `BelowNormal`) — decomposed `760`-line home view + 8 `next/dynamic` lazy sections, legacy routes deep-linked, `107/107` tests green |
-| RepoGraph | ✅ Full workspace indexed (`1,609` files, `8,823` nodes), deterministic ranked search, lock-free call-site `FindReferences`, `/api/repograph/*` + `repograph_*` MCP tools |
+| Go kernel (`:7778`) | ✅ Running (`v1.0.84` repo build, `BelowNormal`), native tools, `/api/observability/latency`, indexed `/api/sessions/bus/*`, auto-minting Meta `/v1` shims, shared-GUID systray, score-ranked tool search |
+| Dashboard (`:7779`) | ✅ Running (Next.js standalone, watchdog-supervised) — consolidated Mission Control home + lazy sections, per-card filters (Skill/Workflow/Audit live, Health pending elevated rebuild), `redirect-sweep.test.ts` pins |
+| RepoGraph | ✅ Full workspace indexed (`1,627` files, `6,774` symbols / `6,160` edges at last build), deterministic ranked search, lock-free call-site `FindReferences`, `/api/repograph/*` + `repograph_*` MCP tools |
 | L2 / L3 Memory | ✅ `NormalizeFTS5Query` + in-memory `vecCache` + post-write populated `memories.json` cache + `embedCache` + durable `/api/memory/add` & `facts/add` + hit-counter telemetry |
 | MCP server (stdio) | ✅ 66 merged tools (56 built-in + 10 dynamic), 16MB frame buffer, `--parity-only` direct-Meta mode, `bin/hypernexus.exe` synced |
 | Harness ecosystem | ✅ 39/39 addons `ok` (`partial: 0`), 33-harness × 2-model matrix (`106/106`), `fleet-ctl.mjs` + `session-bus.mjs` + CDP `9222` bridge |
@@ -42,10 +48,10 @@
 - [x] Cross-session scratchpad bus (`addons/shared/session-bus.mjs`, `12/12`) + `swarm.mjs` interop (`7/7`) + Edge CDP `9222` web-thread bridge (`muse`, `gemini`, `chatgpt`).
 - [x] Workspace-to-user skill synchronization (`scripts/sync-skills.ps1`, `v1.0.68`).
 
-## Milestone 4 — Data Integrity & Git LFS Quiesced Snapshot (⏳ OWNER-WINDOW GATED)
+## Milestone 4 — Data Integrity & Git LFS Quiesced Snapshot (✅ COMPLETED 2026-11-16, v1.0.84)
 - [x] Active vs `archive` ranking semantics (`archiveRankPenalty = 0.55`) + L3 cold-archive auto-promotion verified in `memorystore` tests.
 - [x] `.gitattributes` LFS rules staged (`v1.0.58`) for `data/tormentnexus.db` (210 MB), `data/catalog.db` (52 MB), and `.tormentnexus/skills.db` (49 MB).
-- [ ] Owner-timed quiesced window: stop kernel + sibling MCP stdio processes, run `PRAGMA wal_checkpoint(TRUNCATE)`, stage LFS pointers, push, and restart.
+- [x] Owner-timed quiesced window **executed 2026-11-16**: watchdog paused, sanctioned kernel swap, `PRAGMA wal_checkpoint(TRUNCATE)` on all five runtime DBs, LFS pointer cutover committed `2ab9999ee6` (3 objects) and pushed, kernel + dashboard restarted and verified live (`d1a5df6b00`). Root `catalog.db`/`hypernexus.db` remain regular tracked files by design; their churn is never staged.
 
 ## Milestone 5 — Production Hardening & Nexus Mailroom (⏳ POST-PAYMENT GATED)
 - [x] Exact-PID WMI kernel swap discipline (`DEPLOY.md`, `v1.0.65`) keeping `:7779` dashboard uninterrupted across deploys; cloud CI healthcheck fixed (`v1.0.69`).
