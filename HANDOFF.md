@@ -15,6 +15,10 @@
 - **Deployed & verified live**: staging build (BelowNormal) + sanctioned swap; `workflow_list` via `/api/agent/tool` returns the local definitions (2,298 chars), `workflow_executions` surfaces the structured engine-unavailable fallback truthfully, `workflow_start` without `workflowId` → HTTP 400 (a real `full-build` start was deliberately NOT fired — it runs a monorepo build), and `GET /api/mcp/tools/search?query=workflow` now returns 3 tools, top `workflow_list` (was 0). Routed `mcp_call_tool` (hypernexus/echo) also re-verified. Dashboard `:7779` 200 through the swap, watchdog `Running`.
 - **Catalog note**: native tool count grows by 3 (registry-driven; the merged catalog count will read 74 on the next inventory refresh).
 
+# HANDOFF - Loop: all six dashboard home tabs render clean in browser (2026-11-16, v1.0.84) [muse-wonder-1.0 in muse-cli in C:\Users\hyper\workspace\HyperNexus on laptop]
+- **Tab walk** (`$env:TEMP\cdp-tabs.mjs`): opened `?tab=` for console, mcp, memory, workflows, settings, browser in Edge and read each live DOM — every tab renders (28.6k–34.6k chars of body text), title `HyperNexus`, **no Next error overlay on any tab**. Combined with the prior reload audit (0 console errors/exceptions/netfails), the deployed dashboard is browser-clean across its full tab surface.
+- Health: kernel `:7778` ok, `:7779` 200, watchdog `Running`. Nothing to fix.
+
 # HANDOFF - Loop: dashboard console/exception audit clean (2026-11-16, v1.0.84) [muse-wonder-1.0 in muse-cli in C:\Users\hyper\workspace\HyperNexus on laptop]
 - **Browser runtime audit** (`$env:TEMP\cdp-console.mjs`): opened a fresh `:7779/dashboard` tab in Edge (the earlier one had been closed by side work), enabled Runtime/Log/Network CDP domains, hard-reloaded, and listened 15s: **0 console errors/warnings, 0 runtime exceptions, 0 network failures**. The currently deployed build (Skills/Workflow/Audit filters live; rewires pending) runs clean in a real browser.
 - Health: kernel `:7778` ok, dashboard `:7779` 200, watchdog `Running`. Nothing to fix.
