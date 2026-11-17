@@ -122,6 +122,13 @@ describe("dashboard redirect sweep", () => {
 		for (const h of headings) expect(h, h).toContain("title=");
 	});
 
+	it("skill library filter is wired into the consolidated home view", () => {
+		const skillsView = read(path.join(dashboardDir, "skills/view.tsx"));
+		expect(skillsView).toContain('data-testid="skill-library-filter"');
+		expect(skillsView).toContain('aria-label="Filter skills by name, description, or id"');
+		expect(skillsView).toContain("filterSkills(skillList, skillFilter)");
+	});
+
 	it("anchor-style MCP-adjacent pages do not point at dead anchors", () => {
 		// skills/workflows historically broke when #skills-workflows was renamed.
 		expect(homeSources).toContain('id="skills-workflows"');

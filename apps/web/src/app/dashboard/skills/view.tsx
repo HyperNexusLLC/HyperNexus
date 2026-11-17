@@ -20,6 +20,7 @@ import {
 	Loader2,
 	AlertCircle,
 } from "lucide-react";
+import { filterSkills } from "./skills-filter";
 
 interface SkillListItem {
 	id: string;
@@ -68,10 +69,12 @@ export default function SkillsPage() {
 	>("idle");
 	const [loaded, setLoaded] = useState<LoadedSkill[]>([]);
 	const [busyId, setBusyId] = useState<string | null>(null);
+	const [skillFilter, setSkillFilter] = useState("");
 
 	// List existing skills
 	const { data: skills, refetch } = trpc.skills.list.useQuery();
 	const skillList = normalizeSkills(skills);
+	const filteredSkills = filterSkills(skillList, skillFilter);
 
 	const refreshLoaded = React.useCallback(async () => {
 		try {
@@ -207,14 +210,36 @@ export default function SkillsPage() {
 						<CardDescription>Available capabilities</CardDescription>
 					</CardHeader>
 					<CardContent>
+						<div className="mb-3 space-y-1">
+							<label htmlFor="skill-library-filter" className="text-xs font-medium text-zinc-300" title="Filter the Skill Library by name, description, or id without reloading from the kernel">
+								Filter skills
+							</label>
+							<Input
+								id="skill-library-filter"
+								data-testid="skill-library-filter"
+								aria-label="Filter skills by name, description, or id"
+								title="Type to narrow the Skill Library list. Clearing the filter restores the full list."
+								placeholder="Filter by name, description, or id…"
+								value={skillFilter}
+								onChange={(e) => setSkillFilter(e.target.value)}
+							/>
+							<p className="text-xs text-muted-foreground" aria-live="polite">
+								Showing {filteredSkills.length} of {skillList.length} skills
+							</p>
+						</div>
 						<div className="h-[400px] overflow-y-auto">
 							{skillList.length === 0 && (
 								<p className="text-muted-foreground italic">
 									No custom skills loaded.
 								</p>
 							)}
+							{skillList.length > 0 && filteredSkills.length === 0 && (
+								<p className="text-muted-foreground italic">
+									No skills match &ldquo;{skillFilter.trim()}&rdquo;.
+								</p>
+							)}
 							<div className="grid grid-cols-1 gap-2">
-								{skillList.map((skill, i) => {
+								{filteredSkills.map((skill, i) => {
 									const isLoaded = loaded.some((s) => s.id === skill.id);
 									return (
 										<div
