@@ -1,9 +1,9 @@
 "use client";
 
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import { Card, CardContent } from "@hypernexus/ui";
 import { Library, FileCode, Hammer, Brain, BookOpenText, Lightbulb, Layers, ScrollText, ExternalLink, Loader2 } from "lucide-react";
-import { trpc } from '@/utils/trpc';
 
 type ResourceSection = {
     title: string;
@@ -43,13 +43,36 @@ function ResourceCard({ item }: { item: ResourceSection }) {
     );
 }
 
-export default function LibraryDashboard() {
-    const scriptsQuery = trpc.savedScripts.list.useQuery();
-    const skillsQuery = trpc.skills.list.useQuery();
+async function fetchCount(path: string): Promise<number | undefined> {
+    try {
+        const res = await fetch(`/api/go${path}`);
+        const payload = await res.json().catch(() => null);
+        if (!res.ok || payload?.success === false) return undefined;
+        return Array.isArray(payload?.data) ? payload.data.length : undefined;
+    } catch {
+        return undefined;
+    }
+}
 
-    // Normalize counts safely.
-    const scriptCount = Array.isArray(scriptsQuery.data) ? scriptsQuery.data.length : undefined;
-    const skillCount = Array.isArray(skillsQuery.data) ? (skillsQuery.data as unknown[]).length : undefined;
+export default function LibraryDashboard() {
+    // Counts via REST: savedScripts.list and skills.list tRPC procedures
+    // are not supported natively; /api/scripts and /api/skills/summary
+    // serve the same registries. A failed count simply omits the badge.
+    const [scriptCount, setScriptCount] = useState<number | undefined>(undefined);
+    const [skillCount, setSkillCount] = useState<number | undefined>(undefined);
+    const [isLoading, setIsLoading] = useState(true);
+
+    useEffect(() => {
+        let cancelled = false;
+        Promise.all([fetchCount('/api/scripts'), fetchCount('/api/skills/summary')])
+            .then(([scripts, skills]) => {
+                if (cancelled) return;
+                setScriptCount(scripts);
+                setSkillCount(skills);
+            })
+            .finally(() => { if (!cancelled) setIsLoading(false); });
+        return () => { cancelled = true; };
+    }, []);
 
     const sections: ResourceSection[] = [
         {
@@ -113,8 +136,6 @@ export default function LibraryDashboard() {
             accentClass: "text-rose-400",
         },
     ];
-
-    const isLoading = scriptsQuery.isLoading || skillsQuery.isLoading;
 
     return (
         <div className="p-8 space-y-8">
