@@ -225,10 +225,6 @@ type Server struct {
 	// down made every 30s cache miss pay a full dial/probe penalty
 	// (~0.5-1.4s) on this hot status endpoint.
 	mcpStatusUpstreamDownUntil atomic.Int64
-	// mcpStatusBuildMu singleflights status builds: without it, every
-	// concurrent caller at a cache expiry ran the heavy local summary
-	// build, and the losers surfaced as route errors.
-	mcpStatusBuildMu sync.Mutex
 }
 
 // eventBusAdapter wraps *eventbus.EventBus so it satisfies the string-based

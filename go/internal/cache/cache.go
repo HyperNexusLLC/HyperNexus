@@ -43,8 +43,14 @@ type Cache struct {
 	maxSize   int
 	defaultTTL int64 // ms
 
-	stopClean  chan struct{}
-	onEvent    func(CacheEvent)
+	stopClean chan struct{}
+	onEvent   func(CacheEvent)
+
+	// flights singleflights Cached() builds per key: at a TTL expiry,
+	// concurrent misses would otherwise all run the (possibly heavy)
+	// builder and the tail failures surface as caller errors.
+	flightsMu sync.Mutex
+	flights   map[string]*sync.Mutex
 }
 
 var (
@@ -68,6 +74,7 @@ func New(opts CacheOptions) *Cache {
 		maxSize:    maxSize,
 		defaultTTL: defaultTTL,
 		stopClean:  make(chan struct{}),
+		flights:    make(map[string]*sync.Mutex),
 	}
 
 	if opts.CleanupInterval > 0 {
@@ -195,10 +202,33 @@ func (c *Cache) Dispose() {
 	c.Clear()
 }
 
+// flightLock returns the per-key build mutex, creating it on first use.
+func (c *Cache) flightLock(key string) *sync.Mutex {
+	c.flightsMu.Lock()
+	defer c.flightsMu.Unlock()
+	if c.flights == nil {
+		c.flights = make(map[string]*sync.Mutex)
+	}
+	mu, ok := c.flights[key]
+	if !ok {
+		mu = &sync.Mutex{}
+		c.flights[key] = mu
+	}
+	return mu
+}
+
 // Cached wraps an async function with transparent caching.
 // If the key exists and is not expired, returns the cached value.
 // Otherwise, calls fn(), caches the result, and returns it.
+// Builds are singleflighted per key: concurrent misses at a TTL expiry
+// run fn() exactly once and share its result (or its error).
 func Cached(c *Cache, key string, fn func() (interface{}, error), ttl int64) (interface{}, error) {
+	if val, ok := c.Get(key); ok {
+		return val, nil
+	}
+	mu := c.flightLock(key)
+	mu.Lock()
+	defer mu.Unlock()
 	if val, ok := c.Get(key); ok {
 		return val, nil
 	}
