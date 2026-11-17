@@ -9979,6 +9979,56 @@ func TestMCPRegistrySnapshotAbsentReturnsEmptySnapshot(t *testing.T) {
 	}
 }
 
+func TestPoliciesCreateDeleteFallBackToLocalDB(t *testing.T) {
+	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
+
+	cfg := config.Default()
+	cfg.WorkspaceRoot = t.TempDir()
+	cfg.MainConfigDir = t.TempDir()
+	server := New(cfg, stubDetector{})
+	defer server.Close()
+
+	createReq := httptest.NewRequest(http.MethodPost, "/api/policies/create", strings.NewReader(`{"name":"Probe Policy","description":"local fallback","rules":{"allow":["probe:read"],"deny":[]}}`))
+	createReq.Header.Set("Content-Type", "application/json")
+	createRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(createRec, createReq)
+	if createRec.Code != http.StatusOK {
+		t.Fatalf("expected local policy create 200, got %d with body %s", createRec.Code, createRec.Body.String())
+	}
+	if !strings.Contains(createRec.Body.String(), `"fallback":"go-local-policy-db"`) || !strings.Contains(createRec.Body.String(), `"name":"Probe Policy"`) {
+		t.Fatalf("expected local policy create payload, got %s", createRec.Body.String())
+	}
+
+	var created struct {
+		Data struct {
+			UUID string `json:"uuid"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(createRec.Body.Bytes(), &created); err != nil || created.Data.UUID == "" {
+		t.Fatalf("expected created policy uuid, err=%v body=%s", err, createRec.Body.String())
+	}
+
+	listRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, "/api/policies", nil))
+	if listRec.Code != http.StatusOK || !strings.Contains(listRec.Body.String(), `"name":"Probe Policy"`) {
+		t.Fatalf("expected created policy in list, got %d with body %s", listRec.Code, listRec.Body.String())
+	}
+
+	deleteReq := httptest.NewRequest(http.MethodPost, "/api/policies/delete", strings.NewReader(`{"uuid":"`+created.Data.UUID+`"}`))
+	deleteReq.Header.Set("Content-Type", "application/json")
+	deleteRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(deleteRec, deleteReq)
+	if deleteRec.Code != http.StatusOK || !strings.Contains(deleteRec.Body.String(), `"ok":true`) {
+		t.Fatalf("expected local policy delete ok, got %d with body %s", deleteRec.Code, deleteRec.Body.String())
+	}
+
+	listAfterRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(listAfterRec, httptest.NewRequest(http.MethodGet, "/api/policies", nil))
+	if strings.Contains(listAfterRec.Body.String(), `"name":"Probe Policy"`) {
+		t.Fatalf("expected policy removed from list, got %s", listAfterRec.Body.String())
+	}
+}
+
 func TestMCPJsoncEditorFallsBackToLocalFile(t *testing.T) {
 	mainConfigDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(mainConfigDir, "mcp.jsonc"), []byte("// hypernexus MCP configuration\n{\n  \"mcpServers\": {}\n}\n"), 0o644); err != nil {

@@ -211,6 +211,16 @@ describe("dashboard redirect sweep", () => {
 		expect(mcpSection).not.toContain("trpc.mcpServers");
 	});
 
+	it("MCP access policies use REST instead of unsupported tRPC", () => {
+		const policiesView = read(
+			path.join(dashboardDir, "mcp/policies/view.tsx"),
+		);
+		expect(policiesView).toContain("/api/policies");
+		expect(policiesView).toContain("/api/policies/create");
+		expect(policiesView).toContain("/api/policies/delete");
+		expect(policiesView).not.toContain("trpc.policies");
+	});
+
 	it("anchor-style MCP-adjacent pages do not point at dead anchors", () => {
 		// skills/workflows historically broke when #skills-workflows was renamed.
 		expect(homeSources).toContain('id="skills-workflows"');

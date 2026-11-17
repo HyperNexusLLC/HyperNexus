@@ -1,15 +1,45 @@
 "use client";
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from "@hypernexus/ui";
 import { Button } from "@hypernexus/ui";
 import { Loader2, Plus, Shield, Trash2, Edit2 } from "lucide-react";
-import { trpc } from '@/utils/trpc';
 import { toast } from 'sonner';
 
+async function policyRequest(path: string, body?: unknown) {
+    const res = await fetch(`/api/go${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const payload = await res.json().catch(() => null);
+    if (!res.ok || payload?.success === false) {
+        throw new Error(payload?.error ?? `kernel returned ${res.status}`);
+    }
+    return payload?.data;
+}
+
 export default function PoliciesDashboard() {
-    const { data: policies, isLoading, refetch } = trpc.policies.list.useQuery();
+    const [policies, setPolicies] = useState<any[]>([]);
+    const [isLoading, setIsLoading] = useState(true);
     const [isCreateOpen, setIsCreateOpen] = useState(false);
+
+    const refetch = useCallback(async () => {
+        setIsLoading(true);
+        try {
+            const data = await policyRequest('/api/policies');
+            setPolicies(Array.isArray(data) ? data : []);
+        } catch (err) {
+            toast.error(`Failed to load policies: ${err instanceof Error ? err.message : String(err)}`);
+            setPolicies([]);
+        } finally {
+            setIsLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        void refetch();
+    }, [refetch]);
 
     return (
         <div className="p-8 space-y-8">
@@ -50,16 +80,21 @@ export default function PoliciesDashboard() {
     );
 }
 
-function PolicyCard({ policy, onUpdate }: { policy: any; onUpdate: () => void }) {
-    const deleteMutation = trpc.policies.delete.useMutation({
-        onSuccess: () => {
+function PolicyCard({ policy, onUpdate }: { policy: any; onUpdate: () => void | Promise<void> }) {
+    const [isDeleting, setIsDeleting] = useState(false);
+
+    const handleDelete = async () => {
+        setIsDeleting(true);
+        try {
+            await policyRequest('/api/policies/delete', { uuid: policy.uuid });
             toast.success("Policy deleted");
-            onUpdate();
-        },
-        onError: (err) => {
-            toast.error(`Failed to delete: ${err.message}`);
+            await onUpdate();
+        } catch (err) {
+            toast.error(`Failed to delete: ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+            setIsDeleting(false);
         }
-    });
+    };
 
     return (
         <Card className="bg-zinc-900 border-zinc-800 hover:border-zinc-700 transition-colors group">
@@ -72,8 +107,8 @@ function PolicyCard({ policy, onUpdate }: { policy: any; onUpdate: () => void })
                     <button
                         onClick={(e) => {
                             e.stopPropagation();
-                            if (confirm(`Delete policy "${policy.name}"?`)) {
-                                deleteMutation.mutate({ uuid: policy.uuid });
+                            if (!isDeleting && confirm(`Delete policy "${policy.name}"?`)) {
+                                void handleDelete();
                             }
                         }}
                         className="text-zinc-600 hover:text-red-400 transition-colors"
@@ -107,34 +142,35 @@ function PolicyCard({ policy, onUpdate }: { policy: any; onUpdate: () => void })
     );
 }
 
-function CreatePolicyForm({ onSuccess }: { onSuccess: () => void }) {
+function CreatePolicyForm({ onSuccess }: { onSuccess: () => void | Promise<void> }) {
     const [formData, setFormData] = useState({
         name: '',
         description: '',
         allow: '',
         deny: '',
     });
-
-    const createMutation = trpc.policies.create.useMutation({
-        onSuccess: () => {
-            toast.success("Policy created");
-            onSuccess();
-        },
-        onError: (err) => {
-            toast.error(`Error creating policy: ${err.message}`);
-        }
-    });
+    const [isCreating, setIsCreating] = useState(false);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        createMutation.mutate({
-            name: formData.name,
-            description: formData.description,
-            rules: {
-                allow: formData.allow.split(',').map(s => s.trim()).filter(Boolean),
-                deny: formData.deny.split(',').map(s => s.trim()).filter(Boolean),
-            }
-        });
+        if (isCreating) return;
+        setIsCreating(true);
+        try {
+            await policyRequest('/api/policies/create', {
+                name: formData.name,
+                description: formData.description,
+                rules: {
+                    allow: formData.allow.split(',').map(s => s.trim()).filter(Boolean),
+                    deny: formData.deny.split(',').map(s => s.trim()).filter(Boolean),
+                }
+            });
+            toast.success("Policy created");
+            await onSuccess();
+        } catch (err) {
+            toast.error(`Error creating policy: ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+            setIsCreating(false);
+        }
     };
 
     return (
@@ -192,8 +228,8 @@ function CreatePolicyForm({ onSuccess }: { onSuccess: () => void }) {
                     </div>
 
                     <div className="flex justify-end pt-2">
-                        <Button type="submit" disabled={createMutation.isPending} className="bg-red-600 hover:bg-red-500 text-white font-medium">
-                            {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        <Button type="submit" disabled={isCreating} className="bg-red-600 hover:bg-red-500 text-white font-medium">
+                            {isCreating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                             Create Policy
                         </Button>
                     </div>
