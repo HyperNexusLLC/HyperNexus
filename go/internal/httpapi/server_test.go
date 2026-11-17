@@ -9955,6 +9955,30 @@ func TestMCPRegistrySnapshotFallsBackToMasterIndex(t *testing.T) {
 	}
 }
 
+func TestMCPRegistrySnapshotAbsentReturnsEmptySnapshot(t *testing.T) {
+	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
+
+	cfg := config.Default()
+	cfg.WorkspaceRoot = t.TempDir()
+	cfg.MainConfigDir = t.TempDir()
+	server := New(cfg, stubDetector{})
+	defer server.Close()
+
+	request := httptest.NewRequest(http.MethodGet, "/api/mcp/servers/registry-snapshot", nil)
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected absent-index status 200, got %d with body %s", recorder.Code, recorder.Body.String())
+	}
+	if !strings.Contains(recorder.Body.String(), `"fallback":"go-master-index-empty"`) {
+		t.Fatalf("expected empty master index fallback metadata, got %s", recorder.Body.String())
+	}
+	if !strings.Contains(recorder.Body.String(), `"data":[]`) {
+		t.Fatalf("expected empty registry snapshot, got %s", recorder.Body.String())
+	}
+}
+
 func TestMCPJsoncEditorFallsBackToLocalFile(t *testing.T) {
 	mainConfigDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(mainConfigDir, "mcp.jsonc"), []byte("// hypernexus MCP configuration\n{\n  \"mcpServers\": {}\n}\n"), 0o644); err != nil {
