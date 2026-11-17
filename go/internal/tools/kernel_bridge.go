@@ -358,6 +358,27 @@ func HandleSessionContext(ctx context.Context, args map[string]interface{}) (Too
 	}
 }
 
+// HandleWorkflowList — workflow_list: list workflow definitions from the local workflow engine.
+func HandleWorkflowList(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	return kernelGet("/api/workflows")
+}
+
+// HandleWorkflowExecutions — workflow_executions: list recent workflow executions.
+func HandleWorkflowExecutions(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	return kernelGet("/api/workflows/executions")
+}
+
+// HandleWorkflowStart — workflow_start: start a workflow run by id.
+func HandleWorkflowStart(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	workflowID := strings.TrimSpace(strArg(args, "workflowId", "workflow_id", "id"))
+	if workflowID == "" {
+		return err("workflowId is required")
+	}
+	// Runs execute in the background in the kernel; a generous timeout
+	// covers a cold workflow-engine start.
+	return kernelPost("/api/workflows/start", map[string]any{"workflowId": workflowID}, 60*time.Second)
+}
+
 // HandleToolContext — tool_context: JIT RepoGraph symbol paths + L2 tool usage context.
 func HandleToolContext(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
 	toolName := strings.TrimSpace(strArg(args, "toolName", "tool", "name"))
