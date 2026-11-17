@@ -188,6 +188,23 @@ var nativeToolCatalog = map[string]ToolMeta{
 			"objective": str("Current objective (optional hint for get, saved on set)"),
 		}),
 	},
+	"workflow_list": {
+		Name:        "workflow_list",
+		Description: "List workflow definitions from the local workflow engine",
+		Schema:      obj(map[string]any{}),
+	},
+	"workflow_executions": {
+		Name:        "workflow_executions",
+		Description: "List recent workflow executions (may be unavailable when the workflow engine is not initialized)",
+		Schema:      obj(map[string]any{}),
+	},
+	"workflow_start": {
+		Name:        "workflow_start",
+		Description: "Start a workflow run by workflow id (runs in the background in the kernel)",
+		Schema: obj(map[string]any{
+			"workflowId": str("Workflow ID to start, e.g. full-build"),
+		}, "workflowId"),
+	},
 	"tool_context": {
 		Name:        "tool_context",
 		Description: "Fetch JIT RepoGraph symbol paths and L2 usage context for a tool",

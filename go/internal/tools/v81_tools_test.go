@@ -77,6 +77,17 @@ func TestKernelBridgeSessionToolMaintenanceObservabilityAndDoctorAliases(t *test
 			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "compacted": true})
 		case "/api/observability/summary":
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "success": true})
+		case "/api/workflows":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data":    []map[string]any{{"id": "full-build", "name": "Full Monorepo Build"}},
+			})
+		case "/api/workflows/executions":
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []map[string]any{}})
+		case "/api/workflows/start":
+			var startBody map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&startBody)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "id": "exec-1", "workflowId": startBody["workflowId"]})
 		case "/api/harness/doctor":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"success": true,
@@ -144,5 +155,27 @@ func TestKernelBridgeSessionToolMaintenanceObservabilityAndDoctorAliases(t *test
 	}
 	if docJSON["count"] != float64(1) || docJSON["summary"] == nil {
 		t.Fatalf("expected count=1 and non-nil summary for alias filter antigravity-gui, got %#v", docJSON)
+	}
+
+	// 6. workflow tools (list / executions / start + required-arg contract)
+	wlRes, err := reg.Execute(ctx, "workflow_list", map[string]interface{}{})
+	if err != nil || !strings.Contains(wlRes.Content[0].Text, "full-build") {
+		t.Fatalf("workflow_list failed: %v %#v", err, wlRes)
+	}
+	weRes, err := reg.Execute(ctx, "workflow_executions", map[string]interface{}{})
+	if err != nil || !strings.Contains(weRes.Content[0].Text, `"data":[]`) {
+		t.Fatalf("workflow_executions failed: %v %#v", err, weRes)
+	}
+	wsRes, err := reg.Execute(ctx, "workflow_start", map[string]interface{}{"workflowId": "full-build"})
+	if err != nil || !strings.Contains(wsRes.Content[0].Text, "exec-1") {
+		t.Fatalf("workflow_start failed: %v %#v", err, wsRes)
+	}
+	if _, err := reg.Execute(ctx, "workflow_start", map[string]interface{}{}); err == nil {
+		t.Fatalf("workflow_start without workflowId must error")
+	}
+	for _, name := range []string{"workflow_list", "workflow_executions", "workflow_start"} {
+		if _, ok := reg.Describe(name); !ok {
+			t.Fatalf("native tool %s has no schema metadata", name)
+		}
 	}
 }
