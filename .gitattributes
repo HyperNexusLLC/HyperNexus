@@ -1,2 +1,12 @@
 *.sh text eol=lf
 *.mjs text eol=lf
+
+# Runtime databases and vector/object stores — track via Git LFS so large
+# binaries (e.g. 210MB tormentnexus.db) never hit the 100MB push limit.
+# Additive only: existing tracked DBs are NOT rewritten until `git lfs migrate`
+# is run deliberately (see TODO.md → Git LFS migration).
+*.db filter=lfs diff=lfs merge=lfs -text
+*.sqlite filter=lfs diff=lfs merge=lfs -text
+*.sqlite3 filter=lfs diff=lfs merge=lfs -text
+*.lance filter=lfs diff=lfs merge=lfs -text
+*.sst filter=lfs diff=lfs merge=lfs -text

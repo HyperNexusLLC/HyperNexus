@@ -73,12 +73,22 @@ func (s *VectorStore) ftsCandidateIDs(ctx context.Context, query string, cap int
 // inference falls back to hash embeddings instead of serializing every search.
 const (
 	searchEmbedTimeout = 2 * time.Second
+	// queryEmbedCacheMax bounds the in-memory LRU of query embeddings. A hit
+	// skips localEmbed (ONNX inference, seconds under load) entirely, keeping
+	// repeated/similar searches sub-second even when the model is saturated.
+	queryEmbedCacheMax = 512
 )
 
 type l1Entry struct {
 	value      controlplane.L2VaultRecord
 	heat       float64
 	lastAccess time.Time
+}
+
+// queryEmbedEntry caches a semantic embedding for a canonicalized query string.
+type queryEmbedEntry struct {
+	vec      []float32
+	lastUsed time.Time
 }
 
 type QueryPayload struct {
@@ -96,6 +106,7 @@ type VectorStore struct {
 	l1Max         int
 	coldArchive   *L3ColdArchive
 	relationStore *RelationStore
+	queryEmbeds   map[string]queryEmbedEntry
 }
 
 // sqliteDSNWithPragmas embeds connection-level PRAGMAs in the DSN so EVERY
@@ -219,6 +230,7 @@ func NewVectorStore(dbPath string) (*VectorStore, error) {
 		l1Max:         100,
 		coldArchive:   l3,
 		relationStore: relStore,
+		queryEmbeds:   make(map[string]queryEmbedEntry),
 	}, nil
 }
 
@@ -545,6 +557,61 @@ type scored struct {
 	score  float64
 }
 
+// queryEmbedKey canonicalizes a query so equivalent phrasings share a cache
+// entry (case-folded, whitespace-collapsed).
+func queryEmbedKey(query string) string {
+	return strings.ToLower(strings.Join(strings.Fields(query), " "))
+}
+
+// embedQueryCached returns the semantic embedding for a query, reusing a prior
+// vector when the same (canonicalized) text was embedded recently. It MUST be
+// called with s.mu held.
+func (s *VectorStore) embedQueryCached(ctx context.Context, queryText string) []float32 {
+	if queryText == "" {
+		return nil
+	}
+	key := queryEmbedKey(queryText)
+	if key == "" {
+		return nil
+	}
+	now := time.Now()
+	if e, ok := s.queryEmbeds[key]; ok {
+		e.lastUsed = now
+		s.queryEmbeds[key] = e
+		return e.vec
+	}
+	embedCtx, cancel := context.WithTimeout(ctx, searchEmbedTimeout)
+	vec := localEmbed(embedCtx, queryText)
+	cancel()
+	if vec == nil {
+		// Don't cache misses: a later call may succeed once the model loads.
+		return nil
+	}
+	if len(s.queryEmbeds) >= queryEmbedCacheMax {
+		s.evictQueryEmbedLRU()
+	}
+	s.queryEmbeds[key] = queryEmbedEntry{vec: vec, lastUsed: now}
+	return vec
+}
+
+// evictQueryEmbedLRU drops the least-recently-used query embedding. MUST be
+// called with s.mu held.
+func (s *VectorStore) evictQueryEmbedLRU() {
+	var oldestKey string
+	var oldest time.Time
+	first := true
+	for k, e := range s.queryEmbeds {
+		if first || e.lastUsed.Before(oldest) {
+			oldestKey = k
+			oldest = e.lastUsed
+			first = false
+		}
+	}
+	if oldestKey != "" {
+		delete(s.queryEmbeds, oldestKey)
+	}
+}
+
 func (s *VectorStore) SemanticSearch(ctx context.Context, query string, limit int) ([]controlplane.L2VaultRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -705,10 +772,7 @@ func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, li
 	// stall every concurrent search behind it. 2s is enough for a local embed
 	// and small enough that hash-fallback keeps search responsive.
 	if !isVectorSearch && queryText != "" {
-		embedCtx, cancel := context.WithTimeout(ctx, searchEmbedTimeout)
-		vec := localEmbed(embedCtx, queryText)
-		cancel()
-		if vec != nil {
+		if vec := s.embedQueryCached(ctx, queryText); vec != nil {
 			queryVec = vec
 			isVectorSearch = true
 		}
