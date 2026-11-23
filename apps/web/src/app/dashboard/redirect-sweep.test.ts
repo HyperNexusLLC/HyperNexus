@@ -278,6 +278,16 @@ describe("dashboard redirect sweep", () => {
 		expect(libraryView).not.toContain("trpc.skills.list");
 	});
 
+	it("session control comes from supervisor REST, not unsupported tRPC", () => {
+		const sessionView = read(path.join(dashboardDir, "session/view.tsx"));
+		expect(sessionView).toContain("/api/sessions/supervisor/state");
+		expect(sessionView).toContain("/api/sessions/supervisor/list");
+		expect(sessionView).toContain("/api/sessions/supervisor/start");
+		expect(sessionView).toContain("/api/sessions/supervisor/update-state");
+		expect(sessionView).toContain("harness catalog unavailable");
+		expect(sessionView).not.toContain("trpc.session");
+	});
+
 	it("saved scripts CRUD comes from REST, not unsupported tRPC", () => {
 		const scriptsView = read(path.join(dashboardDir, "mcp/scripts/view.tsx"));
 		expect(scriptsView).toContain("/api/scripts");
