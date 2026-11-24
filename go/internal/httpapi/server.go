@@ -780,6 +780,10 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 	server.auditor = commercial.NewAuditor(cfg.WorkspaceRoot)
 	server.commercialWrapper = commercial.NewCommercialWrapper(commercial.NewSimpleRBACProvider(), cfg.WorkspaceRoot)
 	server.consensusEngine = orchestration.NewConsensusEngine(server.debateHistory, memoryVS)
+	// The pair orchestrator was constructed earlier with a nil engine
+	// (constructor order); wire the real one now or RunTask panics at
+	// its consensus step.
+	server.pairOrchestrator.SetConsensus(server.consensusEngine)
 	server.eventBus.OnGlobal(func(ev eventbus.SystemEvent) {
 		if data, err := json.Marshal(ev); err == nil {
 			GlobalSSEBroker.Broadcast(data)
@@ -3561,7 +3565,9 @@ func (s *Server) handleMCPCallTool(w http.ResponseWriter, r *http.Request) {
 		val, explicit := cfg[name]
 		isNativeDisabled := explicit && !val
 		if !isNativeDisabled {
+			execStart := time.Now()
 			nativeResult, nativeErr := s.toolsRegistry.Execute(r.Context(), name, args)
+			s.recordToolSelection(name, "go-native", execStart)
 			if s.auditor != nil {
 				status := "SUCCESS"
 				if nativeErr != nil {
@@ -3914,6 +3920,32 @@ func (s *Server) handleMCPTraffic(w http.ResponseWriter, r *http.Request) {
 			"reason":    "upstream unavailable; using local empty MCP traffic history",
 		},
 	})
+}
+
+// recordToolSelection persists one executed-tool event so the telemetry
+// read path (and any future outcome learning) has real data. It is the
+// write half of the tool-selection loop; before this existed the store
+// had no Record call anywhere and could only ever report empty.
+func (s *Server) recordToolSelection(toolName string, serverName string, started time.Time) {
+	s.recordToolSelectionCandidate(toolName, serverName, true, started)
+}
+
+// recordToolSelectionCandidate records a predicted candidate (selected=false)
+// or an executed selection (selected=true, with response time when started
+// is non-zero).
+func (s *Server) recordToolSelectionCandidate(toolName string, serverName string, selected bool, started time.Time) {
+	if s == nil || s.toolSelectionStore == nil || strings.TrimSpace(toolName) == "" {
+		return
+	}
+	event := mcp.ToolSelectionEvent{
+		ToolName:   toolName,
+		ServerName: serverName,
+		Selected:   selected,
+	}
+	if selected && !started.IsZero() {
+		event.ResponseTimeMs = time.Since(started).Milliseconds()
+	}
+	s.toolSelectionStore.Record(event)
 }
 
 func (s *Server) handleMCPToolSelectionTelemetry(w http.ResponseWriter, r *http.Request) {

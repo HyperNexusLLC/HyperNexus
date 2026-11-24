@@ -132,6 +132,11 @@ func (s *Server) handleSupervisorSessionCreate(w http.ResponseWriter, r *http.Re
 	args := stringArray(payload["args"])
 	if command == "" {
 		command, args = defaultLocalSessionCommand(cliType, args)
+	} else if len(args) == 0 {
+		// Accept shell-style command strings ("codex --full-auto") like
+		// every terminal does; otherwise the supervisor tries to exec a
+		// binary literally named with the flags included.
+		command, args = splitShellCommand(command)
 	}
 	session, createErr := s.supervisorManager.CreateSessionWithOptions(supervisor.CreateSessionOptions{
 		ID:                  strings.TrimSpace(stringValue(payload["id"])),
@@ -682,6 +687,42 @@ func (s *Server) handleSupervisorSessionRestore(w http.ResponseWriter, r *http.R
 			"reason":    "upstream unavailable; reloaded native Go persisted supervisor sessions",
 		},
 	})
+}
+
+// splitShellCommand splits a shell-style command string into the binary
+// and its arguments, honoring single/double quotes. It intentionally does
+// not expand variables or globs — session commands stay explicit argv.
+func splitShellCommand(command string) (string, []string) {
+	var parts []string
+	var current strings.Builder
+	var quote rune
+	flush := func() {
+		if current.Len() > 0 {
+			parts = append(parts, current.String())
+			current.Reset()
+		}
+	}
+	for _, r := range command {
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				current.WriteRune(r)
+			}
+		case r == '\'' || r == '"':
+			quote = r
+		case r == ' ' || r == '\t':
+			flush()
+		default:
+			current.WriteRune(r)
+		}
+	}
+	flush()
+	if len(parts) == 0 {
+		return strings.TrimSpace(command), nil
+	}
+	return parts[0], parts[1:]
 }
 
 func defaultLocalSessionCommand(cliType string, providedArgs []string) (string, []string) {
