@@ -278,6 +278,13 @@ describe("dashboard redirect sweep", () => {
 		expect(libraryView).not.toContain("trpc.skills.list");
 	});
 
+	it("code intelligence comes from RepoGraph REST, not unsupported tRPC", () => {
+		const codeView = read(path.join(dashboardDir, "code/view.tsx"));
+		expect(codeView).toContain("/api/code/symbols");
+		expect(codeView).toContain("/api/repograph/build");
+		expect(codeView).not.toContain("trpc.lsp");
+	});
+
 	it("session control comes from supervisor REST, not unsupported tRPC", () => {
 		const sessionView = read(path.join(dashboardDir, "session/view.tsx"));
 		expect(sessionView).toContain("/api/sessions/supervisor/state");
