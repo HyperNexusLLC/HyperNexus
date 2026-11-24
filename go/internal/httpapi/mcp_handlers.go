@@ -453,6 +453,9 @@ func (s *Server) handleMCPPredictTools(w http.ResponseWriter, r *http.Request) {
 	// Try native Go prediction first
 	predicted, err := s.mcpPredictor.PredictAndPreload(r.Context(), payload.ChatHistory, payload.ActiveGoal)
 	if err == nil {
+		for _, name := range predicted {
+			s.recordToolSelectionCandidate(name, "go-native-prediction", false, time.Time{})
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": true,
 			"data": map[string]any{
