@@ -7,7 +7,22 @@ import { Badge } from "@hypernexus/ui";
 import { ScrollArea } from "@hypernexus/ui";
 import { useEffect, useState } from "react";
 import { Loader2, Search, BookOpen, GitBranch, ExternalLink, Network } from "lucide-react";
-import { trpc } from '@/utils/trpc';
+
+// research.* tRPC is unsupported by the Go kernel; research is served by
+// the kernel REST surface. The queue and retries have local fallbacks;
+// conduct still needs the upstream research engine and reports honestly.
+async function researchRequest(path: string, body?: unknown): Promise<any> {
+    const response = await fetch(`/api/go${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const payload = await response.json().catch(() => null) as { success?: boolean; data?: any; error?: unknown } | null;
+    if (!response.ok || payload?.success === false) {
+        throw new Error(typeof payload?.error === 'string' ? payload.error : `kernel returned ${response.status}`);
+    }
+    return payload?.data;
+}
 
 interface ResearchNode {
     topic: string;
@@ -26,32 +41,52 @@ export default function ResearchPage() {
     const [queueMessage, setQueueMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
     const [lastQueueActionAt, setLastQueueActionAt] = useState<string | null>(null);
 
-    const conductMutation = trpc.research.conduct.useMutation();
-    const queueQuery = trpc.research.ingestionQueue.useQuery(undefined, {
-        refetchInterval: 10000,
-    });
-    const retryMutation = trpc.research.retryFailed.useMutation({
-        onSuccess: () => {
-            setQueueMessage({ type: 'success', text: 'URL moved to pending queue.' });
-            setLastQueueActionAt(new Date().toISOString());
-            queueQuery.refetch();
-        },
-        onError: (error) => {
-            setQueueMessage({ type: 'error', text: error.message || 'Failed to retry URL.' });
-            setLastQueueActionAt(new Date().toISOString());
+    const [conductError, setConductError] = useState<string | null>(null);
+    const [queueData, setQueueData] = useState<any>(undefined);
+    const [queueLoading, setQueueLoading] = useState(true);
+    const [retrying, setRetrying] = useState(false);
+    const [retryingAll, setRetryingAll] = useState(false);
+
+    const refetchQueue = async () => {
+        try {
+            setQueueData(await researchRequest('/api/research/queue'));
+        } catch {
+            // Polling surface: keep last good data.
+        } finally {
+            setQueueLoading(false);
         }
-    });
-    const retryAllMutation = trpc.research.retryAllFailed.useMutation({
-        onSuccess: (data) => {
-            setQueueMessage({ type: 'success', text: data.message || 'Failed URLs moved to pending queue.' });
-            setLastQueueActionAt(new Date().toISOString());
-            queueQuery.refetch();
+    };
+    useEffect(() => {
+        void refetchQueue();
+        const interval = window.setInterval(() => { void refetchQueue(); }, 10000);
+        return () => window.clearInterval(interval);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    const queueQuery = { data: queueData, isLoading: queueLoading, refetch: refetchQueue };
+    const conductMutation = {
+        mutateAsync: async (input: { topic: string; depth: number }) => researchRequest('/api/research/conduct', input),
+    };
+    const retryMutation = {
+        isPending: retrying,
+        mutate: ({ url }: { url: string }) => {
+            setRetrying(true);
+            researchRequest('/api/research/retry-failed', { url })
+                .then(() => { setQueueMessage({ type: 'success', text: 'URL moved to pending queue.' }); setLastQueueActionAt(new Date().toISOString()); void refetchQueue(); })
+                .catch((error: unknown) => { setQueueMessage({ type: 'error', text: error instanceof Error ? error.message : 'Failed to retry URL.' }); setLastQueueActionAt(new Date().toISOString()); })
+                .finally(() => setRetrying(false));
         },
-        onError: (error) => {
-            setQueueMessage({ type: 'error', text: error.message || 'Failed to retry all URLs.' });
-            setLastQueueActionAt(new Date().toISOString());
-        }
-    });
+    };
+    const retryAllMutation = {
+        isPending: retryingAll,
+        mutate: () => {
+            setRetryingAll(true);
+            researchRequest('/api/research/retry-all-failed', {})
+                .then((data: any) => { setQueueMessage({ type: 'success', text: data?.message || 'Failed URLs moved to pending queue.' }); setLastQueueActionAt(new Date().toISOString()); void refetchQueue(); })
+                .catch((error: unknown) => { setQueueMessage({ type: 'error', text: error instanceof Error ? error.message : 'Failed to retry all URLs.' }); setLastQueueActionAt(new Date().toISOString()); })
+                .finally(() => setRetryingAll(false));
+        },
+    };
 
     useEffect(() => {
         if (!queueMessage) return;
@@ -73,20 +108,19 @@ export default function ResearchPage() {
         setDepthInput(String(normalizedDepth));
         setLoading(true);
         setResult(null);
+        setConductError(null);
 
         try {
-            console.log(`Starting research: ${topic} (Depth: ${normalizedDepth})`);
             const response = await conductMutation.mutateAsync({ topic, depth: normalizedDepth });
-
-            // Assuming response.report matches the ResearchNode structure loosely or is text.
-            // If report is a string, we might need to parse it or display it simply.
-            // For now, let's treat the root result as the node.
-            // Adjust based on actual default return type of ResearchService if needed.
-            if (response.report) {
+            if (response?.report) {
                 setResult(response.report as unknown as ResearchNode);
+            } else if (response) {
+                setResult(response as unknown as ResearchNode);
             }
         } catch (e) {
-            console.error(e);
+            // Conduct needs the upstream research engine; in Go-kernel mode
+            // it returns a structured 503, shown here instead of spinning.
+            setConductError(e instanceof Error ? e.message : 'Research engine unavailable.');
         } finally {
             setLoading(false);
         }
@@ -207,6 +241,13 @@ export default function ResearchPage() {
                                 <Search className="h-12 w-12 mb-4 opacity-50" />
                                 <p>Exploring deep knowledge tree...</p>
                                 <p className="text-xs mt-2">This may take a moment.</p>
+                            </div>
+                        ) : conductError ? (
+                            <div className="flex flex-col items-center justify-center h-64 text-muted-foreground border-2 border-dashed border-rose-900/50 rounded-lg px-6 text-center">
+                                <Network className="h-12 w-12 mb-4 text-rose-400/60" />
+                                <p className="text-rose-300 font-medium">Research engine unavailable</p>
+                                <p className="text-xs mt-2 max-w-md">{conductError}</p>
+                                <p className="text-xs mt-2">The ingestion queue below still works locally; conducting new research needs the upstream engine.</p>
                             </div>
                         ) : result ? (
                             <ScrollArea className="h-[600px] pr-4">

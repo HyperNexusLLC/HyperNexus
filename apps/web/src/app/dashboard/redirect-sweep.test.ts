@@ -278,6 +278,16 @@ describe("dashboard redirect sweep", () => {
 		expect(libraryView).not.toContain("trpc.skills.list");
 	});
 
+	it("research page uses research REST, not unsupported tRPC", () => {
+		const researchView = read(path.join(dashboardDir, "research/view.tsx"));
+		expect(researchView).toContain("/api/research/queue");
+		expect(researchView).toContain("/api/research/conduct");
+		expect(researchView).toContain("/api/research/retry-failed");
+		expect(researchView).toContain("/api/research/retry-all-failed");
+		expect(researchView).toContain("Research engine unavailable");
+		expect(researchView).not.toContain("trpc.research");
+	});
+
 	it("code intelligence comes from RepoGraph REST, not unsupported tRPC", () => {
 		const codeView = read(path.join(dashboardDir, "code/view.tsx"));
 		expect(codeView).toContain("/api/code/symbols");
