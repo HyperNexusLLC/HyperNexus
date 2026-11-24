@@ -10690,11 +10690,118 @@ func (s *Server) handleResearchQueue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleResearchRetryFailed(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "research.retryFailed")
+	var payload struct {
+		URL string `json:"url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+	if strings.TrimSpace(payload.URL) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "missing url"})
+		return
+	}
+	s.handleResearchRetry(w, r, "research.retryFailed", payload.URL, false)
 }
 
 func (s *Server) handleResearchRetryAllFailed(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "research.retryAllFailed")
+	// Body is optional for retry-all; ignore decode errors.
+	_ = json.NewDecoder(r.Body).Decode(&map[string]any{})
+	s.handleResearchRetry(w, r, "research.retryAllFailed", "", true)
+}
+
+// handleResearchRetry moves failed ingestion entries back to pending. The
+// TS upstream owns this when configured; locally the queue is just the
+// scripts/ingestion-status.json file that localResearchQueue already
+// reads, so the fallback edits that same file.
+func (s *Server) handleResearchRetry(w http.ResponseWriter, r *http.Request, procedure string, url string, all bool) {
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), procedure, map[string]any{"url": url}, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge":  map[string]any{"upstreamBase": upstreamBase, "procedure": procedure},
+		})
+		return
+	}
+
+	moved, fallbackErr := s.localResearchMoveFailed(url, all)
+	if fallbackErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": fallbackErr.Error()})
+		return
+	}
+	message := "Failed URLs moved to pending queue."
+	if !all {
+		message = "URL moved to pending queue."
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"success": true, "moved": moved, "message": message},
+		"bridge": map[string]any{
+			"fallback":  "go-local-research",
+			"procedure": procedure,
+			"reason":    "upstream unavailable; moved failed entries to pending in local ingestion queue file",
+		},
+	})
+}
+
+// localResearchMoveFailed moves matching failed entries (or all when
+// all=true) to the pending list in scripts/ingestion-status.json and
+// returns how many moved. Unknown fields in the file are preserved.
+func (s *Server) localResearchMoveFailed(rawURL string, all bool) (int, error) {
+	statusPath := filepath.Join(s.cfg.WorkspaceRoot, "scripts", "ingestion-status.json")
+	raw, err := os.ReadFile(statusPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return 0, fmt.Errorf("parse ingestion status: %w", err)
+	}
+
+	failed, _ := doc["failed"].([]any)
+	pending, _ := doc["pending"].([]any)
+	pendingSet := map[string]bool{}
+	for _, p := range pending {
+		if str, ok := p.(string); ok {
+			pendingSet[normalizeResearchURL(str)] = true
+		}
+	}
+	target := normalizeResearchURL(rawURL)
+
+	remaining := make([]any, 0, len(failed))
+	moved := 0
+	for _, entry := range failed {
+		entryMap, _ := entry.(map[string]any)
+		entryURL, _ := entryMap["url"].(string)
+		normalized := normalizeResearchURL(entryURL)
+		if all || normalized == target {
+			moved++
+			if !pendingSet[normalized] {
+				pending = append(pending, entryURL)
+				pendingSet[normalized] = true
+			}
+			continue
+		}
+		remaining = append(remaining, entry)
+	}
+	if moved == 0 {
+		return 0, nil
+	}
+	doc["failed"] = remaining
+	doc["pending"] = pending
+	out, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return 0, err
+	}
+	if err := os.WriteFile(statusPath, out, 0o644); err != nil {
+		return 0, err
+	}
+	return moved, nil
 }
 
 func (s *Server) handleResearchEnqueuePending(w http.ResponseWriter, r *http.Request) {
