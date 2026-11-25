@@ -278,6 +278,24 @@ describe("dashboard redirect sweep", () => {
 		expect(libraryView).not.toContain("trpc.skills.list");
 	});
 
+	it("cloud orchestrator super tab uses REST, not unsupported tRPC", () => {
+		const cloudView = read(path.join(dashboardDir, "cloud-orchestrator/view.tsx"));
+		expect(cloudView).toContain("/api/mcp/tools");
+		expect(cloudView).toContain("/api/skills/summary");
+		expect(cloudView).not.toContain("trpc.tools.list");
+		expect(cloudView).not.toContain("trpc.skills.list");
+	});
+
+	it("manual page uses REST for queue, autonomy, and tool calls", () => {
+		const manualView = read(path.join(dashboardDir, "manual/view.tsx"));
+		expect(manualView).toContain("/api/research/queue");
+		expect(manualView).toContain("/api/autonomy/get-level");
+		expect(manualView).toContain("/api/mcp/tools/call");
+		expect(manualView).not.toContain("trpc.executeTool");
+		expect(manualView).not.toContain("trpc.research.ingestionQueue");
+		expect(manualView).not.toContain("trpc.autonomy");
+	});
+
 	it("api keys page is the enclave console on REST, not unsupported tRPC", () => {
 		const apiKeysView = read(path.join(dashboardDir, "mcp/api-keys/view.tsx"));
 		expect(apiKeysView).toContain("/api/enclave/status");
