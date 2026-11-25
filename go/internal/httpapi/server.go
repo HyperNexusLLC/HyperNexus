@@ -3649,6 +3649,7 @@ func (s *Server) handleMCPCallTool(w http.ResponseWriter, r *http.Request) {
 			execStart := time.Now()
 			nativeResult, nativeErr := s.toolsRegistry.Execute(r.Context(), name, args)
 			s.recordToolSelection(name, "go-native", execStart)
+			s.recordToolObservation(name, nativeErr == nil)
 			if s.auditor != nil {
 				status := "SUCCESS"
 				if nativeErr != nil {
@@ -4001,6 +4002,30 @@ func (s *Server) handleMCPTraffic(w http.ResponseWriter, r *http.Request) {
 			"reason":    "upstream unavailable; using local empty MCP traffic history",
 		},
 	})
+}
+
+// recordToolObservation emits a structured observation memory for an
+// executed tool (Bobbi/grind Fix 3: hooks on tool calls emitting
+// observations). It runs off the request path and keeps the content
+// timestamp-free so repeated identical executions coalesce in the
+// memory store instead of flooding it.
+func (s *Server) recordToolObservation(toolName string, success bool) {
+	if s == nil || strings.TrimSpace(toolName) == "" {
+		return
+	}
+	go func() {
+		defer func() { _ = recover() }()
+		outcome := "succeeded"
+		if !success {
+			outcome = "failed"
+		}
+		_, _ = s.localRecordObservationMemory(map[string]any{
+			"content":  fmt.Sprintf("Executed MCP tool %s via kernel (%s)", toolName, outcome),
+			"type":     "tool_execution",
+			"toolName": toolName,
+			"title":    fmt.Sprintf("Tool execution: %s (%s)", toolName, outcome),
+		})
+	}()
 }
 
 // recordToolSelection persists one executed-tool event so the telemetry
