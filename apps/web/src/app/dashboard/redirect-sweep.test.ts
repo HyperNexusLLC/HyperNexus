@@ -278,6 +278,15 @@ describe("dashboard redirect sweep", () => {
 		expect(libraryView).not.toContain("trpc.skills.list");
 	});
 
+	it("api keys page is the enclave console on REST, not unsupported tRPC", () => {
+		const apiKeysView = read(path.join(dashboardDir, "mcp/api-keys/view.tsx"));
+		expect(apiKeysView).toContain("/api/enclave/status");
+		expect(apiKeysView).toContain("/api/enclave/keys/create");
+		expect(apiKeysView).toContain("/api/enclave/secrets/create");
+		expect(apiKeysView).toContain("/api/enclave/capabilities/create");
+		expect(apiKeysView).not.toContain("trpc.apiKeys");
+	});
+
 	it("research page uses research REST, not unsupported tRPC", () => {
 		const researchView = read(path.join(dashboardDir, "research/view.tsx"));
 		expect(researchView).toContain("/api/research/queue");
