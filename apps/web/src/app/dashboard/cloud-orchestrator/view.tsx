@@ -22,7 +22,6 @@ import {
 	Loader2,
 	AlertTriangle,
 } from "lucide-react";
-import { trpc } from "@/utils/trpc";
 import {
 	Card,
 	CardHeader,
@@ -127,10 +126,37 @@ export default function CloudOrchestratorDashboardPage() {
 	// 7. OpenCode Autopilot States
 	const autopilotUrl = "http://localhost:3847";
 
-	// 8. Super Assistant Queries
-	const toolsQuery = trpc.tools.list.useQuery(undefined, { enabled: activeTab === "super" });
-	const serversQuery = trpc.mcpServers.list.useQuery(undefined, { enabled: activeTab === "super" });
-	const skillsQuery = trpc.skills.list.useQuery(undefined, { enabled: activeTab === "super" });
+	// 8. Super Assistant Queries — tools.list/skills.list tRPC are
+	// unsupported by the Go kernel (-32601); the same data is served by
+	// the kernel REST surface. Fetched lazily when the Super tab opens.
+	const [superData, setSuperData] = useState<{ tools?: unknown; servers?: unknown; skills?: unknown }>({});
+	const [superState, setSuperState] = useState<{ loading: boolean; error: boolean }>({ loading: false, error: false });
+	const fetchSuper = useCallback(async () => {
+		setSuperState({ loading: true, error: false });
+		const get = async (path: string) => {
+			const response = await fetch(`/api/go${path}`);
+			const payload = await response.json().catch(() => null) as { success?: boolean; data?: unknown } | null;
+			if (!response.ok || payload?.success === false) throw new Error(path);
+			return payload?.data;
+		};
+		try {
+			const [tools, servers, skills] = await Promise.all([
+				get('/api/mcp/tools'),
+				get('/api/mcp/servers/configured'),
+				get('/api/skills/summary'),
+			]);
+			setSuperData({ tools, servers, skills });
+			setSuperState({ loading: false, error: false });
+		} catch {
+			setSuperState({ loading: false, error: true });
+		}
+	}, []);
+	useEffect(() => {
+		if (activeTab === "super") void fetchSuper();
+	}, [activeTab, fetchSuper]);
+	const toolsQuery = { data: superData.tools, isLoading: superState.loading, isError: superState.error, refetch: fetchSuper };
+	const serversQuery = { data: superData.servers, isLoading: superState.loading, isError: superState.error, refetch: fetchSuper };
+	const skillsQuery = { data: superData.skills, isLoading: superState.loading, isError: superState.error, refetch: fetchSuper };
 
 	const tools = normalizeArray<ToolItem>(toolsQuery.data);
 	const servers = normalizeArray<ServerItem>(serversQuery.data);

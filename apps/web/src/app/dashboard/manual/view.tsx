@@ -18,7 +18,6 @@ import {
     AccordionTrigger,
     Badge,
 } from '@hypernexus/ui';
-import { trpc } from '@/utils/trpc';
 import {
     Book,
     Cpu,
@@ -107,9 +106,45 @@ const OMNI_CONSOLE_SECTIONS = [
 export default function ManualPage() {
     const [versionLabel, setVersionLabel] = useState('loading...');
     const [kernelOnline, setKernelOnline] = useState<boolean | null>(null);
-    const executeTool = trpc.executeTool.useMutation();
-    const queueQuery = trpc.research.ingestionQueue.useQuery(undefined, { refetchInterval: 10000 });
-    const autonomyQuery = trpc.autonomy.getLevel.useQuery(undefined, { refetchInterval: 10000 });
+    // executeTool / research.ingestionQueue / autonomy.getLevel tRPC are
+    // unsupported by the Go kernel (-32601); the same data is served by
+    // the kernel REST surface (/api/mcp/tools/call, /api/research/queue,
+    // /api/autonomy/get-level).
+    const executeTool = {
+        mutateAsync: async (input: { name: string; args: Record<string, unknown> }) => {
+            const response = await fetch('/api/go/api/mcp/tools/call', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ toolName: input.name, arguments: input.args }),
+            });
+            const payload = await response.json().catch(() => null) as { success?: boolean; data?: unknown; error?: unknown } | null;
+            if (!response.ok || payload?.success === false) throw new Error(typeof payload?.error === 'string' ? payload.error : `kernel returned ${response.status}`);
+            return payload?.data;
+        },
+    };
+    const [queueData, setQueueData] = useState<any>(undefined);
+    const [autonomyLevel, setAutonomyLevel] = useState<string>('');
+    useEffect(() => {
+        let cancelled = false;
+        const poll = async () => {
+            try {
+                const [queueRes, autonomyRes] = await Promise.all([
+                    fetch('/api/go/api/research/queue'),
+                    fetch('/api/go/api/autonomy/get-level'),
+                ]);
+                const queuePayload = await queueRes.json().catch(() => null) as { data?: any } | null;
+                const autonomyPayload = await autonomyRes.json().catch(() => null) as { data?: any } | null;
+                if (cancelled) return;
+                if (queuePayload?.data) setQueueData(queuePayload.data);
+                if (typeof autonomyPayload?.data?.level === 'string') setAutonomyLevel(autonomyPayload.data.level);
+            } catch { /* keep last good values */ }
+        };
+        void poll();
+        const interval = window.setInterval(() => { void poll(); }, 10000);
+        return () => { cancelled = true; window.clearInterval(interval); };
+    }, []);
+    const queueQuery = { data: queueData };
+    const autonomyQuery = { data: autonomyLevel };
 
     useEffect(() => {
         let cancelled = false;
