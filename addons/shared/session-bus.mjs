@@ -45,7 +45,7 @@ function usage() {
   return [
     "usage:",
     "  node session-bus.mjs register --id <session-id> --harness <name> [--thread <id>] [--transport <kind>]",
-    "  node session-bus.mjs sessions",
+    "  node session-bus.mjs sessions [--fresh H]",
     "  node session-bus.mjs send --from <id> --to <id|*> --text \"...\"",
     "  node session-bus.mjs inbox --id <session-id> [--limit <n>] [--since <ms|1h|24h>] [--exclude-self]",
     "  node session-bus.mjs reply --from <id> --to <id> --in-reply-to <msg-id> --text \"...\" [--status DONE|BLOCKED|INFO]",
@@ -227,15 +227,28 @@ async function cmdRegister() {
   }, "register", id, "[session-bus] register");
   out({ ok: true, registered: id, harness });
 }
+function presentSessions(sessions, via) {
+  // --fresh H: only sessions registered within the last H hours; adds ageH, newest first.
+  const freshH = parseFloat(opt("--fresh") || "");
+  const now = Date.now();
+  let list = sessions.map((s) => ({
+    ...s,
+    ageH: s.ts ? Math.round(((now - s.ts) / 3600000) * 10) / 10 : null,
+  }));
+  list.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  if (Number.isFinite(freshH)) list = list.filter((s) => s.ageH !== null && s.ageH <= freshH);
+  out({ ok: true, count: list.length, sessions: list, ...(via ? { via } : {}) });
+}
 async function cmdSessions() {
   if (VIA !== "facts") {
     const fast = await busFast("GET", "sessions");
     if (fast) {
-      out(fast);
+      if (Array.isArray(fast.sessions)) presentSessions(fast.sessions, fast.via);
+      else out(fast);
       return;
     }
     const sessions = scratchRecords(await scratchMap(), "bus:reg:");
-    out({ ok: true, count: sessions.length, sessions, via: "scratch" });
+    presentSessions(sessions, "scratch");
     return;
   }
   const regs = (await search("[session-bus] register", 50)).filter(isRegister);
