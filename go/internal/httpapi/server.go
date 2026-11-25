@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -9068,10 +9069,13 @@ func (s *Server) handleAPIKeysCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	defer db.Close()
 	db.Exec(`CREATE TABLE IF NOT EXISTS api_keys (uuid TEXT PRIMARY KEY, name TEXT NOT NULL, key TEXT NOT NULL UNIQUE, user_id TEXT, created_at INTEGER NOT NULL, is_active INTEGER NOT NULL DEFAULT 1)`)
+	migrateLegacyAPIKeys(db)
 	uuid := fmt.Sprintf("key-%d", time.Now().UnixNano())
 	name := fmt.Sprint(payload["name"])
-	key := fmt.Sprintf("hn_%s", uuid)
-	db.Exec(`INSERT INTO api_keys (uuid, name, key, created_at, is_active) VALUES (?, ?, ?, ?, 1)`, uuid, name, key, time.Now().Unix())
+	// Keys are generated with crypto/rand and stored hash-only (masked in
+	// the legacy key column); the plaintext is returned exactly once.
+	key := newLegacyAPIKeyPlaintext()
+	db.Exec(`INSERT INTO api_keys (uuid, name, key, key_hash, created_at, is_active) VALUES (?, ?, ?, ?, ?, 1)`, uuid, name, maskLegacyKey(key), hashLegacyAPIKey(key), time.Now().Unix())
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"success": true,
 		"data":    map[string]any{"uuid": uuid, "name": name, "key": key, "isActive": true},
@@ -9144,8 +9148,9 @@ func (s *Server) handleAPIKeysValidate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer db.Close()
+	migrateLegacyAPIKeys(db)
 	var count int
-	db.QueryRow(`SELECT COUNT(*) FROM api_keys WHERE key = ? AND is_active = 1`, key).Scan(&count)
+	db.QueryRow(`SELECT COUNT(*) FROM api_keys WHERE key_hash = ? AND is_active = 1`, hashLegacyAPIKey(key)).Scan(&count)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data":    map[string]any{"valid": count > 0},
@@ -13529,6 +13534,49 @@ func (s *Server) localHyperNexusDBPath() string {
 	return filepath.Join(s.cfg.WorkspaceRoot, "hypernexus.db")
 }
 
+// hashLegacyAPIKey is the at-rest form of a legacy API key (enclave rule:
+// keys are validated by SHA-256 hash, never stored in plaintext).
+func hashLegacyAPIKey(plaintext string) string {
+	sum := sha256.Sum256([]byte(plaintext))
+	return hex.EncodeToString(sum[:])
+}
+
+func newLegacyAPIKeyPlaintext() string {
+	buf := make([]byte, 24)
+	if _, err := rand.Read(buf); err != nil {
+		return fmt.Sprintf("hn_key_%d", time.Now().UnixNano())
+	}
+	return "hn_key_" + hex.EncodeToString(buf)
+}
+
+// migrateLegacyAPIKeys converts plaintext legacy api_keys rows to
+// hash-at-rest in place: key_hash is backfilled and the key column is
+// replaced by its masked form. Idempotent; safe to call on every access.
+func migrateLegacyAPIKeys(db *sql.DB) {
+	_, _ = db.Exec(`ALTER TABLE api_keys ADD COLUMN key_hash TEXT`)
+	rows, err := db.Query(`SELECT uuid, key FROM api_keys WHERE key_hash IS NULL OR key_hash = ''`)
+	if err != nil {
+		return
+	}
+	type legacyRow struct{ uuid, key string }
+	var pending []legacyRow
+	for rows.Next() {
+		var row legacyRow
+		if err := rows.Scan(&row.uuid, &row.key); err == nil && row.key != "" {
+			pending = append(pending, row)
+		}
+	}
+	rows.Close()
+	for _, row := range pending {
+		masked := maskLegacyKey(row.key)
+		if _, err := db.Exec(`UPDATE api_keys SET key_hash = ?, key = ? WHERE uuid = ?`, hashLegacyAPIKey(row.key), masked, row.uuid); err != nil {
+			// Masked value collided with the UNIQUE key column; suffix the
+			// uuid so the row still migrates instead of staying plaintext.
+			_, _ = db.Exec(`UPDATE api_keys SET key_hash = ?, key = ? WHERE uuid = ?`, hashLegacyAPIKey(row.key), masked+"-"+row.uuid, row.uuid)
+		}
+	}
+}
+
 func (s *Server) localPolicy(uuid string) (any, error) {
 	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
 	if err != nil {
@@ -14282,6 +14330,7 @@ func (s *Server) localAPIKeys() ([]map[string]any, error) {
 		created_at INTEGER NOT NULL,
 		is_active INTEGER NOT NULL DEFAULT 1
 	)`)
+	migrateLegacyAPIKeys(db)
 
 	rows, err := db.Query(`
 		SELECT uuid, name, key, created_at, is_active, user_id
@@ -14342,6 +14391,7 @@ func (s *Server) localAPIKey(uuid string) (any, error) {
 		created_at INTEGER NOT NULL,
 		is_active INTEGER NOT NULL DEFAULT 1
 	)`)
+	migrateLegacyAPIKeys(db)
 
 	var (
 		keyUUID      string
