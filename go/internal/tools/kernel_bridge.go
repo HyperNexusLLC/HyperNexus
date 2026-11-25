@@ -358,6 +358,17 @@ func HandleSessionContext(ctx context.Context, args map[string]interface{}) (Too
 	}
 }
 
+// HandleEnclaveStatus — enclave_status: secure enclave (VRL-1 radial
+// secret vault) occupancy and lockout summary.
+func HandleEnclaveStatus(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	return kernelGet("/api/enclave/status")
+}
+
+// HandleEnclaveAudit — enclave_audit: recent enclave audit entries.
+func HandleEnclaveAudit(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	return kernelGet("/api/enclave/audit")
+}
+
 // HandleWorkflowList — workflow_list: list workflow definitions from the local workflow engine.
 func HandleWorkflowList(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
 	return kernelGet("/api/workflows")

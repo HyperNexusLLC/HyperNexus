@@ -71,6 +71,7 @@ import (
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/workspaces"
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/database"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/enclave"
 )
 
 var sessionExportKnownFormats = []map[string]any{
@@ -164,6 +165,7 @@ type Server struct {
 	toolsRegistry      *tools.Registry
 	mcpAggregator      *mcp.Aggregator
 	toolSelectionStore *mcp.ToolSelectionStore
+	enclaveVault       *enclave.Vault
 	mcpPredictor       *mcp.ToolPredictor
 	mcpDecision        *mcp.DecisionSystem
 	nativeRouter       *mcp.NativeMCPRouter
@@ -817,6 +819,15 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 	server.pairOrchestrator.SetEventBus(&eventBusAdapter{server.eventBus})
 	server.metricsService = metrics.NewMetricsService()
 	server.ensureMetricsPersistence()
+	// Secure enclave (VRL-1 radial secret vault, native port): envelope-
+	// encrypted tenant secrets, hash-only API keys, capability tokens.
+	// A vault failure must not take the kernel down — auth surfaces just
+	// report unavailable.
+	if vault, vaultErr := enclave.New(server.localHyperNexusDBPath(), cfg.ConfigDir); vaultErr != nil {
+		fmt.Printf("[Enclave] vault unavailable: %v\n", vaultErr)
+	} else {
+		server.enclaveVault = vault
+	}
 	server.sessionManager = session.NewSessionManager(100)
 	server.fleetManager = orchestration.NewFleetManagerPlus(memoryVS, &eventBusAdapter{server.eventBus}, server.supervisorManager)
 	server.a2aBroker.SetSignalProcessor(server.fleetManager)
@@ -919,7 +930,60 @@ func (s *Server) Close() error {
 }
 
 func (s *Server) Handler() http.Handler {
-	return s.wrapLatencyHandler(s.mux)
+	return s.wrapLatencyHandler(s.enclaveAuthMiddleware(s.mux))
+}
+
+// enclaveAuthMiddleware adds API-key/capability authentication to the
+// kernel API. Modes (HYPERNEXUS_API_AUTH):
+//   - unset / "audit": a presented credential is validated and failures
+//     are audited, but requests are never blocked — the 39 local harness
+//     integrations keep working while the enclave rolls out.
+//   - "enforce": /api/* requests (except /health and /api/enclave/*
+//     management via loopback) must present a valid X-API-Key or Bearer
+//     capability token with the required scope.
+// Lockouts from repeated failures apply in both modes.
+func (s *Server) enclaveAuthMiddleware(next http.Handler) http.Handler {
+	enforce := strings.EqualFold(strings.TrimSpace(os.Getenv("HYPERNEXUS_API_AUTH")), "enforce")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.enclaveVault == nil || !strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/health" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		presented := strings.TrimSpace(r.Header.Get("X-API-Key"))
+		need := "read"
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			need = "write"
+		}
+		if presented == "" {
+			if auth := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(auth, "Bearer ") {
+				presented = strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
+			}
+		}
+		source := r.RemoteAddr
+		if presented != "" {
+			var authErr error
+			if strings.HasPrefix(presented, "hn_cap_") {
+				_, authErr = s.enclaveVault.ValidateCapability(presented, need, source)
+			} else {
+				var record *enclave.KeyRecord
+				record, authErr = s.enclaveVault.ValidateKey(presented, source)
+				if authErr == nil && !enclave.HasScope(record.Scopes, need) {
+					authErr = fmt.Errorf("api key lacks %s scope", need)
+				}
+			}
+			if authErr != nil {
+				s.enclaveVault.Audit(source, "auth.reject", "", r.Method+" "+r.URL.Path+": "+authErr.Error())
+				if enforce {
+					writeJSON(w, http.StatusUnauthorized, map[string]any{"success": false, "error": "unauthorized: " + authErr.Error()})
+					return
+				}
+			}
+		} else if enforce && !strings.HasPrefix(r.URL.Path, "/api/enclave/") {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"success": false, "error": "unauthorized: missing X-API-Key or Bearer capability"})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // PreWarmCaches triggers background cache population for frequently
@@ -1196,7 +1260,9 @@ func (s *Server) PreWarmCaches() {
 }
 
 func (s *Server) ListenAndServe(ctx context.Context) error {
-	var handler http.Handler = s.mux
+	// Enclave auth wraps the mux here (the real serving path); Handler()
+	// alone would be bypassed. Audit mode by default, enforce opt-in.
+	var handler http.Handler = s.enclaveAuthMiddleware(s.mux)
 
 	// Wrap with Commercial Security if enabled
 	if s.commercialWrapper != nil {
@@ -1845,6 +1911,21 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/api-keys/update", s.handleAPIKeysUpdate)
 	s.mux.HandleFunc("/api/api-keys/delete", s.handleAPIKeysDelete)
 	s.mux.HandleFunc("/api/api-keys/validate", s.handleAPIKeysValidate)
+	s.mux.HandleFunc("/api/enclave/status", s.handleEnclaveStatus)
+	s.mux.HandleFunc("/api/enclave/tenants", s.handleEnclaveTenants)
+	s.mux.HandleFunc("/api/enclave/tenants/create", s.handleEnclaveTenantCreate)
+	s.mux.HandleFunc("/api/enclave/keys", s.handleEnclaveKeys)
+	s.mux.HandleFunc("/api/enclave/keys/create", s.handleEnclaveKeyCreate)
+	s.mux.HandleFunc("/api/enclave/keys/delete", s.handleEnclaveKeyDelete)
+	s.mux.HandleFunc("/api/enclave/keys/validate", s.handleEnclaveKeyValidate)
+	s.mux.HandleFunc("/api/enclave/secrets", s.handleEnclaveSecrets)
+	s.mux.HandleFunc("/api/enclave/secrets/create", s.handleEnclaveSecretCreate)
+	s.mux.HandleFunc("/api/enclave/secrets/get", s.handleEnclaveSecretGet)
+	s.mux.HandleFunc("/api/enclave/secrets/delete", s.handleEnclaveSecretDelete)
+	s.mux.HandleFunc("/api/enclave/capabilities", s.handleEnclaveCapabilities)
+	s.mux.HandleFunc("/api/enclave/capabilities/create", s.handleEnclaveCapabilityCreate)
+	s.mux.HandleFunc("/api/enclave/capabilities/delete", s.handleEnclaveCapabilityDelete)
+	s.mux.HandleFunc("/api/enclave/audit", s.handleEnclaveAudit)
 	s.mux.HandleFunc("/api/audit", s.handleAuditList)
 	s.mux.HandleFunc("/api/audit/query", s.handleAuditQuery)
 	s.mux.HandleFunc("/api/scripts", s.handleSavedScriptsList)
@@ -14150,6 +14231,17 @@ func (s *Server) localSecrets() ([]map[string]any, error) {
 	return results, nil
 }
 
+// maskLegacyKey renders a stored legacy API key safe for list/get
+// responses: the enclave rule is that plaintext keys are shown exactly
+// once, at creation. Existing rows still hold plaintext at rest (the
+// legacy schema predates the vault); they are never echoed back.
+func maskLegacyKey(key string) string {
+	if len(key) <= 8 {
+		return "****"
+	}
+	return key[:7] + "…" + key[len(key)-4:]
+}
+
 func (s *Server) localAPIKeys() ([]map[string]any, error) {
 	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
 	if err != nil {
@@ -14197,7 +14289,7 @@ func (s *Server) localAPIKeys() ([]map[string]any, error) {
 		results = append(results, map[string]any{
 			"uuid":       keyUUID,
 			"name":       name,
-			"key":        keyValue,
+			"key":        maskLegacyKey(keyValue),
 			"created_at": unixTimestampToRFC3339(createdAtRaw),
 			"is_active":  isActive,
 			"user_id":    nullStringToAny(userID),
@@ -14251,7 +14343,7 @@ func (s *Server) localAPIKey(uuid string) (any, error) {
 	return map[string]any{
 		"uuid":       keyUUID,
 		"name":       name,
-		"key":        keyValue,
+		"key":        maskLegacyKey(keyValue),
 		"created_at": unixTimestampToRFC3339(createdAtRaw),
 		"is_active":  isActive,
 		"user_id":    nullStringToAny(userID),

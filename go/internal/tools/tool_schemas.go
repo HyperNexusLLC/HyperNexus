@@ -219,6 +219,18 @@ var nativeToolCatalog = map[string]ToolMeta{
 			"limit":   integer("Max entries (default 100)"),
 		}),
 	},
+	"enclave_status": {
+		Name:        "enclave_status",
+		Description: "Secure enclave (VRL-1 radial secret vault) status: tenant/ring counts, active keys, secrets, capabilities, locked sources",
+		Schema:      obj(map[string]any{}),
+	},
+	"enclave_audit": {
+		Name:        "enclave_audit",
+		Description: "Recent enclave audit entries (key issuance/revocation, secret access, auth rejections, lockouts)",
+		Schema: obj(map[string]any{
+			"limit": integer("Max entries (default 100)"),
+		}),
+	},
 	"workflow_list": {
 		Name:        "workflow_list",
 		Description: "List workflow definitions from the local workflow engine",
