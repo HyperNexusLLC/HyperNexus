@@ -6798,17 +6798,25 @@ func TestAPIKeysGetFallsBackToLocalDB(t *testing.T) {
 		t.Fatalf("expected 200, got %d with body %s", recorder.Code, recorder.Body.String())
 	}
 
+	// Security contract (owner-directed enclave work, v1.0.84): stored
+	// keys are hash-at-rest and get/list responses are masked — the
+	// plaintext is shown exactly once, at creation. This test previously
+	// asserted the plaintext echo; it now asserts the masked form and
+	// that the plaintext never leaves the kernel.
 	for _, needle := range []string{
 		`"fallback":"go-local-policy-db"`,
 		`"procedure":"apiKeys.get"`,
 		`using local hypernexus api key record`,
 		`"uuid":"key-1"`,
 		`"name":"Primary"`,
-		`"key":"sk_public_123"`,
+		`"key":"sk_publ…_123"`,
 	} {
 		if !strings.Contains(recorder.Body.String(), needle) {
 			t.Fatalf("expected api key fallback to contain %s, got %s", needle, recorder.Body.String())
 		}
+	}
+	if strings.Contains(recorder.Body.String(), "sk_public_123") {
+		t.Fatalf("expected api key fallback to never echo plaintext keys, got %s", recorder.Body.String())
 	}
 	if strings.Contains(recorder.Body.String(), "key-2") || strings.Contains(recorder.Body.String(), "sk_private_456") {
 		t.Fatalf("expected api key fallback to exclude non-public keys, got %s", recorder.Body.String())
