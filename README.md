@@ -8,7 +8,7 @@ The canonical open-source repo is **MDMAtk/TormentNexus**. This repository (unde
 
 ## Status
 
-- **Alpha, under active development.** Current version is tracked in [`VERSION`](VERSION) (`1.0.46` as of 2026-11-12). Backwards compatibility is not guaranteed; APIs and config formats change without notice.
+- **Alpha, under active development.** Current version is tracked in [`VERSION`](VERSION) (`1.0.84` as of 2026-11-16). Backwards compatibility is not guaranteed; APIs and config formats change without notice.
 - Live proof of the routing/latency claims is **not yet closed** — see the TormentNexus README for the honest state of the benchmark work. Outreach is held until live proof and end-to-end Stripe billing settlement/webhook verification are complete.
 
 ## Pricing (finalized 2026-10-25)
