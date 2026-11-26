@@ -37,6 +37,9 @@
 - **Live console interactions** (Edge CDP, real clicks): `📊 Health` nav item scrolls the single-page console from 0 to 16,046px and lands `#health-metrics` at a 24px top offset (sticky header respected — anchor navigation works as designed on a ~16k-pixel page). **Diagnostics** quick action navigates to `#health-metrics` and expands its content (+288 chars rendered). The Quit Servers control was deliberately NOT clicked (it arms the shutdown dialog; its tray-side dialog semantics were already code-verified).
 - Screenshots from the prior entry remain at `$env:TEMP\hn-dash-{desktop,mobile}.png`. Kernel `:7778` ok, `:7779` 200, watchdog `Running`.
 
+# HANDOFF - All harness batteries green (2026-11-16, v1.0.84) [muse-wonder-1.0 in muse-cli in C:\Users\hyper\workspace\HyperNexus on laptop]
+- Completed the battery matrix: codex 11/11, crush 83/83, grok 44/44, freebuff 44/44, jcode 110/110, codewhale 99/99, desktop-tools 16/16, reality 33/33, bus-interop 7/7 (real path `addons/shared/bin/test-bus-interop.mjs` — there is no bin/ copy). Combined with prior cycles (claude-code 85, drift 112, syntax 5, core 18, extensions 51, hax 69, full Go 45 pkgs, dashboard 155, httpapi full, race clean, stdio 83 tools, live battery 16/16): every verification layer is green at once. Known non-green by design: reasonix (owner setup/contract), prime-agent (stale battery, now honest diagnostic).
+
 # HANDOFF - Battery sweep green across harnesses (2026-11-16, v1.0.84) [muse-wonder-1.0 in muse-cli in C:\Users\hyper\workspace\HyperNexus on laptop]
 - Batteries this cycle: claude-code-ext 85/85, drift 112/112, syntax 5/5, core-noext 18/18 (first run showed 2 transient cold-route failures; immediate rerun green — same cold-inventory pattern seen before, not a regression), extensions 51/51, hax 69/0. Full Go suite 45 packages green (prior cycle). No defects found; nothing changed except the prime-agent stale-battery diagnostic (e1b50adeaf).
 
