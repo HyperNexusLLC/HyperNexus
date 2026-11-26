@@ -118,6 +118,27 @@ func TestCapabilityCaveats(t *testing.T) {
 	}
 }
 
+func TestDeleteTenantRefusesLiveHoldings(t *testing.T) {
+	v := newTestVault(t)
+	_, _ = v.CreateTenant("acme", "Acme", "core")
+	record, _, err := v.IssueKey("acme", "ci", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.DeleteTenant("acme"); err == nil {
+		t.Fatal("deleted tenant with an active key")
+	}
+	if err := v.RevokeKey(record.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.DeleteTenant("acme"); err != nil {
+		t.Fatalf("delete after revoke failed: %v", err)
+	}
+	if err := v.DeleteTenant("acme"); err == nil {
+		t.Fatal("deleted missing tenant without error")
+	}
+}
+
 func TestLockoutAfterRepeatedFailures(t *testing.T) {
 	v := newTestVault(t)
 	_, _ = v.CreateTenant("acme", "Acme", "core")

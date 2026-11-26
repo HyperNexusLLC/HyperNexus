@@ -142,9 +142,14 @@ export default function ApiKeysDashboard() {
                     </form>
                     <div className="flex flex-wrap gap-2">
                         {tenants.map((t) => (
-                            <button key={t.id} onClick={() => setTenantId(t.id)} className={`rounded border px-2 py-1 text-xs ${tenantId === t.id ? 'border-emerald-600 bg-emerald-950/40 text-emerald-300' : 'border-zinc-700 bg-zinc-950 text-zinc-300'}`}>
-                                {t.name} · ring {t.coordinate.ring} · θ {t.coordinate.theta.toFixed(2)} · z {t.coordinate.z}
-                            </button>
+                            <span key={t.id} className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-xs ${tenantId === t.id ? 'border-emerald-600 bg-emerald-950/40 text-emerald-300' : 'border-zinc-700 bg-zinc-950 text-zinc-300'}`}>
+                                <button onClick={() => setTenantId(t.id)}>
+                                    {t.name} · ring {t.coordinate.ring} · θ {t.coordinate.theta.toFixed(2)} · z {t.coordinate.z}
+                                </button>
+                                <button title="Delete empty tenant" className="text-zinc-600 hover:text-red-400" onClick={() => { if (confirm(`Delete tenant "${t.name}"? It must hold no active keys, secrets, or capabilities.`)) void act(async () => { await enclaveRequest('/api/enclave/tenants/delete', { id: t.id }); toast.success('Tenant deleted'); if (tenantId === t.id) setTenantId(''); }); }}>
+                                    <Trash2 className="h-3 w-3" />
+                                </button>
+                            </span>
                         ))}
                         {tenants.length === 0 && !loading && <span className="text-sm text-zinc-500">No tenants yet — register one to issue keys and store secrets.</span>}
                     </div>

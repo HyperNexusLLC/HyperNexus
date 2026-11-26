@@ -1915,6 +1915,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/enclave/status", s.handleEnclaveStatus)
 	s.mux.HandleFunc("/api/enclave/tenants", s.handleEnclaveTenants)
 	s.mux.HandleFunc("/api/enclave/tenants/create", s.handleEnclaveTenantCreate)
+	s.mux.HandleFunc("/api/enclave/tenants/delete", s.handleEnclaveTenantDelete)
 	s.mux.HandleFunc("/api/enclave/keys", s.handleEnclaveKeys)
 	s.mux.HandleFunc("/api/enclave/keys/create", s.handleEnclaveKeyCreate)
 	s.mux.HandleFunc("/api/enclave/keys/delete", s.handleEnclaveKeyDelete)

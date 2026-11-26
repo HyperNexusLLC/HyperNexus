@@ -62,6 +62,38 @@ func (v *Vault) ListTenants() ([]Tenant, error) {
 	return out, rows.Err()
 }
 
+// DeleteTenant removes a tenant that holds nothing: it refuses while
+// keys, secrets, or capabilities still reference the tenant so a delete
+// can never orphan credentials.
+func (v *Vault) DeleteTenant(tenantID string) error {
+	db, err := database.Open("sqlite", v.dbPath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	count := func(query string) int {
+		var n int
+		_ = db.QueryRow(query, tenantID).Scan(&n)
+		return n
+	}
+	// Only live holdings block deletion; revoked keys/capabilities are
+	// inert history (the audit log keeps their trail).
+	if count(`SELECT COUNT(*) FROM enclave_keys WHERE tenant_id = ? AND is_active = 1`) > 0 ||
+		count(`SELECT COUNT(*) FROM enclave_secrets WHERE tenant_id = ?`) > 0 ||
+		count(`SELECT COUNT(*) FROM enclave_capabilities WHERE tenant_id = ? AND revoked = 0`) > 0 {
+		return fmt.Errorf("tenant %s still holds active keys, secrets, or capabilities; revoke/delete those first", tenantID)
+	}
+	res, err := db.Exec(`DELETE FROM enclave_tenants WHERE id = ?`, tenantID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("tenant not found: %s", tenantID)
+	}
+	v.Audit("system", "tenant.delete", tenantID, "")
+	return nil
+}
+
 func (v *Vault) tenantExists(db *sql.DB, tenantID string) bool {
 	var count int
 	_ = db.QueryRow(`SELECT COUNT(*) FROM enclave_tenants WHERE id = ?`, tenantID).Scan(&count)
