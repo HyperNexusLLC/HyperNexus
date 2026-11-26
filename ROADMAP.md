@@ -23,7 +23,7 @@
 | Dashboard (`:7779`) | ✅ Running (Next.js standalone, watchdog-supervised) — consolidated Mission Control home + lazy sections, per-card filters (Skill/Workflow/Audit live, Health pending elevated rebuild), `redirect-sweep.test.ts` pins |
 | RepoGraph | ✅ Full workspace indexed (`1,627` files, `6,774` symbols / `6,160` edges at last build), deterministic ranked search, lock-free call-site `FindReferences`, `/api/repograph/*` + `repograph_*` MCP tools |
 | L2 / L3 Memory | ✅ `NormalizeFTS5Query` + in-memory `vecCache` + post-write populated `memories.json` cache + `embedCache` + durable `/api/memory/add` & `facts/add` + hit-counter telemetry |
-| MCP server (stdio) | ✅ 66 merged tools (56 built-in + 10 dynamic), 16MB frame buffer, `--parity-only` direct-Meta mode, `bin/hypernexus.exe` synced |
+| MCP server (stdio) | ✅ 83 native-registered tools (verified live over stdio, incl. enclave_status/enclave_audit), 16MB frame buffer, `--parity-only` direct-Meta mode, `bin/hypernexus.exe` synced |
 | Harness ecosystem | ✅ 39/39 addons `ok` (`partial: 0`), 33-harness × 2-model matrix (`106/106`), `fleet-ctl.mjs` + `session-bus.mjs` + CDP `9222` bridge |
 | Watchdog | ✅ Active (`HyperNexus-KernelWatchdog` scheduled task, stall-vs-death aware) |
 | Optional local daemons | ℹ️ Ollama (`:11434`), Gossip (`:7878`), Marketing (`:8084`) audited optional locally (bundled MiniLM handles local embeddings; marketing runs on VPS) |
