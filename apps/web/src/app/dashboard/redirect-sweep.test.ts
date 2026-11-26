@@ -89,6 +89,15 @@ describe("dashboard redirect sweep", () => {
 	});
 
 	it("every /dashboard/mcp?tab= target resolves to a real MCP tab", () => {
+		// Consolidation (owner tasking, v1.0.84): the MCP page grew from
+		// 3 tabs to 9 so the REST-rewired feature views (enclave,
+		// namespaces, endpoints, policies, tool-sets, scripts) are
+		// actually mounted instead of unreachable. Every legacy subpage
+		// name must resolve to one of the real tabs.
+		const realTabs = [
+			"overview", "tools", "traffic", "enclave", "namespaces",
+			"endpoints", "policies", "tool-sets", "scripts",
+		];
 		const legacy = [
 			"agent", "ai-tools", "always-on", "api-keys", "audit", "catalog", "docs",
 			"endpoints", "inspector", "namespaces", "observability", "policies",
@@ -96,10 +105,13 @@ describe("dashboard redirect sweep", () => {
 			"tools", "tormentnexus",
 		];
 		for (const name of legacy) {
-			expect(["overview", "tools", "traffic"]).toContain(resolveMcpTab(name));
+			expect(realTabs).toContain(resolveMcpTab(name));
 		}
 		expect(resolveMcpTab("tools")).toBe("tools");
 		expect(resolveMcpTab("traffic")).toBe("traffic");
+		expect(resolveMcpTab("api-keys")).toBe("enclave");
+		expect(resolveMcpTab("namespaces")).toBe("namespaces");
+		expect(resolveMcpTab("scripts")).toBe("scripts");
 		expect(resolveMcpTab(null)).toBe("overview");
 		expect(resolveMcpTab("nonsense")).toBe("overview");
 		for (const [page, target] of redirects) {

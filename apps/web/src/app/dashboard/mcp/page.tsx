@@ -2,22 +2,45 @@
 
 import { Suspense, useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import ApiKeysDashboard from "./api-keys/view";
+import NamespacesDashboard from "./namespaces/view";
+import EndpointsDashboard from "./endpoints/view";
+import PoliciesDashboard from "./policies/view";
+import ToolSetsDashboard from "./tool-sets/view";
+import ScriptsDashboard from "./scripts/view";
 
-export type McpTab = "overview" | "tools" | "traffic";
+export type McpTab =
+	| "overview"
+	| "tools"
+	| "traffic"
+	| "enclave"
+	| "namespaces"
+	| "endpoints"
+	| "policies"
+	| "tool-sets"
+	| "scripts";
 
-// Legacy /dashboard/mcp/* subpages redirect here with ?tab=<name>; map every
-// legacy name onto the three real tabs so deep links land somewhere sensible
-// instead of silently showing overview.
+// Legacy /dashboard/mcp/* subpages redirect here with ?tab=<name>; map
+// every legacy name onto a real tab so deep links land on the feature
+// itself instead of silently showing overview. The enclave, namespaces,
+// endpoints, policies, tool-sets, and scripts tabs mount the views that
+// were rewired to kernel REST (they were previously unreachable).
 const MCP_TAB_ALIASES: Record<string, McpTab> = {
 	tools: "tools",
 	"ai-tools": "tools",
-	"tool-sets": "tools",
 	inspector: "tools",
 	alwaysOn: "tools",
 	"always-on": "tools",
 	traffic: "traffic",
 	observability: "traffic",
 	audit: "traffic",
+	"api-keys": "enclave",
+	enclave: "enclave",
+	namespaces: "namespaces",
+	endpoints: "endpoints",
+	policies: "policies",
+	"tool-sets": "tool-sets",
+	scripts: "scripts",
 };
 
 export function resolveMcpTab(param: string | null): McpTab {
@@ -145,8 +168,8 @@ function McpDashboardContent() {
 			</p>
 
 			{/* Tabs */}
-			<div style={{ display: "flex", gap: "1rem", marginBottom: "2rem" }}>
-				{(["overview", "tools", "traffic"] as const).map((tab) => (
+			<div style={{ display: "flex", gap: "1rem", marginBottom: "2rem", flexWrap: "wrap" }}>
+				{([["overview", "overview"], ["tools", "tools"], ["traffic", "traffic"], ["enclave", "Enclave & Keys"], ["namespaces", "namespaces"], ["endpoints", "endpoints"], ["policies", "policies"], ["tool-sets", "Tool Sets"], ["scripts", "scripts"]] as const).map(([tab, label]) => (
 					<button
 						key={tab}
 						onClick={() => {
@@ -164,7 +187,7 @@ function McpDashboardContent() {
 							textTransform: "capitalize",
 						}}
 					>
-						{tab}
+						{label}
 					</button>
 				))}
 			</div>
@@ -580,6 +603,14 @@ function McpDashboardContent() {
 					</section>
 				</div>
 			)}
+
+			{/* Consolidated feature tabs (mounted views, kernel REST) */}
+			{activeTab === "enclave" && <ApiKeysDashboard />}
+			{activeTab === "namespaces" && <NamespacesDashboard />}
+			{activeTab === "endpoints" && <EndpointsDashboard />}
+			{activeTab === "policies" && <PoliciesDashboard />}
+			{activeTab === "tool-sets" && <ToolSetsDashboard />}
+			{activeTab === "scripts" && <ScriptsDashboard />}
 		</div>
 	);
 }
