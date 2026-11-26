@@ -302,6 +302,7 @@ describe("dashboard redirect sweep", () => {
 		expect(apiKeysView).toContain("/api/enclave/keys/create");
 		expect(apiKeysView).toContain("/api/enclave/secrets/create");
 		expect(apiKeysView).toContain("/api/enclave/capabilities/create");
+		expect(apiKeysView).toContain("/api/enclave/tenants/delete");
 		expect(apiKeysView).not.toContain("trpc.apiKeys");
 	});
 

@@ -89,6 +89,23 @@ func (s *Server) handleEnclaveTenantCreate(w http.ResponseWriter, r *http.Reques
 	enclaveOK(w, tenant)
 }
 
+func (s *Server) handleEnclaveTenantDelete(w http.ResponseWriter, r *http.Request) {
+	if s.enclaveUnavailable(w) {
+		return
+	}
+	var payload struct {
+		ID string `json:"id"`
+	}
+	if !decodeEnclaveBody(w, r, &payload) {
+		return
+	}
+	if err := s.enclaveVault.DeleteTenant(payload.ID); err != nil {
+		enclaveErr(w, http.StatusConflict, err)
+		return
+	}
+	enclaveOK(w, map[string]any{"success": true})
+}
+
 func (s *Server) handleEnclaveKeys(w http.ResponseWriter, r *http.Request) {
 	if s.enclaveUnavailable(w) {
 		return
