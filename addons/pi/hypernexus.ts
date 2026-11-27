@@ -1376,7 +1376,7 @@ export default function (pi: ExtensionAPI) {
       await run("hypernexus_tool_search", { query: task, limit: 3 }, "DISCOVER");
       await run("hypernexus_memory_store", { content: `[ORCHESTRATED] ${task}`, tags: ["system:orchestrated"] }, "PERSIST");
       steps.push("EXECUTE: the model performs the task using the discovered tools above.");
-      return { content: [{ type: "text", text: `Orchestrated \"${task}\":\n\n${steps.join("\n\n")}` }], structuredContent: { ok: true, steps } };
+      return { content: [{ type: "text", text: `Orchestrated "${task}":\n\n${steps.join("\n\n")}` }], structuredContent: { ok: true, steps } };
     },
   });
 
@@ -2067,14 +2067,17 @@ export default function (pi: ExtensionAPI) {
 
   async function refreshWidget(ctx: any) {
     if (!safeUi(ctx)) return;
+    // Empty body means the fetch failed or the kernel was unreachable (the
+    // .catch(() => ({})) fallback), vs. a live response missing a count field.
+    const isEmptyBody = (o: any) => !o || Object.keys(o).length === 0;
     try {
       const [mem, cold, mesh] = await Promise.all([
         tnFetchWithTimeout("/api/memory/list?limit=1", 4000).then((r: any) => r.ok ? r.json() : {}).catch(() => ({})),
         tnFetchWithTimeout("/api/memory/cold-archive/count", 4000).then((r: any) => r.ok ? r.json() : {}).catch(() => ({})),
         tnFetchWithTimeout("/api/mesh/status", 4000).then((r: any) => r.ok ? r.json() : {}).catch(() => ({})),
       ]);
-      const vaultCount = (mem as any)?.data?.total ?? (mem as any)?.total ?? (mem as any)?.count ?? "?";
-      const coldCount = (cold as any)?.data?.count ?? (cold as any)?.count ?? "?";
+      const vaultCount = (mem as any)?.data?.total ?? (mem as any)?.total ?? (mem as any)?.count ?? (isEmptyBody(mem) ? "offline" : "?");
+      const coldCount = (cold as any)?.data?.count ?? (cold as any)?.count ?? (isEmptyBody(cold) ? "offline" : "?");
       const peers = (mesh as any)?.data?.peersCount ?? (mesh as any)?.peersCount ?? 0;
 
       ctx.ui.setStatus?.("tn-stats", `🧠 L2: ${vaultCount}  ❄️ L3: ${coldCount}  🌐 Peers: ${peers}`);
