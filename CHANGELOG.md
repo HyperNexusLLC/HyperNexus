@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.88] - 2026-11-27
+
+### Fixed
+
+- Updated the guide to use the selected edition and direct users to sign in. Corrected state-directory descriptions.
+
 ## [1.0.87] - 2026-11-27
 
 ### Changed

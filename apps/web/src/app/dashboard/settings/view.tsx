@@ -63,7 +63,7 @@ export default function SettingsDashboard() {
             <div className="flex justify-between items-center">
                 <div>
                     <h1 className="text-3xl font-bold tracking-tight text-white">System Settings</h1>
-                    <p className="text-muted-foreground">Manage core configuration (.tormentnexus/config.json)</p>
+                    <p className="text-muted-foreground">Manage core configuration</p>
                 </div>
             </div>
 
