@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.87] - 2026-11-27
+
+### Changed
+
+- Select HyperNexus or TormentNexus with `HN_EDITION` when building the Go kernel, dashboard, or browser extension.
+- Use Nexus for shared source paths and static identifiers. Continue reading legacy settings, local state, extension storage, and development port markers. Redirect the previous MCP dashboard URL to the Nexus page.
+
 ## [1.0.86] - 2026-11-27
 
 ### Fixed
@@ -97,7 +104,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.0.83] - 2026-11-15
 
 ### Added
-- **Per-recipient `session_bus` broadcast acknowledgment (`ack`) and `limit` / `since` / `exclude_self` filtering (`go/internal/httpapi/session_bus_handlers.go`, `server.go`, `go/internal/tools/kernel_bridge.go`, `tool_schemas.go`, `go/cmd/tormentnexus/mcp_server.go`, `addons/shared/session-bus.mjs`, `test-session-bus.mjs`)**:
+- **Per-recipient `session_bus` broadcast acknowledgment (`ack`) and `limit` / `since` / `exclude_self` filtering (`go/internal/httpapi/session_bus_handlers.go`, `server.go`, `go/internal/tools/kernel_bridge.go`, `tool_schemas.go`, `go/cmd/nexus/mcp_server.go`, `addons/shared/session-bus.mjs`, `test-session-bus.mjs`)**:
   - Added `POST /api/sessions/bus/ack` (`bus:ack:<id>:<msgId>`, supporting `msg`, `msgs`, or `all: true`), per-recipient `to: "*"` broadcast clearing on `ack` or recipient `reply` (preserving broadcast visibility for un-acked peers while eliminating historical broadcast accumulation), and `?limit=`, `?since=` (Unix s/ms, RFC3339, or durations like `15m`/`1h`/`24h`/`7d`), and `?excludeSelf=1` filtering across `inbox`, `thread`, `ack`, `addons/shared/session-bus.mjs`, and MCP `session_bus`.
 - **71-tool Go-native MCP documentation sync across `hn-session`, `hn-context`, `hn-status`, and `hypernexus` skills (`addons/freebuff/`, `addons/open-interpreter/`, `addons/codex/`, `.agents/skills/`, `.agent/skills/hypernexus/SKILL.md`)**:
   - Updated command and core skills to leverage `session_context`, `imported_sessions`, `tool_context`, `memory_fts_search`, `memory_maintenance`, `observability_summary`, `harness_doctor`, and `session_bus` (`ack` / `exclude_self`).
@@ -114,7 +121,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.0.82] - 2026-11-15
 
 ### Added
-- **First-class `imported_sessions` MCP stdio & native parity tool + query/tool filtering on `GET /api/sessions/imported/list` (`go/internal/tools/kernel_bridge.go`, `registry.go`, `tool_schemas.go`, `go/cmd/tormentnexus/mcp_server.go`, `mcp_server_test.go`, `go/internal/httpapi/server.go`, `go/internal/ai/predictive_injector.go`)**:
+- **First-class `imported_sessions` MCP stdio & native parity tool + query/tool filtering on `GET /api/sessions/imported/list` (`go/internal/tools/kernel_bridge.go`, `registry.go`, `tool_schemas.go`, `go/cmd/nexus/mcp_server.go`, `mcp_server_test.go`, `go/internal/httpapi/server.go`, `go/internal/ai/predictive_injector.go`)**:
   - Added `imported_sessions` (`action`: `list` default | `get` | `stats` | `docs` | `scan`, with `id`, `query`, `source_tool`, and `limit`) across `bin\hypernexus.exe mcp` (`71` default tools / `69` `--parity-only` tools, `0` shell tools leaked), `POST /api/agent/tool`, `injectAlwaysOnStatus`, and `LexicalPredictTools` (`session`/`imported`/`resume`/`transcript` cluster).
   - Upgraded `GET /api/sessions/imported/list` with case-insensitive `?query=` / `?q=` and `?sourceTool=` / `?source_tool=` filtering across `id`, `title`, `excerpt`, `sourceTool`, `sourcePath`, and `workingDirectory`, and added `pi` (`~/.pi/agent/sessions`), `codex` (`~/.codex/sessions`), and `muse-code` (`~/.muse-code`) discovery rules + `"muse"`/`"deepseek"`/`"qwen"`/`"llama"` model hints in `go/internal/sessionimport/`.
 - **Dual-envelope `/api/observability/latency` response (`go/internal/httpapi/latency_telemetry.go`)**:
@@ -131,7 +138,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.0.81] - 2026-11-15
 
 ### Added
-- **4 new first-class MCP stdio & native parity tools (`go/internal/tools/kernel_bridge.go`, `registry.go`, `tool_schemas.go`, `go/cmd/tormentnexus/mcp_server.go`, `mcp_server_test.go`, `go/internal/ai/predictive_injector.go`)**:
+- **4 new first-class MCP stdio & native parity tools (`go/internal/tools/kernel_bridge.go`, `registry.go`, `tool_schemas.go`, `go/cmd/nexus/mcp_server.go`, `mcp_server_test.go`, `go/internal/ai/predictive_injector.go`)**:
   - Exposed `session_context` (`action="get"` returning Go-native L1/L2 session bootstrap + recommended tools or `action="set"` persisting `{goal, objective}` to L1 scratchpad), `tool_context` (JIT RepoGraph `matchedPaths` + L2 tool usage context), `memory_maintenance` (lossless `memories.json` compaction + L2/L3 consolidation/decay), and `observability_summary` (unified health, memory/RepoGraph counts, cache hit-rates, and per-route `p50`/`p95`/`p99` latencies) across both `bin\hypernexus.exe mcp` (default and `--parity-only` modes) and `POST /api/agent/tool`, and wired them into `LexicalPredictTools` intent clusters and `injectAlwaysOnStatus`.
 - **Richer `add_memory`, `search_memory`, and `harness_doctor` tool ergonomics (`go/internal/tools/supermemory_ai.go`, `kernel_bridge.go`, `v81_tools_test.go`)**:
   - `add_memory` now accepts optional `title` and coerces `tags` passed as either comma-separated strings or JSON string arrays (`[]string` / `[]any`, fixing silent tag loss when MCP callers pass array tags).
@@ -209,7 +216,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **`handleWorkflowStart` Go `fmt.Sprint(nil)` -> `"<nil>"` lookup bug (`go/internal/httpapi/server.go`)**: `strings.TrimSpace(fmt.Sprint(payload["id"]))` evaluated to `"<nil>"` whenever `payload["id"]` was omitted, preventing `workflowId` and `name` fallbacks from ever running; fixed via `compatFirstNonEmpty(stringValue(payload["id"]), stringValue(payload["workflowId"]), stringValue(payload["name"]))`.
-- **All 3 VS Code extensions (`extensions/vscode-hypernexus`, `extensions/vscode-tormentnexus`, `extensions/vscode`) + `pi` `/tn-session` & `mimo` `hypernexus_workflow`**:
+- **All 3 VS Code extensions (`extensions/vscode-hypernexus`, `extensions/vscode-nexus`, `extensions/vscode`) + `pi` `/tn-session` & `mimo` `hypernexus_workflow`**:
   - Fixed `searchMemory()` across all 3 VS Code extensions (`response.data` vs `response.results` unwrap so memory search no longer always reports `"No memories found"`), replaced `404 /api/memory/store` with `/api/memory/facts/add`, fixed `openDashboard()` (`:(7778|8080)` -> `:7779/dashboard`), updated `vscode-tormentnexus` default URL from `:8080/mcp` to `http://127.0.0.1:7778`, upgraded `vscode-hypernexus` `searchCode()` to jump-to-definition `/api/repograph/search` and `dispatchAgent()` (`tool` -> `/api/agent/tool`, `swarm` -> `/api/agent/swarm/start`, `broadcast` -> `/api/agent/a2a/broadcast`), and recompiled all `out/extension.js` bundles.
   - Updated `addons/pi/hypernexus.ts` (`/tn-session` -> `/api/sessions/context` with `/api/agent/session/context` fallback) and `addons/mimo/plugin/hypernexus/index.js` (`hypernexus_workflow` `run` -> `/api/workflows/start`).
 
@@ -248,9 +255,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.0.74] - 2026-11-14
 
 ### Added
-- **7 practical native & MCP tools (`56` built-in / `65` merged stdio)**: added full schema + handler parity across `go/internal/tools` (`/api/mcp/tools`, `POST /api/agent/tool`) and `go/cmd/tormentnexus/mcp_server.go` (`hypernexus.exe mcp`) for `repograph_search`, `repograph_find_references`, `repograph_definitions`, `repograph_stats` (fulfilling `AGENTS.md` Mandate #2 directly over MCP), `memory_fts_search`, `session_bus` (`register|sessions|send|inbox|reply|thread`), and `harness_doctor` (with optional `harness` filter).
+- **7 practical native & MCP tools (`56` built-in / `65` merged stdio)**: added full schema + handler parity across `go/internal/tools` (`/api/mcp/tools`, `POST /api/agent/tool`) and `go/cmd/nexus/mcp_server.go` (`hypernexus.exe mcp`) for `repograph_search`, `repograph_find_references`, `repograph_definitions`, `repograph_stats` (fulfilling `AGENTS.md` Mandate #2 directly over MCP), `memory_fts_search`, `session_bus` (`register|sessions|send|inbox|reply|thread`), and `harness_doctor` (with optional `harness` filter).
 - **Native indexed kernel session bus (`/api/sessions/bus/*`)**: added `GetScratchpadPrefix` (`WHERE key >= ? AND key < ?` B-tree range scan) and `DeleteScratchpadKey` in `go/internal/memorystore/scratchpad.go`, registered `/api/sessions/bus/{register,sessions,send,inbox,reply,thread}` in `go/internal/httpapi/session_bus_handlers.go`, and wired `addons/shared/session-bus.mjs` (including `watch`) to prefer the `<2ms` server-filtered fast-path while remaining 100% compatible with `core_memory_scratchpad` (`bus:reg:*`, `bus:msg:*`, `bus:out:*`) and `swarm.mjs`.
-- **MCP `--parity-only` / `HYPERNEXUS_MCP_PARITY_ONLY=1` mode**: optional direct-to-Meta attestation-safe stdio filter in `go/cmd/tormentnexus/mcp_server.go` that strips raw shell schemas (`bash`, `powershell`, `run_shell_command`, `cmd`, `sh`) and compacts descriptions to `<=120` chars while keeping default stdio 100% compatible with full-parity batteries.
+- **MCP `--parity-only` / `HYPERNEXUS_MCP_PARITY_ONLY=1` mode**: optional direct-to-Meta attestation-safe stdio filter in `go/cmd/nexus/mcp_server.go` that strips raw shell schemas (`bash`, `powershell`, `run_shell_command`, `cmd`, `sh`) and compacts descriptions to `<=120` chars while keeping default stdio 100% compatible with full-parity batteries.
 
 ### Fixed
 - **SQLite FTS5 `0`-hit silent failures on dotted versions, hyphenated identifiers, file paths & URLs**: added `NormalizeFTS5Query` + `rows.Err()` inspection + `safeQuoteAllTokens` syntax-error retry + BM25-ranked `OR` fallback in `go/internal/memorystore/fts_search.go`, fixing silent `modernc.org/sqlite` syntax errors during `rows.Next()` on queries like `v1.0.73`, `session-bus`, `meta/muse-spark-1.3-contributor`, `http://127.0.0.1:7778/v1`, and `mcp_server.go` (`TestFTSMemorySearchIdentifierAndPunctuationQueries`).
@@ -442,7 +449,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Win32 systray polish (`go/internal/systray/systray_windows.go`)**: tray menu now opens with a grayed status header (`<product> v<version> — Kernel :7778`, version from `internal/buildinfo`), adds an "Open Kernel API Index (:7778)" item, renders recent-log items from a lock-safe snapshot with rune-boundary truncation (no split UTF-8 glyphs), and shows an explicit empty-state line. Full-shutdown cleanup now uses a scoped PowerShell CIM sweep (`buildBackgroundCleanupScript`) instead of `wmic` (removed in Windows 11 24H2), targeting only HyperNexus Python workers + the :7779 dashboard and leaving sibling `hypernexus.exe mcp` stdio sessions intact; kernel-only exit removes the tray icon first (no ghost icon). `Start` also guards a nil EventBus. Started by the Antigravity/Gemini lane (session `ff90f2fd`, quota-interrupted) and finished/verified here.
-- **Deployment**: kernel rebuilt from `go/cmd/tormentnexus` and swapped live by exact PID (18336 → 30676, BelowNormal); `:7778/health` reports v1.0.48.
+- **Deployment**: kernel rebuilt from `go/cmd/nexus` and swapped live by exact PID (18336 → 30676, BelowNormal); `:7778/health` reports v1.0.48.
 
 ## [1.0.47] - 2026-11-12
 
@@ -470,7 +477,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Root build & launch scripts**:
-  - `start.sh`: fixed silent Go kernel build target (`./cmd/hypernexus` → `./cmd/tormentnexus`).
+  - `start.sh`: fixed silent Go kernel build target (`./cmd/hypernexus` → `./cmd/nexus`).
   - `start.bat`: launches Go sidecar (`:7778`) and Next.js dashboard (`:7779`) with `/BELOWNORMAL` priority per standing host stability rule.
   - `build-editions.bat`: fixed unreachable `:build_corporate` menu target (`CHOICE==2` previously jumped to `:build_hypernexus`).
   - `commit-and-push.bat` & `push-to-gitlab.bat`: switched push target from legacy `clean-main` to `main` and added explicit `git reset HEAD` exclusions for live runtime SQLite churn (`catalog.db`, `hypernexus.db`, `.tormentnexus/skills.db`), >100MB `data/tormentnexus.db`, `data/provider_metrics.db*`, and Windows `go/NUL`.
@@ -559,7 +566,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.0.31] - 2026-11-08
 
 ### Changed
-- **Repository synchronization (Session SYNC3)**: re-ran full fetch/branch/submodule audit at v1.0.30 state — no new remote commits; all feature branches still fully contained in `main` (0 unique) except the unrelated-history cloud archive branch and the two `gh-pages` deploy branches (retained untouched). Submodules at upstream tips (`deepseek-harness` fcc0ad4621, `grok-build` 2bdd1d6a, `lumbros.me` 16261e0), no internal feature branches. Root scripts (`start.bat`/`build.bat`) re-validated against ports 7778/7779 + `cmd/tormentnexus`.
+- **Repository synchronization (Session SYNC3)**: re-ran full fetch/branch/submodule audit at v1.0.30 state — no new remote commits; all feature branches still fully contained in `main` (0 unique) except the unrelated-history cloud archive branch and the two `gh-pages` deploy branches (retained untouched). Submodules at upstream tips (`deepseek-harness` fcc0ad4621, `grok-build` 2bdd1d6a, `lumbros.me` 16261e0), no internal feature branches. Root scripts (`start.bat`/`build.bat`) re-validated against ports 7778/7779 + `cmd/nexus`.
 - **Visibility**: Muse session-start hook prints a one-line HyperNexus banner (kernel version, bus sessions, open swarm tasks, goal); fixed latent hook KIND bug. Verified in the active Muse plugin cache (hypernexus plugin enabled/active).
 - **Version sync**: 1.0.30 -> 1.0.31 across 35 references.
 
@@ -878,7 +885,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.0.12] - 2026-10-02
 
 ### Fixed
-- **Batch scripts** — `build.bat` and `build-editions.bat` now use correct Go entrypoint (`./cmd/tormentnexus`) and module path (`gitlab.com/HyperNexusLLC/HyperNexus`); `push-to-gitlab.bat` and `commit-and-push.bat` now push to `github`/`gitlab` remotes on `clean-main` branch
+- **Batch scripts** — `build.bat` and `build-editions.bat` now use correct Go entrypoint (`./cmd/nexus`) and module path (`gitlab.com/HyperNexusLLC/HyperNexus`); `push-to-gitlab.bat` and `commit-and-push.bat` now push to `github`/`gitlab` remotes on `clean-main` branch
 - **build-editions.bat** — fixed duplicate `:build_hypernexus` label (second section now `:build_corporate`); `:build_both` correctly calls both editions
 
 ### Changed

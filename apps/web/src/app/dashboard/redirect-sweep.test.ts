@@ -102,7 +102,7 @@ describe("dashboard redirect sweep", () => {
 			"agent", "ai-tools", "always-on", "api-keys", "audit", "catalog", "docs",
 			"endpoints", "inspector", "namespaces", "observability", "policies",
 			"registry", "scripts", "search", "settings", "system", "tool-sets",
-			"tools", "tormentnexus",
+			"tools", "nexus",
 		];
 		for (const name of legacy) {
 			expect(realTabs).toContain(resolveMcpTab(name));

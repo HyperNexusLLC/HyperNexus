@@ -129,7 +129,7 @@ func NewRegistry() *Registry {
 	// System & utility tools
 	r.Register("get_system_stats", HandleGetSystemStats)
 	// Kernel-bridging MCP tools — identical output to the stdio MCP server
-	// implementations (cmd/tormentnexus/mcp_server.go), reachable through the
+	// implementations (cmd/nexus/mcp_server.go), reachable through the
 	// HTTP tool router (/api/agent/tool) as well.
 	r.Register("mcp_status", HandleMCPStatus)
 	r.Register("mcp_list_servers", HandleMCPServersList)

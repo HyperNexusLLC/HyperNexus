@@ -3,7 +3,7 @@
     "tormentnexus-supervisor": {
       "command": "node",
       "args": [
-        "C:\\Users\\hyper\\workspace\\HyperNexus\\packages\\tormentnexus-supervisor\\dist\\index.js"
+        "C:\\Users\\hyper\\workspace\\HyperNexus\\packages\\nexus-supervisor\\dist\\index.js"
       ],
       "env": {
         "NODE_ENV": "production"

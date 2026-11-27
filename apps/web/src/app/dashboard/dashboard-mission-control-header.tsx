@@ -2,6 +2,7 @@ import {
 	type Dispatch,
 	type SetStateAction,
 } from "react";
+import { productBrand } from "../../lib/product-brand";
 
 export interface DashboardMissionControlHeaderProps {
 	routerStatusLabel: string;
@@ -46,7 +47,7 @@ export function DashboardMissionControlHeader({
 				<div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
 					<div>
 						<h1 className="text-2xl font-black text-white tracking-tight flex items-center gap-2">
-							🌌 TORMENTNEXUS{" "}
+							🌌 {productBrand.name.toUpperCase()}{" "}
 							<span className="text-cyan-400 text-xs font-mono font-bold tracking-widest uppercase border border-cyan-500/20 bg-cyan-500/5 px-2 py-0.5 rounded">
 								Kernel Console
 							</span>

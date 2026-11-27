@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardContent, Button, Badge } from '@hypernexus/ui';
+import { productBrand } from "@/lib/product-brand";
 import { trpc } from '@/utils/trpc';
 import { Terminal, Globe, Wrench, Layers, ExternalLink, ShieldCheck, Cpu, Box, Clock } from 'lucide-react';
 import { normalizeShellHistory } from './tools-page-normalizers';
@@ -129,7 +130,7 @@ export default function ToolsRegistryDashboard() {
                         </div>
                     ) : normalizedShellHistory.length === 0 ? (
                         <div className="p-8 text-zinc-600">
-                            <span className="text-emerald-500">server@tormentnexus</span><span className="text-zinc-400">:</span><span className="text-blue-500">~</span>$ No commands logged in recent history.
+                            <span className="text-emerald-500">server@{productBrand.slug}</span><span className="text-zinc-400">:</span><span className="text-blue-500">~</span>$ No commands logged in recent history.
                         </div>
                     ) : (
                         <ul className="divide-y divide-white/5">
@@ -137,7 +138,7 @@ export default function ToolsRegistryDashboard() {
                                 <li key={entry.id} className="p-3 hover:bg-white/[0.02] transition-colors group">
                                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-1">
                                         <div className="flex items-center gap-2 text-zinc-400">
-                                            <span className="text-emerald-500">agent@tormentnexus</span>
+                                            <span className="text-emerald-500">agent@{productBrand.slug}</span>
                                             <span className="text-zinc-600">:</span>
                                             <span className="text-blue-400 truncate max-w-[200px]" title={entry.cwd}>{entry.cwd || '~'}</span>
                                             <span className="text-zinc-600">$</span>

@@ -1,3 +1,4 @@
+import { resolveNexusMemory, type NexusMemoryState } from "@/lib/nexus-memory";
 export interface SystemStartupStatusInput {
 	status?: string;
 	ready?: boolean;
@@ -58,18 +59,8 @@ export interface SystemStartupStatusInput {
 				missingSections?: string[];
 				lastUpdatedAt?: string | null;
 			};
-			tormentnexus?: {
-				ready?: boolean;
-				enabled?: boolean;
-				storeExists?: boolean;
-				storePath?: string | null;
-				totalEntries?: number;
-				sectionCount?: number;
-				defaultSectionCount?: number;
-				presentDefaultSectionCount?: number;
-				missingSections?: string[];
-				lastUpdatedAt?: string | null;
-			};
+			nexus?: NexusMemoryState;
+			tormentnexus?: NexusMemoryState;
 		};
 		extensionBridge?: {
 			ready?: boolean;
@@ -438,7 +429,7 @@ function getMemoryContextDetail(
 	startupStatus: SystemStartupStatusInput,
 ): string {
 	const memory = startupStatus.checks?.memory;
-	const claudeMem = memory?.tormentnexus || memory?.claudeMem;
+	const claudeMem = resolveNexusMemory(memory) ?? memory?.claudeMem;
 
 	if (memory?.ready) {
 		if (claudeMem?.enabled) {
@@ -462,7 +453,7 @@ function getMemoryContextDetail(
 		);
 		const defaultSectionCount = Number(claudeMem.defaultSectionCount ?? 0);
 		if (defaultSectionCount > 0 && presentSectionCount < defaultSectionCount) {
-			return `Memory manager is initialized, but tormentnexus is still seeding default sections (${presentSectionCount}/${defaultSectionCount} present)`;
+			return `Memory manager is initialized, but Nexus is still seeding default sections (${presentSectionCount}/${defaultSectionCount} present)`;
 		}
 
 		return "Memory manager is initialized, but HyperNexus readiness is still pending";

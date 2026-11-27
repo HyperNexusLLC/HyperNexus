@@ -1,3 +1,4 @@
+import { nexusEnv } from "@/lib/nexus-env";
 import { type NextRequest, NextResponse } from "next/server";
 
 function ensureLoopbackNoProxy(): void {
@@ -20,8 +21,8 @@ function resolveKernelBase(): string {
 	const raw =
 		process.env.HYPERNEXUS_GO_API_BASE ||
 		process.env.HYPERNEXUS_TN_KERNEL_URL ||
-		process.env.TORMENTNEXUS_TN_KERNEL_URL ||
-		process.env.TORMENTNEXUS_GO_API_BASE ||
+		nexusEnv("TN_KERNEL_URL") ||
+		nexusEnv("GO_API_BASE") ||
 		"http://127.0.0.1:7778";
 	return raw.replace(/\/+$/, "");
 }

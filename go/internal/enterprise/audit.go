@@ -2,6 +2,7 @@ package enterprise
 
 import (
 	"encoding/json"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
 	"log"
 	"os"
 	"path/filepath"
@@ -25,7 +26,7 @@ type Auditor struct {
 
 // NewAuditor creates a new enterprise auditor.
 func NewAuditor(workspaceRoot string) *Auditor {
-	logDir := filepath.Join(workspaceRoot, ".tormentnexus", "audit")
+	logDir := filepath.Join(config.NexusStateDir(workspaceRoot), "audit")
 	_ = os.MkdirAll(logDir, 0755)
 	return &Auditor{LogDir: logDir}
 }

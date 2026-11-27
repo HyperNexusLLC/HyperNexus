@@ -3,6 +3,7 @@ package memorystore
 import (
 	"context"
 	"fmt"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,7 +122,7 @@ func localEmbedModelPath() string {
 	}
 	candidates := []string{
 		filepath.Join(home, ".hypernexus", "models", "all-MiniLM-L6-v2"),
-		filepath.Join(home, ".tormentnexus", "models", "all-MiniLM-L6-v2"),
+		filepath.Join(config.NexusStateDir(home), "models", "all-MiniLM-L6-v2"),
 	}
 	if localApp := os.Getenv("LOCALAPPDATA"); localApp != "" {
 		candidates = append(candidates, filepath.Join(localApp, "HyperNexus", "models", "all-MiniLM-L6-v2"))

@@ -1,3 +1,4 @@
+import { productBrand } from "../../lib/product-brand";
 import { describe, expect, it, vi } from 'vitest';
 
 // DashboardHomeView and its sub-views call tRPC hooks unconditionally; render
@@ -1561,7 +1562,7 @@ describe('DashboardHomeView', () => {
       />,
     );
 
-    expect(html).toContain('TORMENTNEXUS');
+    expect(html).toContain(productBrand.name.toUpperCase());
     expect(html).toContain('Mission Control');
     expect(html).toContain('Cognitive Memory Engines');
     expect(html).toContain('Native Go MCP Orchestration');

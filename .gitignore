@@ -8,8 +8,8 @@ build/
 *.tsbuildinfo
 bin/*.exe
 bin/*.exe~
-go/tormentnexus
-go/tormentnexus.exe
+go/nexus
+go/nexus.exe
 !bin/.gitkeep
 
 # === Environment and secrets ===
@@ -108,6 +108,9 @@ batch_generate.py
 # === Next.js / Turbopack ===
 .next/
 .next-build*
+.next-brand-*/
+.nexus/
+.nexus-dev-port.json
 .next-dev*/
 **/.next-dev*/
 .turbo/
@@ -187,7 +190,7 @@ tmp_*.js
 *.exe~
 tormentnexus-linux
 go/catalog.db
-go/tormentnexus.db
+go/nexus.db
 catalog.db
 tormentnexus-res.syso
 

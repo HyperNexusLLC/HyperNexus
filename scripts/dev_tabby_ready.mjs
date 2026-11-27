@@ -304,11 +304,11 @@ async function ensureOfficialBrowserExtensionArtifacts() {
 	);
 
 	await runPnpmCommand(
-		["-C", "apps/tormentnexus-extension", "run", "build"],
+		["-C", "apps/nexus-extension", "run", "build"],
 		REPO_ROOT,
 	);
 	await runPnpmCommand(
-		["-C", "apps/tormentnexus-extension", "run", "build:firefox"],
+		["-C", "apps/nexus-extension", "run", "build:firefox"],
 		REPO_ROOT,
 	);
 

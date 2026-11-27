@@ -5,7 +5,7 @@ Minimal clients in Python, TypeScript, and Go that connect to the HyperNexus Go 
 ## Prerequisites
 
 - Go kernel running on `http://127.0.0.1:7778`
-- Start with: `cd go && go build -o tormentnexus.exe ./cmd/tormentnexus && ./tormentnexus.exe serve`
+- Start with: `cd go && go build -o tormentnexus.exe ./cmd/nexus && ./tormentnexus.exe serve`
 
 ## Usage
 

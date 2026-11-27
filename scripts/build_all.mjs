@@ -5,7 +5,7 @@
  *
  * Why this exists:
  * - Root Turbo builds only cover packages included in `pnpm-workspace.yaml`.
- * - Some extension deliverables live outside the root workspace (`apps/tormentnexus-extension`).
+ * - Some extension deliverables live outside the root workspace (`apps/nexus-extension`).
  * - The JetBrains plugin uses Gradle, so it needs a native build step.
  * - The richer browser extension has separate Chromium and Firefox modes that would
  *   otherwise overwrite the same `dist/` directory.
@@ -244,7 +244,7 @@ function runWorkspaceBuild() {
 
   if (claudeMemHasMergeMarkers && !shouldRequireTormentNexus) {
     const exclusionTargets = Array.from(new Set(["tormentnexus", claudeMemPackageName]));
-    printStep(`Detected unresolved merge markers in packages/tormentnexus; excluding ${exclusionTargets.join(", ")} from the workspace build so TormentNexus can still start.`);
+    printStep(`Detected unresolved merge markers in packages/nexus; excluding ${exclusionTargets.join(", ")} from the workspace build so TormentNexus can still start.`);
     for (const target of exclusionTargets) {
       turboArgs.push(`--filter=!${target}`);
     }
@@ -271,7 +271,7 @@ function runWorkspaceBuild() {
 }
 
 function runBrowserExtensionBuilds() {
-  const extensionRoot = path.join(repoRoot, "apps", "tormentnexus-extension");
+  const extensionRoot = path.join(repoRoot, "apps", "nexus-extension");
   const distDir = path.join(extensionRoot, "dist");
   const chromiumDistDir = path.join(extensionRoot, "dist-chromium");
   const firefoxDistDir = path.join(extensionRoot, "dist-firefox");
@@ -279,7 +279,7 @@ function runBrowserExtensionBuilds() {
   const chromiumSnapshotDir = path.join(snapshotRoot, "dist-chromium-snapshot");
 
   if (!existsSync(extensionRoot)) {
-    printStep("Skipping browser-extension aggregate build because `apps/tormentnexus-extension` is not present.");
+    printStep("Skipping browser-extension aggregate build because `apps/nexus-extension` is not present.");
     return;
   }
 

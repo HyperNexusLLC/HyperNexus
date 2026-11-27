@@ -299,7 +299,7 @@ describe('system status startup helpers', () => {
         });
     });
 
-    it('shows tormentnexus seeding posture inside the shared memory/context phase', () => {
+    it('shows Nexus seeding posture inside the shared memory/context phase', () => {
         const checks = buildSystemStartupChecks(createStartupStatus({
             memory: {
                 ready: false,
@@ -320,7 +320,7 @@ describe('system status startup helpers', () => {
             name: 'Memory / Context',
             status: 'Pending',
             latency: 'initialized',
-            detail: 'Memory manager is initialized, but tormentnexus is still seeding default sections (2/7 present)',
+            detail: 'Memory manager is initialized, but Nexus is still seeding default sections (2/7 present)',
         });
     });
 

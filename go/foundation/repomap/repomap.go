@@ -3,6 +3,7 @@ package repomap
 import (
 	"context"
 	"fmt"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
 	"math"
 	"os"
 	"path/filepath"
@@ -12,31 +13,31 @@ import (
 )
 
 var defaultIgnoreDirs = map[string]struct{}{
-	".git":          {},
-	".hg":           {},
-	".svn":          {},
-	"node_modules":  {},
-	"dist":          {},
-	"build":         {},
-	"target":        {},
-	".next":         {},
-	".next-dev":     {},
-	".next-build":   {},
-	".turbo":        {},
-	"coverage":      {},
-	"vendor":        {},
-	".hypernexus":   {},
-	".tormentnexus": {},
-	".venv":         {},
-	"venv":          {},
-	"__pycache__":   {},
-	"lancedb":       {},
-	".cache":        {},
-	"archive":       {},
-	"bin":           {},
-	"mcpimpl":       {},
-	"_disabled":     {},
-	"_pending":      {},
+	".git":                     {},
+	".hg":                      {},
+	".svn":                     {},
+	"node_modules":             {},
+	"dist":                     {},
+	"build":                    {},
+	"target":                   {},
+	".next":                    {},
+	".next-dev":                {},
+	".next-build":              {},
+	".turbo":                   {},
+	"coverage":                 {},
+	"vendor":                   {},
+	".hypernexus":              {},
+	config.NexusStateDirectory: {}, config.LegacyNexusStateDirectory: {},
+	".venv":       {},
+	"venv":        {},
+	"__pycache__": {},
+	"lancedb":     {},
+	".cache":      {},
+	"archive":     {},
+	"bin":         {},
+	"mcpimpl":     {},
+	"_disabled":   {},
+	"_pending":    {},
 }
 
 const maxSourceFileBytes = 512 * 1024

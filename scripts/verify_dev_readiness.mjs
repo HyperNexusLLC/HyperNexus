@@ -75,7 +75,7 @@ function getFailureHint(serviceId) {
     case 'tormentnexus-startup-status':
       return 'Dashboard can load, but startupStatus is not reachable through the web proxy.';
     case 'tormentnexus-go-kernel':
-            return 'TN Kernel is unreachable. Build with go build ./cmd/tormentnexus and run bin/tormentnexus.exe serve.';
+            return 'TN Kernel is unreachable. Build with go build ./cmd/nexus and run bin/tormentnexus.exe serve.';
         case 'tormentnexus-mcp-status':
       return 'Dashboard can load, but MCP status is not reachable through the web proxy.';
     default:

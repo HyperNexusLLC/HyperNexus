@@ -1,3 +1,5 @@
+import { nexusEnv } from "@/lib/nexus-env";
+
 /**
  * Resolves ordered tRPC upstream base URLs and the authoritative Go kernel HTTP base.
  *
@@ -5,8 +7,7 @@
  * HyperNexus migrated its authoritative control plane to the Go-native kernel on
  * port 7778 (`http://127.0.0.1:7778/trpc`), while retaining legacy TS core ports
  * (`3100`, `4000`, `3001`) as ordered fallback candidates for hybrid dev setups.
- * Both `HYPERNEXUS_*` and legacy `TORMENTNEXUS_*` environment variables are honored
- * so existing systemd units and local `.env` files keep working without drift.
+ * The HyperNexus, Nexus, and legacy environment variable names are supported so existing systemd units keep working.
  */
 
 export const DEFAULT_GO_API_BASE = "http://127.0.0.1:7778";
@@ -25,7 +26,7 @@ function normalizeBaseUrl(raw: string): string {
 export function resolveUpstreamBases(): string[] {
 	const configuredRaw =
 		process.env.HYPERNEXUS_TRPC_UPSTREAM?.trim() ||
-		process.env.TORMENTNEXUS_TRPC_UPSTREAM?.trim() ||
+		nexusEnv("TRPC_UPSTREAM") ||
 		"";
 
 	const ordered: string[] = [];
@@ -51,7 +52,7 @@ export function resolveUpstreamBases(): string[] {
 export function resolveGoApiBase(): string {
 	const configured =
 		process.env.HYPERNEXUS_GO_API_BASE?.trim() ||
-		process.env.TORMENTNEXUS_GO_API_BASE?.trim() ||
+		nexusEnv("GO_API_BASE") ||
 		DEFAULT_GO_API_BASE;
 	return normalizeBaseUrl(configured);
 }

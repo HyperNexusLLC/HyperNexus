@@ -1137,7 +1137,7 @@ Output the COMPLETE fixed code. No explanation. No markdown. Start with 'package
 def verify_build():
     try:
         r = subprocess.run(
-            ["go", "build", "-buildvcs=false", "./cmd/tormentnexus"],
+            ["go", "build", "-buildvcs=false", "./cmd/nexus"],
             capture_output=True,
             text=True,
             cwd=str(GO_DIR),

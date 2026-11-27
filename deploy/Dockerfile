@@ -17,7 +17,7 @@ COPY packages/adk/package.json packages/adk/
 COPY packages/agents/package.json packages/agents/
 COPY packages/ai/package.json packages/ai/
 COPY packages/enterprise/package.json packages/enterprise/
-COPY packages/tormentnexus/package.json packages/tormentnexus/
+COPY packages/nexus/package.json packages/nexus/
 COPY packages/mcp-registry/package.json packages/mcp-registry/
 COPY packages/memory/package.json packages/memory/
 COPY packages/search/package.json packages/search/
@@ -26,7 +26,7 @@ COPY packages/tsconfig/package.json packages/tsconfig/
 COPY packages/types/package.json packages/types/
 COPY packages/ui/package.json packages/ui/
 COPY apps/web/package.json apps/web/
-COPY apps/tormentnexus-extension/package.json apps/tormentnexus-extension/
+COPY apps/nexus-extension/package.json apps/nexus-extension/
 # Install dependencies (frozen lockfile)
 RUN pnpm config set store-dir /pnpm/store \
  && pnpm config set fetch-retries 5 \
@@ -34,7 +34,7 @@ RUN pnpm config set store-dir /pnpm/store \
  && pnpm config set fetch-retry-maxtimeout 120000 \
  && pnpm config set network-concurrency 8
 
-RUN --mount=type=cache,id=tormentnexus-pnpm-store-v2,target=/pnpm/store \
+RUN --mount=type=cache,id=nexus-pnpm-store-v2,target=/pnpm/store \
 	pnpm install --frozen-lockfile --ignore-scripts
 
 # Copy source code required to build the Core API and Web dashboard.
@@ -42,7 +42,7 @@ COPY packages/adk packages/adk
 COPY packages/agents packages/agents
 COPY packages/ai packages/ai
 COPY packages/enterprise packages/enterprise
-COPY packages/tormentnexus packages/tormentnexus
+COPY packages/nexus packages/nexus
 COPY packages/mcp-registry packages/mcp-registry
 COPY packages/memory packages/memory
 COPY packages/search packages/search
@@ -51,14 +51,15 @@ COPY packages/tsconfig packages/tsconfig
 COPY packages/types packages/types
 COPY packages/ui packages/ui
 COPY apps/web apps/web
-COPY apps/tormentnexus-extension apps/tormentnexus-extension
+COPY apps/nexus-extension apps/nexus-extension
 COPY scripts scripts
 
 # Ignore any stale incremental TypeScript caches from the host checkout.
 RUN find packages apps -name "*.tsbuildinfo" -delete
 
 # Build workspace packages
-RUN pnpm run build:workspace
+ARG HN_EDITION=hypernexus
+RUN HN_EDITION="$HN_EDITION" pnpm run build:workspace
 
 # Stage 2: Core Runner
 FROM node:20-alpine AS core
@@ -74,7 +75,7 @@ COPY --from=builder /app ./
 EXPOSE 3000
 
 # Start Core
-CMD ["node", "packages/tormentnexus/dist/index.js"]
+CMD ["node", "packages/nexus/dist/index.js"]
 
 # Stage 3: Web Runner
 FROM node:20-alpine AS web
@@ -103,12 +104,17 @@ RUN go mod download
 WORKDIR /app
 COPY go/ go/
 WORKDIR /app/go
-RUN go build -buildvcs=false -o /app/tormentnexus ./cmd/tormentnexus
+ARG HN_EDITION=hypernexus
+RUN case "$HN_EDITION" in \
+      hypernexus|corporate) edition_tags="" ;; \
+      tormentnexus) edition_tags="-tags=tormentnexus" ;; \
+      *) echo "Invalid HN_EDITION: $HN_EDITION" >&2; exit 1 ;; \
+    esac && go build $edition_tags -buildvcs=false -o /app/nexus ./cmd/nexus
 
 # Stage 5: Go Sidecar Runner
 FROM alpine:latest AS sidecar
 RUN apk --no-cache add ca-certificates libc6-compat
 WORKDIR /app
-COPY --from=sidecar-builder /app/tormentnexus /app/tormentnexus
+COPY --from=sidecar-builder /app/nexus /app/nexus
 EXPOSE 7778
-CMD ["/app/tormentnexus", "serve", "-port", "7778", "-host", "0.0.0.0"]
+CMD ["/app/nexus", "serve", "-port", "7778", "-host", "0.0.0.0"]

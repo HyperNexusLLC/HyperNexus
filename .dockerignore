@@ -9,8 +9,8 @@
 !apps/
 !apps/web/
 !apps/web/**
-!apps/tormentnexus-extension/
-!apps/tormentnexus-extension/**
+!apps/nexus-extension/
+!apps/nexus-extension/**
 !packages/
 !packages/adk/
 !packages/adk/**
@@ -20,8 +20,8 @@
 !packages/ai/**
 !packages/enterprise/
 !packages/enterprise/**
-!packages/tormentnexus/
-!packages/tormentnexus/**
+!packages/nexus/
+!packages/nexus/**
 !go/
 !go/**
 !packages/mcp-registry/

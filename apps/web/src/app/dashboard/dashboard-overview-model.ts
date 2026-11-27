@@ -1,3 +1,4 @@
+import { resolveNexusMemory } from "@/lib/nexus-memory";
 import type {
 	DashboardFallbackSummary,
 	DashboardHealerSummary,
@@ -48,7 +49,7 @@ export const DEFAULT_DASHBOARD_STARTUP_CHECKS: DashboardStartupChecks = {
 			missingSections: [],
 			lastUpdatedAt: null,
 		},
-		tormentnexus: {
+		nexus: {
 			ready: true,
 			enabled: false,
 			storeExists: false,
@@ -204,9 +205,9 @@ export function getStartupChecks(
 				...DEFAULT_DASHBOARD_STARTUP_CHECKS.memory.claudeMem,
 				...(checks?.memory?.claudeMem ?? {}),
 			},
-			tormentnexus: {
-				...DEFAULT_DASHBOARD_STARTUP_CHECKS.memory.tormentnexus,
-				...(checks?.memory?.tormentnexus ?? {}),
+			nexus: {
+				...DEFAULT_DASHBOARD_STARTUP_CHECKS.memory.nexus,
+				...(resolveNexusMemory(checks?.memory) ?? {}),
 			},
 		},
 		browser: {
@@ -321,11 +322,12 @@ export function getMemoryContextDetail(
 	memory: DashboardStartupStatus["checks"]["memory"],
 ): string {
 	// Prefer whichever store is actually enabled: the normalized
-	// tormentnexus default is always a truthy object (enabled: false) and
+	// Nexus default is always a truthy object (enabled: false) and
 	// would otherwise shadow real claudeMem seeding state.
+	const nexus = resolveNexusMemory(memory);
 	const claudeMem =
-		[memory.tormentnexus, memory.claudeMem].find((store) => store?.enabled) ??
-		memory.tormentnexus ??
+		[nexus, memory.claudeMem].find((store) => store?.enabled) ??
+		nexus ??
 		memory.claudeMem;
 
 	if (memory.ready) {

@@ -27,7 +27,7 @@ curl -fsSL https://hypernexus.site/install.sh | bash
 ```bash
 git clone https://gitlab.com/HyperNexusLLC/HyperNexus.git
 cd HyperNexus
-cd go && go build -o ../bin/hypernexus ./cmd/tormentnexus
+cd go && go build -o ../bin/hypernexus ./cmd/nexus
 cd ../apps/web && pnpm install && pnpm run build
 ```
 

@@ -1,111 +1,40 @@
 @echo off
-setlocal enabledelayedexpansion
-
-echo ========================================
-echo   HyperNexus / HyperNexus Build Script
-echo ========================================
-echo.
+setlocal
+cd /d "%~dp0"
 
 :menu
 echo Select edition to build:
-echo.
-echo   1. HyperNexus (Open Source)
-echo   2. HyperNexus (Corporate)
+echo   1. TormentNexus
+echo   2. HyperNexus
 echo   3. Both editions
 echo   4. Exit
-echo.
+set "CHOICE="
 set /p CHOICE="Enter choice (1-4): "
 
-if "%CHOICE%"=="1" goto build_hypernexus
-if "%CHOICE%"=="2" goto build_corporate
-if "%CHOICE%"=="3" goto build_both
-if "%CHOICE%"=="4" goto end
-echo Invalid choice. Please try again.
+if "%CHOICE%"=="1" goto torment
+if "%CHOICE%"=="2" goto hyper
+if "%CHOICE%"=="3" goto both
+if "%CHOICE%"=="4" exit /b 0
 goto menu
 
-:build_hypernexus
-echo.
-echo Building HyperNexus (Open Source Edition)...
-echo.
+:both
+call :build tormentnexus
+if errorlevel 1 exit /b 1
+:hyper
+call :build hypernexus /DCORPORATE=1
+exit /b %ERRORLEVEL%
 
-REM Get version
-for /f "tokens=*" %%v in ('type VERSION') do set VER=%%v
-echo Version: %VER%
+:torment
+call :build tormentnexus
+exit /b %ERRORLEVEL%
 
-REM Build Go binary
-echo Building Go kernel...
-cd go
-go build -ldflags "-s -w -X gitlab.com/HyperNexusLLC/HyperNexus/internal/buildinfo.Version=%VER% -X gitlab.com/HyperNexusLLC/HyperNexus/internal/config.DefaultEdition=hypernexus" -buildvcs=false -o ..\bin\hypernexus.exe ./cmd/tormentnexus
-if errorlevel 1 (
-    echo [FAIL] Go build failed
-    cd ..
-    exit /b 1
-)
-cd ..
-echo OK - bin\hypernexus.exe built
+:build
+set "HN_EDITION=%~1"
+node scripts\build-kernel.mjs
+if errorlevel 1 exit /b 1
 
-REM Build installer
-echo Building installer...
-cd installer
-makensis /DHYPERNEXUS=1 hypernexus.nsi
-if errorlevel 1 (
-    echo [FAIL] Installer build failed
-    cd ..
-    exit /b 1
-)
-cd ..
-echo OK - hypernexus-setup.exe created
-
-echo.
-echo ========================================
-echo   HyperNexus build complete!
-echo ========================================
-goto end
-
-:build_corporate
-echo.
-echo Building HyperNexus (Corporate Edition)...
-echo.
-
-REM Get version
-for /f "tokens=*" %%v in ('type VERSION') do set VER=%%v
-echo Version: %VER%
-
-REM Build Go binary
-echo Building Go kernel...
-cd go
-go build -ldflags "-s -w -X gitlab.com/HyperNexusLLC/HyperNexus/internal/buildinfo.Version=%VER% -X gitlab.com/HyperNexusLLC/HyperNexus/internal/config.DefaultEdition=hypernexus" -buildvcs=false -o ..\bin\hypernexus.exe ./cmd/tormentnexus
-if errorlevel 1 (
-    echo [FAIL] Go build failed
-    cd ..
-    exit /b 1
-)
-cd ..
-echo OK - bin\hypernexus.exe built
-
-REM Build installer
-echo Building installer...
-cd installer
-makensis /DCORPORATE=1 hypernexus.nsi
-if errorlevel 1 (
-    echo [FAIL] Installer build failed
-    cd ..
-    exit /b 1
-)
-cd ..
-echo OK - hypernexus-setup.exe created
-
-echo.
-echo ========================================
-echo   HyperNexus build complete!
-echo ========================================
-goto end
-
-:build_both
-call :build_hypernexus
-call :build_corporate
-goto end
-
-:end
-echo.
-pause
+pushd installer
+makensis %2 hypernexus.nsi
+set "RESULT=%ERRORLEVEL%"
+popd
+exit /b %RESULT%

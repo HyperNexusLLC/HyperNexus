@@ -18,7 +18,7 @@ import (
 // tool also works through the HTTP tool router (/api/agent/tool) used by the
 // harness adapters' mcp_call surfaces. Handlers are thin self-proxies onto the
 // kernel's own HTTP API — identical output to the stdio server implementations
-// in cmd/tormentnexus/mcp_server.go.
+// in cmd/nexus/mcp_server.go.
 
 // KernelBaseURL returns the kernel's own HTTP base URL for self-referential
 // tool proxies. HYPERNEXUS_URL wins; otherwise the default local endpoint.

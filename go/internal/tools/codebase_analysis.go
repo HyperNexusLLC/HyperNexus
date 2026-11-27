@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -211,7 +212,7 @@ func lightweightSymbolSearchCtx(ctx context.Context, query string, limit int) (T
 		"vendor": true, ".hypernexus": true, "dist": true, "build": true,
 		"target": true, ".cache": true, "lancedb": true, ".pi": true,
 		"coverage": true, "archive": true, "_disabled": true, "mcpimpl": true,
-		".tormentnexus": true, "bin": true,
+		config.NexusStateDirectory: true, config.LegacyNexusStateDirectory: true, "bin": true,
 	}
 	examined := 0
 	const maxExamined = 2000 // hard cap: broad queries must not walk the whole tree
@@ -347,4 +348,3 @@ func HandleRepographStats(ctx context.Context, args map[string]interface{}) (Too
 	})
 	return ok(string(raw))
 }
-

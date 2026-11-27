@@ -26,12 +26,15 @@ import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
 
-MEMORY_FILE = (
-    Path(__file__).parent.parent
-    / ".tormentnexus"
-    / "agent_memory"
-    / "memories.json"
+workspace_root = Path(__file__).parent.parent
+preferred_state_dir = workspace_root / ".nexus"
+legacy_state_dir = workspace_root / (".torment" + "nexus")
+state_dir = (
+    legacy_state_dir
+    if not preferred_state_dir.exists() and legacy_state_dir.is_dir()
+    else preferred_state_dir
 )
+MEMORY_FILE = state_dir / "agent_memory" / "memories.json"
 
 
 def load_memories():
