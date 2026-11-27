@@ -1,3 +1,8 @@
+# HANDOFF - Pi fact store recovered (2026-11-26, v1.0.85)
+- The Pi fact write failed while port 7778 refused connections. Launched the existing kernel with access to its user-profile lock. The live tool wrote multiline text with a backslash and a literal HTML entity, and FTS returned the exact text. The verification record was removed from L2.
+- The Pi extension now distinguishes connection failures, timeout, cancellation, and HTTP errors. Its existing write path and request payload are preserved. An ambiguous timeout or cancellation asks the caller to check memory before retrying.
+- The Windows HyperNexus-KernelWatchdog scheduled task was absent when queried. The running kernel was started manually.
+
 # HANDOFF - Directive re-run S1-S6: state restored, branches caught up (2026-11-16, v1.0.84) [muse-wonder-1.0 in muse-cli in C:\Users\hyper\workspace\HyperNexus on laptop]
 - **S1 Initialization**: FTS recall live (3 hits on the MCP-tools topic), `main` 0/0 vs gitlab at `06a0c7bfbe`, VERSION `1.0.84`, kernel `:7778` ok, dashboard `:7779` 200. Full status inventory via native tools all `success=true`: `system_status`, `observability_summary`, `mcp_status`, `harness_doctor`, `memory_stats`, `imported_sessions` (stats), `billing_status`. L2/FTS now 1,023 memories; RepoGraph 1,633 files; observability 0 errors.
 - **S2 Repo sanitization**: four local branches with 0 unique commits (`clean-main`, `feat/mimo-plugin-max-surface`, `fix/functionality-hardening`, `fix/test-local-embed`) were fast-forwarded to `main` and pushed to gitlab (all 0/0). `feature/cloud-dashboard-mcp-sse-*` (67 unique) stays archived per Milestone 6; `github/main` divergence (52/382) untouched pending owner decision. Submodules all at recorded commits.
