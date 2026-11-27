@@ -42,8 +42,8 @@ export default function NamespacesDashboard() {
     }, [refetch]);
 
     return (
-        <div className="p-8 space-y-8">
-            <div className="flex justify-between items-center">
+        <div className="p-4 sm:p-8 space-y-8">
+            <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                     <h1 className="text-3xl font-bold tracking-tight text-white">Namespaces</h1>
                     <p className="text-zinc-500">
@@ -58,7 +58,13 @@ export default function NamespacesDashboard() {
             </div>
 
             {isCreateOpen && (
-                <CreateNamespaceForm onSuccess={() => { setIsCreateOpen(false); refetch(); }} />
+                <CreateNamespaceForm
+                    onDismiss={() => setIsCreateOpen(false)}
+                    onSuccess={async () => {
+                        setIsCreateOpen(false);
+                        await refetch();
+                    }}
+                />
             )}
 
             <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
@@ -134,7 +140,10 @@ function NamespaceCard({ namespace, onUpdate }: { namespace: any; onUpdate: () =
     );
 }
 
-function CreateNamespaceForm({ onSuccess }: { onSuccess: () => void | Promise<void> }) {
+function CreateNamespaceForm({ onDismiss, onSuccess }: {
+    onDismiss: () => void;
+    onSuccess: () => void | Promise<void>;
+}) {
     const [formData, setFormData] = useState({
         name: '',
         description: '',
@@ -164,7 +173,7 @@ function CreateNamespaceForm({ onSuccess }: { onSuccess: () => void | Promise<vo
                     <div className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-purple-500/10 text-purple-400 border border-purple-500/20">
                         <Plus className="h-3 w-3" /> New Namespace
                     </div>
-                    <Button variant="ghost" size="sm" onClick={onSuccess} className="text-zinc-500 hover:text-white h-6 w-6 p-0 rounded-full">
+                    <Button type="button" variant="ghost" size="sm" aria-label="Close namespace form" onClick={onDismiss} className="text-zinc-500 hover:text-white h-6 w-6 p-0 rounded-full">
                         X
                     </Button>
                 </div>

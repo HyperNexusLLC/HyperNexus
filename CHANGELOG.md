@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.86] - 2026-11-27
+
+### Fixed
+
+- Restored the dashboard routes and MCP deep links. Inventory loading and failures no longer hide the MCP navigation, and the Tools tab can filter the inventory.
+- The account page uses the login session and links to live sign-in and pricing routes. Subscription operations require an authenticated session and enforce record ownership.
+- Restored the dashboard smoke command and updated the kernel endpoint sweep to check registered API paths and report unavailable integrations.
+- Fixed invalid Next.js route exports that blocked production type checks. Hax smoke tests now recognize POSIX shells using a working command and report a missing hax executable separately.
+
 ## [1.0.85] - 2026-11-26
 
 ### Fixed

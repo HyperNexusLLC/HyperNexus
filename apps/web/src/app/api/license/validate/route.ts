@@ -1,18 +1,10 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { licenses, devices, users } from "@/lib/schema";
-import { eq, and, gt } from "drizzle-orm";
-import crypto from "crypto";
-
-// Generate license key
-export function generateLicenseKey(): string {
-	const prefix = "HN";
-	const random = crypto.randomBytes(24).toString("hex").toUpperCase();
-	return `${prefix}-${random.slice(0, 8)}-${random.slice(8, 16)}-${random.slice(16, 24)}`;
-}
+import { licenses, devices } from "@/lib/schema";
+import { eq, and } from "drizzle-orm";
 
 // Validate license key
-export async function validateLicense(licenseKey: string, deviceId?: string) {
+async function validateLicense(licenseKey: string, deviceId?: string) {
 	const license = await db.query.licenses.findFirst({
 		where: eq(licenses.licenseKey, licenseKey),
 		with: { user: true },

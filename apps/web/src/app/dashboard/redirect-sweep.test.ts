@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveMcpTab } from "./mcp/page";
+import { resolveMcpTab } from "./mcp/tabs";
 
 // Milestone 7 redirect sweep: every legacy dashboard subpage is either a full
 // page or a RedirectPage whose target must actually exist — a home anchor, a
@@ -108,12 +108,16 @@ describe("dashboard redirect sweep", () => {
 			expect(realTabs).toContain(resolveMcpTab(name));
 		}
 		expect(resolveMcpTab("tools")).toBe("tools");
+		expect(resolveMcpTab("search")).toBe("tools");
+		expect(resolveMcpTab("catalog")).toBe("tools");
 		expect(resolveMcpTab("traffic")).toBe("traffic");
 		expect(resolveMcpTab("api-keys")).toBe("enclave");
 		expect(resolveMcpTab("namespaces")).toBe("namespaces");
 		expect(resolveMcpTab("scripts")).toBe("scripts");
 		expect(resolveMcpTab(null)).toBe("overview");
 		expect(resolveMcpTab("nonsense")).toBe("overview");
+		expect(resolveMcpTab("constructor")).toBe("overview");
+		expect(resolveMcpTab("__proto__")).toBe("overview");
 		for (const [page, target] of redirects) {
 			const tab = target.match(/^\/dashboard\/mcp\?tab=([a-z0-9-]+)$/i)?.[1];
 			if (tab) expect(legacy, `${page} -> ${target}`).toContain(tab);
