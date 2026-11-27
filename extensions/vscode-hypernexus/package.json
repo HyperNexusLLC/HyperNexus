@@ -2,7 +2,7 @@
   "name": "hypernexus",
   "displayName": "HyperNexus - Universal AI Control Plane",
   "description": "Persistent memory, MCP tool routing, and cross-client context sharing for all AI tools",
-  "version": "1.0.87",
+  "version": "1.0.88",
   "publisher": "hypernexus",
   "repository": {
     "type": "git",

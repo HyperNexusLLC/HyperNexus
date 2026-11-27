@@ -1,3 +1,6 @@
+# HANDOFF - Guide corrections (2026-11-27, v1.0.88)
+- Guide uses edition branding and links to sign-in. Settings and architecture pages describe current state paths. Dashboard suite passed 160 tests.
+
 # HANDOFF - Build editions (2026-11-27, v1.0.87)
 
 - Select the product edition with `HN_EDITION=hypernexus` or `HN_EDITION=tormentnexus` for the kernel, dashboard, and browser extension. Build the kernel via `pnpm build:kernel`.
