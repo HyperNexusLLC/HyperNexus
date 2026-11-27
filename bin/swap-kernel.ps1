@@ -116,8 +116,22 @@ try {
     }
 
     # --- 5. copy + verify ----------------------------------------------------
-    # Move-Item -Force cannot overwrite an existing exe on Windows; use copy.
-    cmd /c copy /Y "$Staged" "$Live" | Out-Null
+    # cmd /c copy /Y proved unreliable (silent no-op leaving the OLD exe in
+    # place, which then tripped the size check AND left the kernel DOWN since
+    # processes were already killed -- observed 2026-11-27). Copy-Item -Force
+    # overwrites reliably and throws on real failure; retry once for a
+    # transient lock (e.g. AV scanning the freshly built exe).
+    $copied = $false
+    for ($attempt = 1; $attempt -le 2 -and -not $copied; $attempt++) {
+        try {
+            Copy-Item -Force -ErrorAction Stop $Staged $Live
+            $copied = $true
+        } catch {
+            if ($attempt -eq 2) { throw }
+            Write-Step "copy attempt $attempt failed ($($_.Exception.Message)) -- retrying"
+            Start-Sleep -Seconds 2
+        }
+    }
     $liveSize = (Get-Item $Live).Length
     if ($liveSize -ne $stagedSize) {
         Write-Step "ERROR: size mismatch after copy (live=$liveSize staged=$stagedSize) -- staged binary left in place."

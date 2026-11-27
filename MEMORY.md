@@ -1,5 +1,11 @@
 ## Build edition and local state (2026-11-27)
 
+## swap-kernel.ps1 copy + consensus deep-dive (2026-11-27, v1.0.88)
+
+- **Never trust `cmd /c copy /Y` in swap-kernel.ps1**: on 2026-11-27 it silently left the OLD `bin/hypernexus.exe` in place (timestamp+size unchanged), tripping the size-mismatch check AFTER all kernel processes were killed — leaving the kernel DOWN. Use `Copy-Item -Force -ErrorAction Stop` (now fixed). If a swap reports "size mismatch after copy", the kernel is DOWN and the live exe is stale: manually `cp bin/hypernexus-new.exe bin/hypernexus.exe` then `Start-Process bin/hypernexus.exe -ArgumentList serve -WorkingDirectory <repo> -WindowStyle Hidden` with `HYPERNEXUS_WORKSPACE_ROOT` set to the repo root.
+- **Live kernel must match VERSION**: after v1.0.87 renamed `go/cmd/tormentnexus → go/cmd/nexus`, the live :7778 stayed at v1.0.84 until rebuilt this session. Rebuild via `pnpm build:kernel --output bin/hypernexus-new.exe`, then swap. Confirm `/health` reports the VERSION file's value.
+- **Cross-model consensus (muse.ai)**: the product's wedge is "flight recorder for AI coding sessions" (observation + audit + shared memory, replayable), not the 39-harness control-plane breadth. Dashboard consolidation (M1) + surface rationalization (M6) were over-invested polish on an unconnected data path; under-invested = the observation writer, purchase path, and commercial auth. Triage order: Node 26→22 PATH fix → legacy tRPC rewires → Reasonix battery → Nexus Mailroom (after purchase path) → harness GUI installs → VRL-1 parity (cut). Cheapest quality wins: honest empty states, time-to-first-observation onboarding, session replay timeline.
+
 HN_EDITION selects dashboard and browser extension branding. The kernel build command translates it to a Go build tag. Fixed state names use Nexus. When a canonical value or directory is absent, read the legacy location to keep existing settings and facts accessible.
 
 ## Dashboard route smoke checks (2026-11-27)
@@ -13,6 +19,7 @@ Pi sends structured facts to POST /api/memory/add. A refused connection on 7778 
 # MEMORY.md â€” Multi-Agent Insights
 
 ## Critical Architecture Lessons
+
 ### Watchdog-spawned dashboard is elevated; `next build` EBUSY + score-once tool ranking (`2026-11-16, v1.0.84`)
 
 - **Dashboard rebuild lock (`apps/web`)**: the `HyperNexus-KernelWatchdog` task runs Highest, so the dashboard it spawns (`_start_prod.bat` → standalone `server.js`) is elevated and cannot be stopped from a non-elevated shell (Stop-Process/taskkill/one-off Highest task all Access Denied). `npm run build` then fails `EBUSY rmdir .next-build\standalone\apps\web`. Correct deploy: owner stops the `:7779` PID elevated, builds, watchdog restarts `:7779`. Do not burn turns retrying unelevated stops.
@@ -97,6 +104,7 @@ Pi sends structured facts to POST /api/memory/add. A refused connection on 7778 
 - **Sandbox Git LFS bypass on Windows (`v1.0.58+`)**: `.gitattributes` routes `.tormentnexus/skills.db` and `data/*.db` through `git-lfs filter-process`, whose MSYS `sh.exe` helper fails (`0xC0000022`) inside restricted AppContainer sandboxes. Pass `-c core.hooksPath=NUL -c filter.lfs.process= -c filter.lfs.clean=cat -c filter.lfs.smudge=cat -c filter.lfs.required=false` for sandboxed `git status/diff/add/commit` while staging named source/doc files only.
 
 ## Critical Architecture Lessons
+
 ### Repo sync: working-tree regression + live-churn staging rule (2026-11-07, v1.0.30)
 
 - **Working tree can regress behind HEAD silently**: lane processes overwrote VERSION/buildinfo/35 package.jsons 1.0.29→1.0.28 and reverted CHANGELOG/HANDOFF/ROADMAP/TODO/SUBMODULES + dashboard decomposition + supervisor mapping. Always `git diff HEAD --stat` (excluding `.hypernexus/imported_sessions`) at sync start; restore regressions with `git checkout HEAD -- <paths>` before version-bumping.
@@ -115,6 +123,7 @@ Pi sends structured facts to POST /api/memory/add. A refused connection on 7778 
 - **Windows spawn quirk:** `spawnSync("opencode", ...)` without `shell:true` fails ENOENT/EINVAL — always use `shell:true` when probing opencode from node.
 - **Stale endpoint:** raw `/api/memory/stats` is 404 on kernel ≥1.0.23 — use `/api/agent-memory/stats` (200). MCP-router `memory_stats` via `/api/agent/tool` can exceed 90s under box saturation while direct endpoints stay fast; treat isolated battery FAILs under 100%-CPU load as flakes after one retry.
 - **CDP note:** Edge 9222 reachable but saturates; coordinate-then-verify, don't block turns on it.
+
 ### pi file-lane session: attestation root-cause proven live + parity/doc fixes (2026-10-31)
 
 - **Live proof in session `01a19137`:** 9 consecutive `client_attestation_denied` 403s with powershell+bash in the toolset (any prompt, even trivial); recovery on the exact turn they were removed (`toolsRemoved: powershell, bash`). Keep shell tools out of model-facing surfaces everywhere; use parity tools (read/edit/write/grep/find/ls, memory_*, mcp_*) with minimal descriptions (now a manifest contract rule).
@@ -135,6 +144,7 @@ Pi sends structured facts to POST /api/memory/add. A refused connection on 7778 
 **Codewhale bundle surfaces (verified max):** 11 commands, 4 skills (bundle + mirror), 2 agents (`.md` frontmatter, declared under `extensions.net.codewhale.agents.path`), 3 by-convention hooks (`.mjs`; no hook API in Codewhale). Installer ships all to project + global; `--check` enumerates every file. Battery T5 regex must exclude namespaced `hypernexus:begin:*` markers. Full battery 85/85 green.
 
 **cmd.exe chaining trap:** `;` and `&&` are NOT cmd separators — one statement per kernel-exec call; `node --check` files individually.
+
 ### Jcode HARNESS max-extent: native Meta OAuth + full HyperNexus surfaces (2026-10-28)
 
 **Two Meta routes, native first:** jcode SHIPS a native `muse-subscription` provider (device flow → jcode-owned `~/.jcode/muse_subscription.json`, conditional key re-mint; experimental flag `JCODE_EXPERIMENTAL_MUSE_SUBSCRIPTION=1`; contributor variant `muse-spark-1.3-contributor` is a deliberate selection, account catalog proves availability). That is Route 1 — no pi needed, nothing outside jcode. Route 2 (bridge/repair) is `addons/jcode/bin/meta-muse-key.mjs` (port of the droid minter: pi `meta.refresh` → `POST api.meta.ai/muse-code/key` → stdout key only, `--check` live-verified) + `meta-model.jcode.toml` custom `[providers.meta]` profile + `use-meta-model.ps1 -Bridge`. NEVER persist the minted key (~24h); NEVER read/print token contents (presence-checks + `--check` only — battery T16 asserts zero secret reads by scanning for `LLM|`/`dca:` patterns). Billing: passing turns ≠ billing receipts (MUSE_NATIVE_AUTH.md).
@@ -144,9 +154,10 @@ Pi sends structured facts to POST /api/memory/add. A refused connection on 7778 
 **Stdio merge-poll trap (measured twice, root-caused):** first `tools/list` on a fresh stdio process serves the 49-tool static fallback while the 58-tool upstream merge completes — and the merged cache is PER-PROCESS, so a throwaway warmup process cannot fix it (my first warmup attempt failed exactly this way: 99/109). Fix: poll `tools/list` in the SAME battery process to 55+ (up to ~90s on a saturated box) before asserting. Verified: direct stdio probes 58/58 every time; merged battery 109/109. Same class as the codewhale stale-binary trap: verify the RUNNING behavior, not the tree.
 
 **Scope discipline on a shared dirty tree:** HEAD added 9 stub harnesses + a sibling extended the jcode installer (4th skill/8 commands/2 hooks) in uncommitted changes. Built ONLY on top of the sibling's jcode work; touched nothing else (no kernel, no other harness). Per instructions: no commit/push unless asked.
+
 ### Droid (Factory HARNESS) Meta OAuth + Full Plugin (2026-10-28)
 
-**Native Meta OAuth in Droid:** pi auth.json meta credential is an OAuth pair (refresh = identity token, access = ~24h minted key); pi re-mints via POST https://api.meta.ai/muse-code/key (identity NOT renewable - 401/403 from mint means /login meta again). Droid BYOK only knows static apiKey or apiKeyHelper, so addons/droid/bin/meta-muse-key.mjs replays pi's mint (refresh to key, stdout only) and ~/.factory/settings.json uses apiKeyHelper - auto-refresh on TTL + after 401. Never put the minted key in settings (dies in ~24h). Model id custom:Meta-Muse-Spark-1.3-Contributor-0, provider generic-chat-completion-api, base https://api.meta.ai/v1, context 1M.
+**Native Meta OAuth in Droid:** pi auth.json meta credential is an OAuth pair (refresh = identity token, access = ~24h minted key); pi re-mints via POST <https://api.meta.ai/muse-code/key> (identity NOT renewable - 401/403 from mint means /login meta again). Droid BYOK only knows static apiKey or apiKeyHelper, so addons/droid/bin/meta-muse-key.mjs replays pi's mint (refresh to key, stdout only) and ~/.factory/settings.json uses apiKeyHelper - auto-refresh on TTL + after 401. Never put the minted key in settings (dies in ~24h). Model id custom:Meta-Muse-Spark-1.3-Contributor-0, provider generic-chat-completion-api, base <https://api.meta.ai/v1>, context 1M.
 
 **Droid plugin surface (max possible):** plugin bundle (plugin.json + mcp.json stdio hypernexus mcp + 8 hooks.json events) + 3 skills + 11 /hn-* commands + 2 droids (mcpServers scoping) + 1 output style; marketplace/ is GENERATED (gitignored, rebuilt by install.mjs). Installed user-scope as hypernexus@marketplace; droid mcp list shows 58 tools connected.
 
@@ -155,7 +166,6 @@ Pi sends structured facts to POST /api/memory/add. A refused connection on 7778 
 **Stale-endpoint trap (recurring):** shared-manifest docs still cite /api/memory/stats, /api/routes, /api/memory/update, /api/memory/delete, /api/code/repomap - none published; real memory-stats route is /api/agent-memory/stats. Always verify against the live kernel before baking a route into a new harness adapter.
 
 **Droid CLI quirks:** droid exec without --auto refuses MCP-write turns (needs --auto high here); plugin marketplace add prints a spurious ENOENT log error yet registers fine (marketplace list is ground truth); droid --version/--help hang under load - use plugin list / mcp list instead.
-
 
 ### Jcode Harness Integration + MCP Stdio Resilience (2026-10-20)
 
@@ -319,7 +329,7 @@ Memories should be stored both:
 
 ## 2026-10-19 �?" v1.0.14 OpenCode Extension Session Observations
 
-- **OpenCode V2 plugin gotchas** (source of truth: https://opencode.ai/v2/docs/build/plugins):
+- **OpenCode V2 plugin gotchas** (source of truth: <https://opencode.ai/v2/docs/build/plugins>):
   - `Skill.Info` schema **requires `path`** — omitting it fails the skill transform and OpenCode **disables the entire plugin** (`disabled plugin after transform failure state=skill`). Always materialize SKILL.md and pass `path` + `content`.
   - Any transform schema failure disables the whole plugin, not just that registration. Validate every editor.add() payload against the documented shape (tool: name/description/input/options/execute; worktree: id/create/remove/list).
   - Plugin `options.baseUrl` does NOT reach tool executors automatically — `tool.run()` calls module-level helpers. Keep a module-level `RUNTIME_BASE` updated in `setup()`/`server()`.
@@ -383,18 +393,17 @@ Memories should be stored both:
 - **Stale-binary regression trap (hit live)**: a sibling's 14:09 swap replaced the v1.0.21 kernel with a build compiled from a PRE-commit source state (reported v1.0.20, lacked the busy_timeout fix). After ANY swap on this shared box, byte-verify the running exe: `[Text.Encoding]::ASCII.GetString(ReadAllBytes(exe))` and check for a fix-unique string (e.g. `busy_timeout(20000)`) + the version — `/health` alone can't tell you what's inside.
 - **httpapi suite outgrew the go-test default**: `go test ./internal/httpapi/` now needs `-timeout 30m` (907s on a loaded box; was 92s at v1.0.18). Root cause of the growth: each test spins a full kernel (mesh UDP discovery, gossip, A2A broker/heartbeat, supervisor monitor, skillregistry loops) and those goroutines are never stopped on test end — ~45k goroutines accumulated over one run. Fix direction: t.Cleanup/Shutdown for httpapi.New's background services.
 
+## 2026-10-28 codex-harness tooling notes
 
-
-
-## 2026-10-28 codex-harness tooling notes 
-- exec wrapper: always shell cmd + tty false (PTY spawn wedges); integer params serialize as floats (write_stdin/yield_time unusable); never use double-quote in cmd; escape < > & and double %% in echo text; start /b unreliable; semicolon is NOT a cmd separator. 
-- echo digit-before-redirect trap: (echo 1.0.22) parens form for VERSION-style writes. 
-- TOML single-quoted literal strings dodge the no-double-quote limit and are semantically identical. 
-- muse.ai CDP page ids rotate between sessions; always re-list 9222/json/list before sending; verify via innerText.indexOf round trip. 
-- codex install.mjs deliberately never writes config keys that already exist (no markers in user config); uninstall only removes managed blocks. 
+- exec wrapper: always shell cmd + tty false (PTY spawn wedges); integer params serialize as floats (write_stdin/yield_time unusable); never use double-quote in cmd; escape < > & and double %% in echo text; start /b unreliable; semicolon is NOT a cmd separator.
+- echo digit-before-redirect trap: (echo 1.0.22) parens form for VERSION-style writes.
+- TOML single-quoted literal strings dodge the no-double-quote limit and are semantically identical.
+- muse.ai CDP page ids rotate between sessions; always re-list 9222/json/list before sending; verify via innerText.indexOf round trip.
+- codex install.mjs deliberately never writes config keys that already exist (no markers in user config); uninstall only removes managed blocks.
 
 ### Maki HARNESS Integration + native Meta OAuth (2026-10-29)
-**Double-load trap:** global + project init.lua BOTH execute in one maki session; every register_* (provider/tool/slot) throws on second load. maki sandboxes _G readonly, so no sentinel flags there — use pcall-skip on duplicate registration (meta_oauth) + get_tool probe early-return (hypernexus.lua). Was: provider meta already registered; then slot hypernexus.render already declared.
+
+**Double-load trap:** global + project init.lua BOTH execute in one maki session; every register_* (provider/tool/slot) throws on second load. maki sandboxes_G readonly, so no sentinel flags there — use pcall-skip on duplicate registration (meta_oauth) + get_tool probe early-return (hypernexus.lua). Was: provider meta already registered; then slot hypernexus.render already declared.
 **No python/luac on box PATH:** manifest/TOML checks run via node (tomllib absent); Lua syntax validated by live maki headless load instead.
 **Kernel contention signal:** /health instant while /api/system/overview + /api/mcp/status + /api/billing/status time out 45-60s = serialized SQLite handler pile-up under sibling load (same as hax lane). Battery kfetch needs 45s timeout + 8s-backoff retries.
 
@@ -403,7 +412,6 @@ Memories should be stored both:
 **Upgrade (`addons/codex/`):** 8 -> 13 hn-* commands (+hn-plan/hn-remember/hn-restore/hn-auth/hn-models, matching opencode 13); +read-only `hypernexus-researcher` agent (claude-code 2-agent pattern); 18 skills total in CODEX_HOME. Fixed Freebuff copy-paste in all codex skills/commands/hooks docs -> Codex wording. Installer `COMMANDS` 13 + `AGENTS` array + overlay lists all. Battery `bin/test-codex-ext.mjs` expanded to 25 checks (config/wire-responses/no-active-node_repl/sources/overlay-13/mint/kernel/MCP-probe/proxy-inference).
 
 **Live proofs (kernel 1.0.22, mint OK):** battery 25/25; proxy `POST /v1/responses` with parity-only `code_interpreter` tool -> HTTP 200, no `client_attestation_denied`; `codex exec --disable shell_tool --disable unified_exec --disable goals` on `meta/muse-spark-1.3-contributor` -> exact `PONG` (reasoning low). 403 root cause stands: shell-named tools + codex `request_user_input`/`get/create/update_goal` trip Meta attestation; kernel `stripAttestationTools` + `retryBodyForDenied` strips on retry as backstop. Keep `node_repl` out of Meta-path CODEX_HOME (recursive-schema 400).
-
 
 ## 2026-11-03 multi-harness sweep (v1.0.25)
 
@@ -443,31 +451,26 @@ Memories should be stored both:
 
 - freebuff dual-model launcher (2026-11-05): META_MODEL env override both routes; PSParser 0 errors.
 
-
 - crush dual-model installer+launcher (2026-11-05): META_MODEL env override; installer registers spark+wonder, large/small follow META_MODEL; PSParser 0 errors, node --check clean.
-
 
 - droid dual-model installer (2026-11-05): META_MODEL env override; spark+wonder custom models registered, session default follows META_MODEL when unset; node --check clean.
 
-
 - hax dual-model installer (2026-11-05): META_MODEL env override; meta preset follows env + pinned meta-wonder preset; node --check clean, install --check + idempotence green.
-
 
 - reasonix dual-model launcher (2026-11-05): META_MODEL env override both routes; provider lists spark+wonder; PSParser 0, node --check clean.
 
-
 - open-interpreter dual-model launcher (2026-11-05): META_MODEL env override both routes via OPENAI_MODEL; PSParser 0 errors.
 
-
 - grok dual-model launcher (2026-11-05): META_MODEL env override both routes via OPENAI_MODEL; PSParser 0 errors.
-
 
 - pi dual-model verifier+check (2026-11-05): META_MODEL env override with actual-vs-expected intent enforcement in both ps1 and install.mjs; default path OK, wonder-mismatch FAIL verified live; battery 10/10.
 - copilot slot audit (2026-11-05): no code change by design — Meta terms prohibit pi-subscription relay into Copilot; launcher fails closed (b0edae04b); battery 18/18.
 - copilot-cli dual-model launcher (2026-11-05): META_MODEL intent export; live mint OK; battery 12/12; PSParser 0.
 - opencode dual-model (2026-11-05): launcher both routes + installer seeds/backfills both models + jsonc sample; battery 9/9; temp-project round-trip green; kernel lists spark only (wonder pending upstream).
 - codex-gui swarm verify (2026-11-05): wonder pinned, mint live, battery 8/8, .codex-gui/ drift fixed via reinstall; memory STORE 200 + FTS OK, semantic search slow under load (flake).
+
 ## 2026-11-07 - kernel search hang root cause (codex-gui lane)
+
 - handleMemorySearch (go/internal/httpapi/missing_handlers.go:28): callUpstreamJSON memory.query via interop.CallTRPCProcedure (no own timeout) then Ollama-backed VectorStore.SemanticSearch; either blocks past 45s. FTS fast but omits fresh facts. facts/add fine. Shared-kernel rebuild/restart NOT done (other sessions live); bus adapted instead (FTS-first + SKIP).
 - Box discipline re-verified: one light command per turn, heavy ops background-to-file, llama-server BelowNormal.
 
