@@ -1088,13 +1088,33 @@ export default function (pi: ExtensionAPI) {
       importance: Type.Optional(Type.Number({ description: "0..1 importance (default 0.6)" })),
     }),
     async execute(_toolCallId, params, signal) {
-      const ok = await tnOk("/api/memory/add", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: params.content, category: params.kind ?? "fact", tags: params.tags ?? [], importance: params.importance ?? 0.6, timestamp: now() }),
-      }, signal);
-      return ok
-        ? { content: [{ type: "text", text: "Stored fact." }], structuredContent: { ok: true } }
-        : { content: [{ type: "text", text: "Store failed (kernel busy/timed out). Retry." }], isError: true, structuredContent: { ok: false } };
+      let errorMessage: string;
+      try {
+        const response = await tnFetchWithTimeout("/api/memory/add", TN_TIMEOUT_MS, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            content: params.content,
+            category: params.kind ?? "fact",
+            tags: params.tags ?? [],
+            importance: params.importance ?? 0.6,
+            timestamp: now(),
+          }),
+        }, signal);
+        if (response.ok) {
+          return { content: [{ type: "text", text: "Stored fact." }], structuredContent: { ok: true } };
+        }
+        errorMessage = `Kernel returned HTTP ${response.status} for the fact write.`;
+      } catch (error) {
+        if (signal?.aborted) {
+          errorMessage = "Fact write canceled. Check memory before retrying.";
+        } else if (error instanceof Error && error.name === "TimeoutError") {
+          errorMessage = "Fact write timed out. Check memory before retrying.";
+        } else {
+          errorMessage = `Could not reach the HyperNexus kernel at ${TN_BASE}. Check that the local kernel is running.`;
+        }
+      }
+      return { content: [{ type: "text", text: errorMessage }], isError: true, structuredContent: { ok: false } };
     },
   });
 

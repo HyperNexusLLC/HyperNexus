@@ -1,3 +1,7 @@
+## Pi fact-store diagnostics (2026-11-26)
+
+Pi sends structured facts to POST /api/memory/add. A refused connection on 7778 previously surfaced as a kernel-busy timeout. Check /health first. A launch from a sandbox may fail because the kernel lock lives under the user profile. Timeout and cancellation can occur after the server commits a write, so check memory before retrying.
+
 # MEMORY.md â€” Multi-Agent Insights
 
 ## Critical Architecture Lessons

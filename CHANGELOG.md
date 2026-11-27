@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.85] - 2026-11-26
+
+### Fixed
+
+- Pi fact storage reports kernel connection failures, timeouts, cancellations, and HTTP errors separately. Timeout and cancellation messages advise checking memory before retrying.
+
 ## [1.0.84] - 2026-11-15
 
 ### Changed (2026-11-16, Muse)
