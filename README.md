@@ -39,13 +39,25 @@ scripts/        Build, version sync (sync-versions.mjs), priority (set-llm-prior
 
 ## Build & Run
 
+Build paths use the neutral Nexus name. `HN_EDITION` selects the labels and kernel executable for a build. It accepts `hypernexus` (the default) or `tormentnexus`. Use the same setting for the kernel and dashboard.
+
+```bash
+HN_EDITION=hypernexus pnpm build:kernel
+HN_EDITION=hypernexus pnpm -C apps/web build
+
+HN_EDITION=tormentnexus pnpm build:kernel
+HN_EDITION=tormentnexus pnpm -C apps/web build
+```
+
+On PowerShell, set `$env:HN_EDITION = 'tormentnexus'` before running the commands. A direct Go build selects that edition with `-tags tormentnexus`. The neutral build entry is `./cmd/nexus`.
+
 Go sidecar (Go 1.25+):
 
 ```bash
 # Windows: build.bat stamps VERSION into bin/hypernexus.exe
 # Cross-platform / manual build:
 cd go
-go build -ldflags "-s -w -X gitlab.com/HyperNexusLLC/HyperNexus/internal/buildinfo.Version=$(cat ../VERSION)" -buildvcs=false -o ../bin/hypernexus ./cmd/tormentnexus
+go build -ldflags "-s -w -X gitlab.com/HyperNexusLLC/HyperNexus/internal/buildinfo.Version=$(cat ../VERSION)" -buildvcs=false -o ../bin/hypernexus ./cmd/nexus
 ```
 
 Web dashboard (Node 20+ & pnpm 10+):

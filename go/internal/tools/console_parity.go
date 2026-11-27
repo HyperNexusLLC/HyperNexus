@@ -14,10 +14,10 @@ import (
 // This file completes stdio↔router tool parity: every tool the stdio MCP server
 // advertises now also works through the HTTP tool router (/api/agent/tool).
 // UI-automation tools mirror the PowerShell implementations in
-// cmd/tormentnexus/mcp_server.go exactly; kernel-data tools self-proxy onto the
+// cmd/nexus/mcp_server.go exactly; kernel-data tools self-proxy onto the
 // kernel's own HTTP API.
 
-// SupervisorSettings mirrors cmd/tormentnexus.SupervisorSettings (file-backed at
+// SupervisorSettings mirrors cmd/nexus.SupervisorSettings (file-backed at
 // ~/.hypernexus/supervisor-settings.json with the same defaults).
 type SupervisorSettings struct {
 	BumpText           string   `json:"bumpText"`
@@ -72,7 +72,7 @@ func saveSupervisorSettings(s SupervisorSettings) error {
 	return os.WriteFile(path, data, 0644)
 }
 
-// escapeSendKeys mirrors cmd/tormentnexus.escapeSendKeys.
+// escapeSendKeys mirrors cmd/nexus.escapeSendKeys.
 func escapeSendKeys(s string) string {
 	s = strings.ReplaceAll(s, "+", "{+}")
 	s = strings.ReplaceAll(s, "^", "{^}")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,7 @@ import (
 
 // TN-native memory tool handlers.
 // These use GlobalVectorStore directly — same backend as the pi extension's tn_memory_store tool
-// and the /api/memory/add HTTP endpoint, plus lightweight merge of .tormentnexus/agent_memory/memories.json
+// and the /api/memory/add HTTP endpoint, plus lightweight merge of the Nexus state directory
 // so offline scripts/memory_local.py entries are visible in search_memory.
 
 type localScriptMemoryEntry struct {
@@ -84,7 +85,7 @@ func loadSingleLocalMemoriesFile(p string) []localScriptMemoryEntry {
 func loadLocalScriptMemories() []localScriptMemoryEntry {
 	root := strings.TrimSpace(os.Getenv("HYPERNEXUS_WORKSPACE_ROOT"))
 	if root == "" {
-		root = strings.TrimSpace(os.Getenv("TORMENTNEXUS_WORKSPACE_ROOT"))
+		root = strings.TrimSpace(config.NexusEnv("WORKSPACE_ROOT"))
 	}
 	if root == "" {
 		if cwd, cwdErr := os.Getwd(); cwdErr == nil {
@@ -95,7 +96,7 @@ func loadLocalScriptMemories() []localScriptMemoryEntry {
 		return nil
 	}
 	primary := loadSingleLocalMemoriesFile(filepath.Join(root, ".hypernexus", "agent_memory", "memories.json"))
-	legacy := loadSingleLocalMemoriesFile(filepath.Join(root, ".tormentnexus", "agent_memory", "memories.json"))
+	legacy := loadSingleLocalMemoriesFile(filepath.Join(config.NexusStateDir(root), "agent_memory", "memories.json"))
 	if len(primary) == 0 {
 		return legacy
 	}
@@ -322,7 +323,7 @@ func HandleSearchMemory(ctx context.Context, args map[string]interface{}) (ToolR
 		filtered = append(filtered, r)
 	}
 
-	// Merge matching local script memories (.tormentnexus/agent_memory/memories.json) if space remains
+	// Merge matching local script memories (the Nexus state directory) if space remains
 	total := results.Total
 	if offset == 0 && len(filtered) < limit {
 		qLower := strings.ToLower(strings.TrimSpace(query))

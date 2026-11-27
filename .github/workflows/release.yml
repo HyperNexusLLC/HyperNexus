@@ -60,9 +60,10 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: |
-          VERSION=${GITHUB_REF#refs/tags/v}
-          go build -ldflags="-s -w -X main.version=$VERSION" \
-            -o hypernexus${{ matrix.ext }} ./cmd/hypernexus
+          VERSION=$(cat VERSION)
+          cd go
+          go build -buildvcs=false -ldflags="-s -w -X gitlab.com/HyperNexusLLC/HyperNexus/internal/buildinfo.Version=$VERSION" \
+            -o ../hypernexus${{ matrix.ext }} ./cmd/nexus
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -101,12 +102,10 @@ jobs:
 
       - name: Create TormentNexus extension
         run: |
-          cp -r extensions/vscode-hypernexus extensions/vscode-tormentnexus
-          cd extensions/vscode-tormentnexus
-          # Update branding
-          sed -i 's/hypernexus/tormentnexus/g' package.json
-          sed -i 's/HyperNexus/TormentNexus/g' package.json
-          sed -i 's/HyperNexus LLC/TormentNexus LLC/g' package.json
+          cd extensions/vscode-nexus
+          npm ci
+          npm run compile
+          npm pkg set 'displayName=TormentNexus - Universal AI Control Plane'
           npx vsce package --allow-missing-releases
 
       - name: Upload HyperNexus extension
@@ -118,8 +117,8 @@ jobs:
       - name: Upload TormentNexus extension
         uses: actions/upload-artifact@v4
         with:
-          name: vscode-tormentnexus
-          path: extensions/vscode-tormentnexus/*.vsix
+          name: vscode-nexus
+          path: extensions/vscode-nexus/*.vsix
 
   # ============================================================
   # BUILD INSTALLERS
@@ -211,7 +210,7 @@ jobs:
       - name: Download TormentNexus extension
         uses: actions/download-artifact@v4
         with:
-          name: vscode-tormentnexus
+          name: vscode-nexus
           path: ./extensions
 
       - name: Publish to VS Code Marketplace
@@ -219,14 +218,14 @@ jobs:
           VSCE_TOKEN: ${{ secrets.VSCE_TOKEN }}
         run: |
           npx vsce publish --pat $VSCE_TOKEN -i extensions/vscode-hypernexus/*.vsix || true
-          npx vsce publish --pat $VSCE_TOKEN -i extensions/vscode-tormentnexus/*.vsix || true
+          npx vsce publish --pat $VSCE_TOKEN -i extensions/vscode-nexus/*.vsix || true
 
       - name: Publish to Open VSX
         env:
           OVSX_TOKEN: ${{ secrets.OVSX_TOKEN }}
         run: |
           npx ovsx publish --pat $OVSX_TOKEN -i extensions/vscode-hypernexus/*.vsix || true
-          npx ovsx publish --pat $OVSX_TOKEN -i extensions/vscode-tormentnexus/*.vsix || true
+          npx ovsx publish --pat $OVSX_TOKEN -i extensions/vscode-nexus/*.vsix || true
 
   # ============================================================
   # CREATE RELEASE
@@ -266,7 +265,7 @@ jobs:
 
           # Copy extensions
           cp artifacts/vscode-hypernexus/*.vsix release/
-          cp artifacts/vscode-tormentnexus/*.vsix release/
+          cp artifacts/vscode-nexus/*.vsix release/
 
           # Copy installers
           cp artifacts/installer-*/* release/ 2>/dev/null || true

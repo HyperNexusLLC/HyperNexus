@@ -4,7 +4,7 @@ import { Type } from "typebox";
 const TN_BASE = "http://127.0.0.1:7778";
 
 /**
- * tormentnexus pi extension v4
+ * Nexus Pi extension v4
  *
  * Full bridge: pi ↔ HyperNexus
  * ───────────────────────────────────────────
@@ -508,7 +508,7 @@ export default function (pi: ExtensionAPI) {
         summary: summaryParts.length > 0 ? summaryParts.join("\n") : `Compaction (${reason})`,
         firstKeptEntryId: preparation.firstKeptEntryId,
         tokensBefore: preparation.tokensBefore,
-        details: { enrichedBy: "tormentnexus-l2", reason, timestamp: now() },
+        details: { enrichedBy: "nexus-l2", reason, timestamp: now() },
       },
     };
   });

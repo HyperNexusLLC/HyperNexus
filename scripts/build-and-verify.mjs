@@ -6,7 +6,7 @@
  * Usage: node scripts/build-and-verify.mjs [--skip-go] [--skip-dashboard] [--skip-restart]
  */
 
-import { execSync, spawn } from "node:child_process";
+import { execSync, spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -18,6 +18,10 @@ const skipRestart = args.has("--skip-restart");
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const VERSION = readFileSync(path.join(repoRoot, "VERSION"), "utf-8").trim();
+const alternateEdition = process.env.HN_EDITION?.trim().toLowerCase() === "tormentnexus";
+const productName = alternateEdition ? "TormentNexus" : "HyperNexus";
+const kernelName = alternateEdition ? "tormentnexus" : "hypernexus";
+const kernelPath = path.join(repoRoot, "bin", kernelName + (process.platform === "win32" ? ".exe" : ""));
 
 function log(msg) {
 	console.log(`[build] ${msg}`);
@@ -46,12 +50,13 @@ async function waitForHealth(url, timeoutMs = 30000) {
 }
 
 async function main() {
-	log(`Building HyperNexus v${VERSION}`);
+	log(`Building ${productName} v${VERSION}`);
 
 	// 1. Go kernel
 	if (!skipGo) {
 		log("=== Building Go kernel ===");
-		run("cd go && go build -o tormentnexus.exe ./cmd/tormentnexus", { continueOnError: true });
+		const build = spawnSync(process.execPath, ["scripts/build-kernel.mjs"], { cwd: repoRoot, stdio: "inherit" });
+		if (build.status !== 0) process.exit(build.status ?? 1);
 	}
 
 	// 2. Dashboard
@@ -77,7 +82,7 @@ async function main() {
 		// Start Go kernel
 		run("powershell -Command \"Get-NetTCPConnection -LocalPort 7778 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force }\"", { continueOnError: true });
 		await new Promise(r => setTimeout(r, 1000));
-		spawn("go/tormentnexus.exe", [], { detached: true, stdio: "ignore", cwd: repoRoot }).unref();
+		spawn(kernelPath, ["serve"], { detached: true, stdio: "ignore", cwd: repoRoot }).unref();
 		
 		// Start Dashboard (cmd /c sets PORT env reliably on Windows)
 		spawn("cmd", ["/c", "set PORT=7779&& set NODE_ENV=production&& node .next-build/standalone/apps/web/server.js"], {
@@ -100,7 +105,7 @@ async function main() {
 	log(`Dashboard: ${dashOk ? "✅ OK" : "❌ FAILED"}`);
 	
 	if (goOk && dashOk) {
-		log(`\n✅ Build complete — HyperNexus v${VERSION} running`);
+		log(`\n✅ Build complete — ${productName} v${VERSION} running`);
 		log(`   Go kernel: http://127.0.0.1:7778`);
 		log(`   Dashboard: http://127.0.0.1:7779/dashboard`);
 	} else {

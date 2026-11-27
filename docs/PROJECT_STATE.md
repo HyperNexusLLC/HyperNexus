@@ -22,7 +22,7 @@ HyperNexus is a **Universal AI Control Plane** that combines:
 
 ### Backend (Go)
 
-- **Main Kernel:** `go/cmd/tormentnexus/` - Port 7778
+- **Main Kernel:** `go/cmd/nexus/` - Port 7778
 - **Cloud Server:** `go/cmd/cloud/` - Port 7780
 - **Features:** 446 HTTP handlers, goroutines, sqlite-vec, knowledge graph
 

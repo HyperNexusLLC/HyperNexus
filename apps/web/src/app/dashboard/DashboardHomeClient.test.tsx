@@ -1,3 +1,4 @@
+import { productBrand } from "../../lib/product-brand";
 import { describe, expect, it, vi } from 'vitest';
 import { renderToReadableStream, renderToStaticMarkup } from 'react-dom/server';
 
@@ -374,7 +375,7 @@ describe('DashboardHomeClient', () => {
   it('renders live dashboard panels from tRPC hook data', async () => {
     const html = await renderSettledHtml(<DashboardHomeClient />);
 
-    expect(html).toContain('TORMENTNEXUS');
+    expect(html).toContain(productBrand.name.toUpperCase());
     expect(html).toContain('Mission Control');
     expect(html).toContain('Cognitive Memory Engines');
     expect(html).toContain('Native Go MCP Orchestration');

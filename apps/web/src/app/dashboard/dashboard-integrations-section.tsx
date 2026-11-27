@@ -120,7 +120,7 @@ export function DashboardIntegrationsSection({
 											CDP channels.
 										</p>
 										<div className="text-[10px] text-slate-500 font-mono">
-											Path: apps/tormentnexus-extension
+											Path: apps/nexus-extension
 										</div>
 									</div>
 									<div className="border border-slate-850 bg-zinc-955 p-3 rounded-lg flex flex-col justify-between space-y-1.5">

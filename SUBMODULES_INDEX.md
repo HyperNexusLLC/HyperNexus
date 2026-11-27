@@ -32,7 +32,7 @@ The following legacy submodules have been removed from `.gitmodules` as fully re
 ```
 tormentnexus/
 ├── go/                      # Go sidecar (kernel, control plane, tools)
-│   ├── cmd/tormentnexus/    # Main binary
+│   ├── cmd/nexus/    # Main binary
 │   ├── internal/
 │   │   ├── controlplane/   # HTTP API server (Fiber)
 │   │   ├── memorystore/    # Vector DB, caching, reinforcement

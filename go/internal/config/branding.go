@@ -11,7 +11,8 @@ import (
 type Edition string
 
 const (
-	EditionHyperNexus Edition = "hypernexus" // Open source, free edition
+	EditionHyperNexus   Edition = "hypernexus"
+	EditionTormentNexus Edition = "tormentnexus"
 )
 
 // BrandingConfig holds all branding-related configuration
@@ -19,7 +20,7 @@ type BrandingConfig struct {
 	// Edition determines the product branding and behavior
 	Edition Edition `json:"edition"`
 
-	// ProductName is the display name (HyperNexus or HyperNexus)
+	// ProductName is the edition's display name.
 	ProductName string `json:"product_name"`
 
 	// CompanyName is the company/organization name
@@ -68,36 +69,24 @@ func SetBranding(cfg *BrandingConfig) {
 	currentConfig = cfg
 }
 
-// GetProductName returns the display name based on corporate mode
+// GetProductName returns the current edition's display name.
 func GetProductName() string {
-	if IsCorporateMode() {
-		return "HyperNexus"
-	}
-	return "TormentNexus"
+	return GetBranding().ProductName
 }
 
-// GetCompanyName returns the company name based on corporate mode
+// GetCompanyName returns the current edition's company name.
 func GetCompanyName() string {
-	if IsCorporateMode() {
-		return "HyperNexus Corp"
-	}
-	return "TormentNexus Team"
+	return GetBranding().CompanyName
 }
 
-// GetDashboardTitle returns the dashboard title based on corporate mode
+// GetDashboardTitle returns the current edition's dashboard title.
 func GetDashboardTitle() string {
-	if IsCorporateMode() {
-		return "HyperNexus Dashboard"
-	}
-	return "TormentNexus Dashboard"
+	return GetBranding().DashboardTitle
 }
 
-// GetTrayTooltip returns the tray tooltip based on corporate mode
+// GetTrayTooltip returns the current edition's tray tooltip.
 func GetTrayTooltip() string {
-	if IsCorporateMode() {
-		return "HyperNexus (Running)"
-	}
-	return "TormentNexus (Running)"
+	return GetBranding().TrayTooltip
 }
 
 // IsCorporateMode returns true if running in HyperNexus corporate mode
@@ -110,32 +99,32 @@ func IsCloudConnected() bool {
 	return GetBranding().CloudEndpoint != ""
 }
 
-// loadBrandingConfig loads branding configuration from file or detects from environment
+// loadBrandingConfig applies settings from the selected edition's config directory.
 func loadBrandingConfig() *BrandingConfig {
-	// Try to load from config file
-	cfg, err := loadFromFile()
-	if err == nil {
+	defaults := HyperNexusBranding()
+	if buildEdition == EditionTormentNexus {
+		defaults = tormentNexusBranding()
+	}
+	if cfg, err := loadFromFile(defaults); err == nil {
 		return cfg
 	}
-
-	// Try to detect from environment variable
-	if edition := os.Getenv("HN_EDITION"); edition != "" {
-		if edition == "hypernexus" || edition == "corporate" {
-			return HyperNexusCorporateBranding()
-		}
+	if edition := os.Getenv("HN_EDITION"); buildEdition == EditionHyperNexus && (edition == "hypernexus" || edition == "corporate") {
+		return HyperNexusCorporateBranding()
 	}
+	return defaults
+}
 
-	// Try to detect from config directory name
-	homeDir, _ := os.UserHomeDir()
-	if homeDir != "" {
-		hyperNexusDir := filepath.Join(homeDir, ".hypernexus")
-		if _, err := os.Stat(hyperNexusDir); err == nil {
-			return HyperNexusBranding()
-		}
+func tormentNexusBranding() *BrandingConfig {
+	const name = "TormentNexus"
+	return &BrandingConfig{
+		Edition:        EditionTormentNexus,
+		ProductName:    name,
+		CompanyName:    name + " Team",
+		TrayTooltip:    name + " (Running)",
+		DashboardTitle: name + " Dashboard",
+		ConfigDir:      "." + string(EditionTormentNexus),
+		RegistryKey:    name,
 	}
-
-	// Default to HyperNexus (open source)
-	return HyperNexusBranding()
 }
 
 // HyperNexusBranding returns branding for the open source edition
@@ -167,34 +156,21 @@ func HyperNexusCorporateBranding() *BrandingConfig {
 	}
 }
 
-// loadFromFile loads branding configuration from the config file
-func loadFromFile() (*BrandingConfig, error) {
+// loadFromFile reads the selected edition's settings over its defaults.
+func loadFromFile(defaults *BrandingConfig) (*BrandingConfig, error) {
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
 	}
-
-	// Check for HyperNexus config
-	hyperNexusConfig := filepath.Join(homeDir, ".hypernexus", "branding.json")
-	if _, err := os.Stat(hyperNexusConfig); err == nil {
-		return loadFromPath(hyperNexusConfig)
-	}
-
-	return nil, os.ErrNotExist
-}
-
-// loadFromPath loads branding configuration from a specific file path
-func loadFromPath(path string) (*BrandingConfig, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(filepath.Join(homeDir, defaults.ConfigDir, "branding.json"))
 	if err != nil {
 		return nil, err
 	}
-
-	var cfg BrandingConfig
+	cfg := *defaults
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, err
 	}
-
+	cfg.Edition = defaults.Edition
 	return &cfg, nil
 }
 

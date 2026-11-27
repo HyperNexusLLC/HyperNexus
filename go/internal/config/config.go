@@ -79,7 +79,7 @@ func DefaultWorkspaceRoot() string {
 	configured := os.Getenv("HYPERNEXUS_WORKSPACE_ROOT")
 	if configured == "" {
 		// Backward-compat: some installs (older MiMoCode configs) set the legacy name.
-		configured = os.Getenv("TORMENTNEXUS_WORKSPACE_ROOT")
+		configured = NexusEnv("WORKSPACE_ROOT")
 	}
 	if configured != "" {
 		return configured

@@ -31,9 +31,9 @@ services:
     environment:
       - NODE_ENV=production
       - NEXT_PUBLIC_API_URL=http://sidecar-${TENANT_ID}:7778
-      - TORMENTNEXUS_TN_KERNEL_URL=http://sidecar-${TENANT_ID}:7778
-      - TORMENTNEXUS_TRPC_UPSTREAM=http://sidecar-${TENANT_ID}:7778/trpc
-      - TORMENTNEXUS_GO_API_BASE=http://sidecar-${TENANT_ID}:7778
+      - NEXUS_TN_KERNEL_URL=http://sidecar-${TENANT_ID}:7778
+      - NEXUS_TRPC_UPSTREAM=http://sidecar-${TENANT_ID}:7778/trpc
+      - NEXUS_GO_API_BASE=http://sidecar-${TENANT_ID}:7778
       - PORT=7779
     ports:
       - "127.0.0.1:${TENANT_PORT}:7779"

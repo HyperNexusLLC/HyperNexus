@@ -100,7 +100,8 @@ type TelemetryWindowPreset = 'all' | '5m' | '15m' | '1h' | '24h';
 type TelemetrySourceFilter = 'all' | 'runtime-search' | 'cached-ranking' | 'live-aggregator';
 type TelemetryTriagePreset = 'errors-now' | 'runtime-failures' | 'load-incidents' | 'hydration-failures' | 'live-aggregator-focus';
 
-const TELEMETRY_FILTERS_STORAGE_KEY = 'tormentnexus.mcp.search.telemetryFilters.v1';
+const TELEMETRY_FILTERS_STORAGE_KEY = 'nexus.mcp.search.telemetryFilters.v1';
+const LEGACY_TELEMETRY_FILTERS_STORAGE_KEY = 'torment' + TELEMETRY_FILTERS_STORAGE_KEY;
 const TELEMETRY_TYPE_QUERY_KEY = 'telemetryType';
 const TELEMETRY_STATUS_QUERY_KEY = 'telemetryStatus';
 const TELEMETRY_WINDOW_QUERY_KEY = 'telemetryWindow';
@@ -463,7 +464,8 @@ function SearchDashboard() {
         }
 
         try {
-            const raw = window.localStorage.getItem(TELEMETRY_FILTERS_STORAGE_KEY);
+            const raw = window.localStorage.getItem(TELEMETRY_FILTERS_STORAGE_KEY) ??
+                window.localStorage.getItem(LEGACY_TELEMETRY_FILTERS_STORAGE_KEY);
             if (!raw) {
                 return;
             }
@@ -629,6 +631,7 @@ function SearchDashboard() {
 
         try {
             window.localStorage.removeItem(TELEMETRY_FILTERS_STORAGE_KEY);
+            window.localStorage.removeItem(LEGACY_TELEMETRY_FILTERS_STORAGE_KEY);
         } catch {
             // Ignore local storage cleanup errors.
         }
@@ -1665,7 +1668,7 @@ function SearchDashboard() {
                             <textarea
                                 value={jsoncDraft}
                                 onChange={(event) => setJsoncDraft(event.target.value)}
-                                title="Edit the HyperNexus MCP JSONC configuration. Changes are saved to the HyperNexus config mcp.jsonc file (typically ~/.tormentnexus/mcp.jsonc)."
+                                title="Edit the HyperNexus MCP JSONC configuration. Changes are saved to the active Nexus configuration directory."
                                 aria-label="MCP JSONC configuration editor"
                                 className="w-full h-48 bg-zinc-950 border border-zinc-800 rounded-md p-3 font-mono text-xs text-zinc-200 outline-none"
                                 spellCheck={false}

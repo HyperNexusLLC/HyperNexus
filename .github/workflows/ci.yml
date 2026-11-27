@@ -31,7 +31,7 @@ jobs:
 
       - name: Build kernel
         working-directory: go
-        run: go build -buildvcs=false -o ../bin/hypernexus-test.exe ./cmd/tormentnexus/
+        run: go build -buildvcs=false -o ../bin/hypernexus-test.exe ./cmd/nexus/
 
       - name: Run unit tests
         working-directory: go
@@ -55,7 +55,7 @@ jobs:
           package-manager-cache: false
 
       - name: Build supervisor
-        working-directory: packages/tormentnexus-supervisor
+        working-directory: packages/nexus-supervisor
         run: |
           npm ci
           npx tsc

@@ -27,7 +27,7 @@ pnpm install
 ```bash
 cd go
 # Version-stamped kernel build (single version source: repo-root VERSION file)
-go build -ldflags "-s -w -X gitlab.com/HyperNexusLLC/HyperNexus/internal/buildinfo.Version=$(cat ../VERSION)" -buildvcs=false -o ../bin/hypernexus-new.exe ./cmd/tormentnexus
+go build -ldflags "-s -w -X gitlab.com/HyperNexusLLC/HyperNexus/internal/buildinfo.Version=$(cat ../VERSION)" -buildvcs=false -o ../bin/hypernexus-new.exe ./cmd/nexus
 go build -o ../bin/hypernexus-cloud ./cmd/cloud
 ```
 

@@ -10,7 +10,7 @@ import (
 	"github.com/sashabaranov/go-openai"
 	"gitlab.com/HyperNexusLLC/HyperNexus/foundation/adapters"
 	"gitlab.com/HyperNexusLLC/HyperNexus/tools"
-	hypernexus "gitlab.com/HyperNexusLLC/HyperNexus/tormentnexus"
+	hypernexus "gitlab.com/HyperNexusLLC/HyperNexus/nexus"
 )
 
 type Agent struct {

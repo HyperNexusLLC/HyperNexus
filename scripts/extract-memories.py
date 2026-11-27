@@ -13,7 +13,7 @@ from datetime import datetime
 MEMORIES_PATH = r"C:/Users/hyper/.tormentnexus/agent_memory/memories.json"
 L3_DB_PATH = r"C:/Users/hyper/.tormentnexus/l3_cold_archive.db"
 BRAIN_LOG = r"C:/Users/hyper/workspace/tormentnexus/.memory/branches/main/log.md"
-SESSION_DB = r"C:/Users/hyper/workspace/tormentnexus/go/tormentnexus.db"
+SESSION_DB = r"C:/Users/hyper/workspace/tormentnexus/go/nexus.db"
 
 print("=" * 60)
 print("Memory Extraction & Merge Tool")

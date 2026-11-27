@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
 	"io"
 	"net/http"
 	"os"
@@ -177,7 +178,7 @@ var grepSkipDirs = map[string]bool{
 	".git": true, ".hg": true, ".svn": true,
 	"node_modules": true, ".next": true, ".next-dev": true, ".next-build": true,
 	".turbo": true, "dist": true, "build": true, "target": true, "coverage": true,
-	"vendor": true, ".hypernexus": true, ".tormentnexus": true, ".venv": true,
+	"vendor": true, ".hypernexus": true, config.NexusStateDirectory: true, config.LegacyNexusStateDirectory: true, ".venv": true,
 	"venv": true, "__pycache__": true, "lancedb": true, ".cache": true,
 	"archive": true, "bin": true, "mcpimpl": true, "_disabled": true, "_pending": true,
 }
@@ -283,7 +284,7 @@ func HandleRepomap(ctx context.Context, args map[string]interface{}) (ToolRespon
 		// from bin/, so "." would map the wrong directory.
 		baseDir = os.Getenv("HYPERNEXUS_WORKSPACE_ROOT")
 		if baseDir == "" {
-			baseDir = os.Getenv("TORMENTNEXUS_WORKSPACE_ROOT")
+			baseDir = config.NexusEnv("WORKSPACE_ROOT")
 		}
 		if baseDir == "" {
 			baseDir = "."

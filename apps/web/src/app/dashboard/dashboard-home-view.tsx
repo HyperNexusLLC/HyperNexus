@@ -1,3 +1,4 @@
+import type { NexusMemoryState } from "@/lib/nexus-memory";
 import {
 	getGroupedStartupBlockingReasons,
 	getPrioritizedStartupBlockingReasons,
@@ -143,18 +144,8 @@ export interface DashboardStartupStatus {
 				missingSections?: string[];
 				lastUpdatedAt?: string | null;
 			};
-			tormentnexus?: {
-				ready?: boolean;
-				enabled?: boolean;
-				storeExists?: boolean;
-				storePath?: string | null;
-				totalEntries?: number;
-				sectionCount?: number;
-				defaultSectionCount?: number;
-				presentDefaultSectionCount?: number;
-				missingSections?: string[];
-				lastUpdatedAt?: string | null;
-			};
+			nexus?: NexusMemoryState;
+			tormentnexus?: NexusMemoryState;
 		};
 		browser: {
 			ready: boolean;

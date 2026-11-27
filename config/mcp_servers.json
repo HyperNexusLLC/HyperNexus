@@ -33,10 +33,10 @@
     "env": {},
     "enabled": true
   },
-  "tormentnexus-supervisor": {
+  "nexus-supervisor": {
     "command": "node",
     "args": [
-      "C:\\Users\\hyper\\workspace\\tormentnexus\\packages\\tormentnexus-supervisor\\dist\\index.js"
+      "packages/nexus-supervisor/dist/index.js"
     ],
     "env": {
       "NODE_ENV": "production"
