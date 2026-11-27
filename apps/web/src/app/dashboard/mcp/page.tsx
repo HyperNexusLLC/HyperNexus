@@ -1,52 +1,14 @@
 "use client";
 
 import { Suspense, useState, useEffect } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { resolveMcpTab } from "./tabs";
 import ApiKeysDashboard from "./api-keys/view";
 import NamespacesDashboard from "./namespaces/view";
 import EndpointsDashboard from "./endpoints/view";
 import PoliciesDashboard from "./policies/view";
 import ToolSetsDashboard from "./tool-sets/view";
 import ScriptsDashboard from "./scripts/view";
-
-export type McpTab =
-	| "overview"
-	| "tools"
-	| "traffic"
-	| "enclave"
-	| "namespaces"
-	| "endpoints"
-	| "policies"
-	| "tool-sets"
-	| "scripts";
-
-// Legacy /dashboard/mcp/* subpages redirect here with ?tab=<name>; map
-// every legacy name onto a real tab so deep links land on the feature
-// itself instead of silently showing overview. The enclave, namespaces,
-// endpoints, policies, tool-sets, and scripts tabs mount the views that
-// were rewired to kernel REST (they were previously unreachable).
-const MCP_TAB_ALIASES: Record<string, McpTab> = {
-	tools: "tools",
-	"ai-tools": "tools",
-	inspector: "tools",
-	alwaysOn: "tools",
-	"always-on": "tools",
-	traffic: "traffic",
-	observability: "traffic",
-	audit: "traffic",
-	"api-keys": "enclave",
-	enclave: "enclave",
-	namespaces: "namespaces",
-	endpoints: "endpoints",
-	policies: "policies",
-	"tool-sets": "tool-sets",
-	scripts: "scripts",
-};
-
-export function resolveMcpTab(param: string | null): McpTab {
-	if (param && param in MCP_TAB_ALIASES) return MCP_TAB_ALIASES[param];
-	return "overview";
-}
 
 interface McpServer {
 	name: string;
@@ -75,6 +37,16 @@ interface McpTraffic {
 	response?: string;
 }
 
+async function fetchInventory<T>(path: string, signal: AbortSignal): Promise<T[]> {
+	const response = await fetch(path, { signal });
+	if (!response.ok) throw new Error(`Inventory request failed (HTTP ${response.status})`);
+	const payload = await response.json();
+	if (payload?.success === false || !Array.isArray(payload?.data)) {
+		throw new Error("Inventory response is unavailable");
+	}
+	return payload.data;
+}
+
 export default function McpDashboard() {
 	return (
 		<Suspense fallback={<div style={{ padding: "2rem", textAlign: "center", color: "#a1a1aa" }}>Loading MCP dashboard...</div>}>
@@ -84,79 +56,60 @@ export default function McpDashboard() {
 }
 
 function McpDashboardContent() {
-	const router = useRouter();
 	const searchParams = useSearchParams();
 	const [servers, setServers] = useState<McpServer[]>([]);
 	const [tools, setTools] = useState<McpTool[]>([]);
 	const [traffic, setTraffic] = useState<McpTraffic[]>([]);
+	const [toolSearch, setToolSearch] = useState("");
 	const [loading, setLoading] = useState(true);
-	const [activeTab, setActiveTab] = useState<McpTab>(() =>
-		resolveMcpTab(searchParams.get("tab")),
-	);
+	const [serversUnavailable, setServersUnavailable] = useState(false);
+	const [toolsUnavailable, setToolsUnavailable] = useState(false);
+	const activeTab = resolveMcpTab(searchParams.get("tab"));
+	const showInventory = activeTab === "overview" || activeTab === "tools";
+	const query = toolSearch.trim().toLowerCase();
+	const visibleTools = query
+		? tools.filter((tool) =>
+			[tool.name, tool.description, tool.source].some((value) =>
+				value?.toLowerCase().includes(query),
+			),
+		)
+		: tools;
 
 	useEffect(() => {
-		setActiveTab(resolveMcpTab(searchParams.get("tab")));
-	}, [searchParams]);
-
-	useEffect(() => {
-		loadMcpData();
-		const interval = setInterval(loadMcpData, 30000); // Refresh every 30s
-		return () => clearInterval(interval);
+		try {
+			const savedTraffic = JSON.parse(localStorage.getItem("mcp_traffic") || "[]");
+			if (Array.isArray(savedTraffic)) setTraffic(savedTraffic);
+		} catch {
+			// Local storage may be blocked or contain an older saved format.
+		}
 	}, []);
 
-	async function loadMcpData() {
-		try {
-			// Load MCP status
-			const statusRes = await fetch("/api/go/api/mcp/status");
-			if (statusRes.ok) {
-				const statusData = await statusRes.json();
-				// Parse status data
-			}
+	useEffect(() => {
+		if (!showInventory) return;
+		const controller = new AbortController();
 
-			// Load servers
-			const serversRes = await fetch("/api/go/api/mcp/servers/runtime");
-			if (serversRes.ok) {
-				const serversData = await serversRes.json();
-				setServers(serversData.data || []);
-			}
+		async function loadInventory() {
+			const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
+			const [serverResult, toolResult] = await Promise.allSettled([
+				fetchInventory<McpServer>("/api/go/api/mcp/servers/runtime", signal),
+				fetchInventory<McpTool>("/api/go/api/mcp/tools", signal),
+			]);
+			if (controller.signal.aborted) return;
 
-			// Load tools
-			const toolsRes = await fetch("/api/go/api/mcp/tools");
-			if (toolsRes.ok) {
-				const toolsData = await toolsRes.json();
-				setTools(toolsData.data || []);
-			}
-
-			// Load traffic (from local storage or API)
-			const savedTraffic = localStorage.getItem("mcp_traffic");
-			if (savedTraffic) {
-				setTraffic(JSON.parse(savedTraffic));
-			}
-		} catch (err) {
-			console.error("Failed to load MCP data:", err);
-		} finally {
+			if (serverResult.status === "fulfilled") setServers(serverResult.value);
+			if (toolResult.status === "fulfilled") setTools(toolResult.value);
+			setServersUnavailable(serverResult.status === "rejected");
+			setToolsUnavailable(toolResult.status === "rejected");
 			setLoading(false);
 		}
-	}
 
-	function addTrafficEntry(entry: Omit<McpTraffic, "id" | "timestamp">) {
-		const newEntry: McpTraffic = {
-			...entry,
-			id: crypto.randomUUID(),
-			timestamp: new Date().toISOString(),
+		void loadInventory();
+		const interval = setInterval(loadInventory, 30_000);
+		return () => {
+			controller.abort();
+			clearInterval(interval);
 		};
-		const updated = [newEntry, ...traffic].slice(0, 100); // Keep last 100
-		setTraffic(updated);
-		localStorage.setItem("mcp_traffic", JSON.stringify(updated));
-	}
-
-	if (loading) {
-		return (
-			<div style={{ padding: "2rem", textAlign: "center", color: "#a1a1aa" }}>
-				Loading MCP dashboard...
-			</div>
-		);
-	}
+	}, [showInventory]);
 
 	return (
 		<div style={{ maxWidth: 1200, margin: "0 auto", padding: "2rem" }}>
@@ -172,9 +125,11 @@ function McpDashboardContent() {
 				{([["overview", "overview"], ["tools", "tools"], ["traffic", "traffic"], ["enclave", "Enclave & Keys"], ["namespaces", "namespaces"], ["endpoints", "endpoints"], ["policies", "policies"], ["tool-sets", "Tool Sets"], ["scripts", "scripts"]] as const).map(([tab, label]) => (
 					<button
 						key={tab}
+						aria-pressed={activeTab === tab}
 						onClick={() => {
-						setActiveTab(tab);
-						router.replace(`/dashboard/mcp?tab=${tab}`);
+							const url = new URL(window.location.href);
+							url.searchParams.set("tab", tab);
+							window.history.replaceState(null, "", url);
 					}}
 						style={{
 							padding: "0.5rem 1rem",
@@ -192,6 +147,10 @@ function McpDashboardContent() {
 				))}
 			</div>
 
+			{showInventory && loading && <p role="status">Loading MCP inventory…</p>}
+			{showInventory && toolsUnavailable && <p role="status">Could not refresh MCP tools.</p>}
+			{activeTab === "overview" && serversUnavailable && <p role="status">Could not refresh MCP servers.</p>}
+
 			{/* Overview Tab */}
 			{activeTab === "overview" && (
 				<div>
@@ -199,19 +158,19 @@ function McpDashboardContent() {
 					<div
 						style={{
 							display: "grid",
-							gridTemplateColumns: "repeat(4, 1fr)",
+							gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 10rem), 1fr))",
 							gap: "1rem",
 							marginBottom: "2rem",
 						}}
 					>
 						<StatCard
 							label="MCP Servers"
-							value={servers.length.toString()}
+							value={loading || serversUnavailable ? "—" : String(servers.length)}
 							color="#22c55e"
 						/>
 						<StatCard
 							label="Available Tools"
-							value={tools.length.toString()}
+							value={loading || toolsUnavailable ? "—" : String(tools.length)}
 							color="#3b82f6"
 						/>
 						<StatCard
@@ -240,7 +199,7 @@ function McpDashboardContent() {
 						}}
 					>
 						<h2 style={{ marginBottom: "1rem" }}>Connected Servers</h2>
-						{servers.length === 0 ? (
+						{servers.length === 0 && !loading && !serversUnavailable ? (
 							<p style={{ color: "#a1a1aa" }}>No MCP servers connected</p>
 						) : (
 							<div style={{ display: "grid", gap: "0.75rem" }}>
@@ -398,16 +357,31 @@ function McpDashboardContent() {
 						}}
 					>
 						<h2 style={{ marginBottom: "1rem" }}>
-							Available MCP Tools ({tools.length})
+							Available MCP Tools{!loading && !toolsUnavailable && ` (${tools.length})`}
 						</h2>
+						<label className="mb-4 block max-w-sm">
+							<span className="mb-1 block text-sm font-medium">Filter tools</span>
+							<input
+								type="search"
+								value={toolSearch}
+								onChange={(event) => setToolSearch(event.target.value)}
+								className="w-full rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2"
+							/>
+						</label>
+						{!loading && !toolsUnavailable && tools.length === 0 && (
+							<p style={{ color: "#a1a1aa" }}>No MCP tools available</p>
+						)}
+						{tools.length > 0 && visibleTools.length === 0 && (
+							<p role="status">No tools match your filter.</p>
+						)}
 						<div
 							style={{
 								display: "grid",
-								gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))",
+								gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 300px), 1fr))",
 								gap: "1rem",
 							}}
 						>
-							{tools.map((tool) => (
+							{visibleTools.map((tool) => (
 								<div
 									key={tool.name}
 									style={{
@@ -416,7 +390,7 @@ function McpDashboardContent() {
 										padding: "1rem",
 									}}
 								>
-									<div style={{ fontWeight: 600, marginBottom: "0.25rem" }}>
+									<div style={{ fontWeight: 600, marginBottom: "0.25rem", overflowWrap: "anywhere" }}>
 										{tool.name}
 									</div>
 									<div

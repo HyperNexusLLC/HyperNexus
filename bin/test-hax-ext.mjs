@@ -204,15 +204,11 @@ check("scratch-get round-trips", sg.ok && JSON.stringify(sg.json).includes("ping
 
 console.log("=== H8: turn scripts ===");
 function skip(name, reason) { console.log(`  SKIP  ${name} — ${reason}`); }
-// sh resolution: PATH first, else the MSYS sh that hax itself requires
-// (hax.cmd execs through C:\Users\hyper\tools\msys64). No shell at all → SKIP.
+// Prefer the shell used by hax.cmd on Windows, then check the shell on PATH.
 const MSYS_SH = "C:\\Users\\hyper\\tools\\msys64\\usr\\bin\\sh.exe";
-let SH = "sh";
-try { execFileSync(SH, ["--version"], { encoding: "utf8", timeout: 15000 }); }
-catch {
-  try { execFileSync(MSYS_SH, ["--version"], { encoding: "utf8", timeout: 15000 }); SH = MSYS_SH; }
-  catch { SH = null; }
-}
+const SH = [MSYS_SH, "sh"].find((candidate) =>
+  spawnSync(candidate, ["-c", "exit 0"], { stdio: "ignore", timeout: 15000 }).status === 0,
+);
 function sh(script, args) {
   try {
     const out = execFileSync(SH, [path.join(REPO_ROOT, "addons", "hax", "scripts", script), ...args],
@@ -225,14 +221,14 @@ function shProbe(cmd) {
   // that cannot run). The scripts need working python3 + head.
   const probes = {
     python3: `python3 -c "import json,sys,urllib.request;print('dep-ok')"`,
-    head: `head --version`,
+    head: `printf '%s\\n' 'dep-ok' | head -n 1`,
   };
   try {
     const out = execFileSync(SH, ["-c", probes[cmd]], { encoding: "utf8", timeout: 30000 });
-    return cmd === "python3" ? out.includes("dep-ok") : true;
+    return out.includes("dep-ok");
   } catch { return false; }
 }
-const shDeps = ["python3", "head"].filter((c) => !shProbe(c));
+const shDeps = SH ? ["python3", "head"].filter((command) => !shProbe(command)) : [];
 if (!SH) {
   for (const n of ["meta-env.sh exports key", "hn-prime.sh emits prime", "hn-turn.sh pre emits context", "hn-turn.sh post persists", "hn-turn.sh compact persists handoff"]) skip(n, "no sh interpreter on this box (scripts are POSIX sh)");
 } else if (shDeps.length) {
@@ -260,8 +256,13 @@ console.log("=== H9: live hax runs (meta/muse-spark-1.3-contributor) ===");
 // MSYS sh that hax.cmd itself uses (SH resolved in H8 above).
 function shQuote(a) { return `'${String(a).replace(/'/g, `'\\''`)}'`; }
 function repoPosix() { const p = REPO_ROOT.replace(/\\/g, "/"); const m = p.match(/^([A-Za-z]):\/(.*)$/); return m ? `/${m[1].toLowerCase()}/${m[2]}` : p; }
+const haxAvailable = SH && spawnSync(SH, ["-lc", "command -v hax"], {
+  stdio: "ignore",
+  timeout: 15000,
+}).status === 0;
 function haxRun(args) {
   if (!SH) return { ok: false, out: "HAX_NOSHELL" };
+  if (!haxAvailable) return { ok: false, out: "HAX_NOTINSTALLED" };
   // 2>&1 inside sh: hax prints banner/footer/model text on stderr, which
   // execFileSync would otherwise drop on the success path.
   const cmd = `cd ${shQuote(repoPosix())} && exec hax ${args.map(shQuote).join(" ")} 2>&1`;
@@ -278,6 +279,7 @@ function live(name, args, want, detailLen = 60) {
   // runs SKIP on this key; a PAYG key would exercise them. Any OTHER error
   // still fails loudly below.
   if (!r.ok && /HAX_NOSHELL/.test(r.out)) { skip(name, "no sh interpreter to launch hax on this box"); return; }
+  if (!r.ok && /HAX_NOTINSTALLED/.test(r.out)) { skip(name, "hax is unavailable in the selected shell"); return; }
   // hax renders the policy denial as prose (no JSON code on stdout). Match
   // regardless of exit code: the denial is about the request, not the run.
   if (/client_attestation_denied|billed to a Muse Code subscription/.test(r.out)) { skip(name, "Meta subscription-key policy denies shell-tool requests from non-Muse clients"); return; }
