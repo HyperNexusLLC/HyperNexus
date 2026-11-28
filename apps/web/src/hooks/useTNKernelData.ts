@@ -53,6 +53,23 @@ async function fetchKernel<T>(path: string, init?: RequestInit): Promise<T | nul
   }
 }
 
+/** Fetch raw JSON (no {success,data} envelope) — for endpoints that return
+ * their payload at the top level, e.g. /api/native/healer/vault → {count,totalCount,records}. */
+async function fetchKernelRaw(path: string, init?: RequestInit): Promise<any | null> {
+  try {
+    const url = kernelUrl(path);
+    const res = await fetch(url, {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(5000),
+      ...init,
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 // Types — mirror the DashboardHomeView interfaces so we can slot data in
 // ────────────────────────────────────────────────────────────────────────────
@@ -216,6 +233,9 @@ export interface TNKernelDashboardData {
   providers: GoProviderSummary[];
   fallbackChain: GoFallbackSummary[];
   sessions: GoSessionSummary[];
+  traffic: any[];
+  healerHistory: any[];
+  healerVaultCount: number | null;
   goVersion: string | null;
   connected: boolean;
   lastFetchedAt: number | null;
@@ -228,6 +248,9 @@ const EMPTY_DASHBOARD: TNKernelDashboardData = {
   providers: [],
   fallbackChain: [],
   sessions: [],
+  traffic: [],
+  healerHistory: [],
+  healerVaultCount: null,
   goVersion: null,
   connected: false,
   lastFetchedAt: null,
@@ -250,6 +273,9 @@ export function useTNKernelDashboard(pollIntervalMs = 5000): TNKernelDashboardDa
       sessions,
       healthData,
       healthFallback,
+      traffic,
+      healerHistory,
+      healerVault,
     ] = await Promise.all([
       fetchKernel<GoMCPStatus>('/api/mcp/status'),
       fetchKernel<GoStartupStatus>('/api/startup/status'),
@@ -258,6 +284,9 @@ export function useTNKernelDashboard(pollIntervalMs = 5000): TNKernelDashboardDa
       fetchKernel<{ count: number; sessions: GoSessionSummary[] }>('/api/native/session/list'),
       fetchKernel<any>('/api/health'),
       fetchKernel<any>('/health'),
+      fetchKernel<any[]>('/api/mcp/traffic'),
+      fetchKernel<any[]>('/api/healer/history'),
+      fetchKernelRaw('/api/native/healer/vault'),
     ]);
 
     // Use /api/health result, fall back to /health (older binaries)
@@ -289,6 +318,10 @@ export function useTNKernelDashboard(pollIntervalMs = 5000): TNKernelDashboardDa
       providers,
       fallbackChain,
       sessions: parsedSessions,
+      traffic: Array.isArray(traffic) ? traffic : [],
+      healerHistory: Array.isArray(healerHistory) ? healerHistory : [],
+      healerVaultCount:
+        typeof healerVault?.totalCount === 'number' ? healerVault.totalCount : null,
       goVersion: effectiveHealth?.version ?? null,
       connected,
       lastFetchedAt: Date.now(),
