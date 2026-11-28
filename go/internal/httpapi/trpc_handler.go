@@ -304,13 +304,102 @@ func getCompatRoute(procedurePath string, input map[string]any) string {
 		}
 		return fmt.Sprintf("/api/memory/search?query=%s&limit=%d", url.QueryEscape(query), limit)
 	case "memory.searchObservations":
-		return "/api/memory/observations/search"
+		query := ""
+		limit := 10
+		namespace := ""
+		mType := ""
+		if input != nil {
+			if qVal, ok := input["query"]; ok {
+				if qStr, ok := qVal.(string); ok {
+					query = qStr
+				}
+			}
+			if lVal, ok := input["limit"]; ok {
+				if lNum, ok := lVal.(float64); ok {
+					limit = int(lNum)
+				}
+			}
+			if nsVal, ok := input["namespace"]; ok {
+				if nsStr, ok := nsVal.(string); ok {
+					namespace = nsStr
+				}
+			}
+			if tVal, ok := input["type"]; ok {
+				if tStr, ok := tVal.(string); ok {
+					mType = tStr
+				}
+			}
+		}
+		q := url.Values{}
+		q.Set("query", query)
+		q.Set("limit", strconv.Itoa(limit))
+		if namespace != "" {
+			q.Set("namespace", namespace)
+		}
+		if mType != "" {
+			q.Set("type", mType)
+		}
+		return "/api/memory/observations/search?" + q.Encode()
 	case "memory.searchUserPrompts":
-		return "/api/memory/user-prompts/search"
+		query := ""
+		limit := 10
+		role := ""
+		if input != nil {
+			if qVal, ok := input["query"]; ok {
+				if qStr, ok := qVal.(string); ok {
+					query = qStr
+				}
+			}
+			if lVal, ok := input["limit"]; ok {
+				if lNum, ok := lVal.(float64); ok {
+					limit = int(lNum)
+				}
+			}
+			if rVal, ok := input["role"]; ok {
+				if rStr, ok := rVal.(string); ok {
+					role = rStr
+				}
+			}
+		}
+		q := url.Values{}
+		q.Set("query", query)
+		q.Set("limit", strconv.Itoa(limit))
+		if role != "" {
+			q.Set("role", role)
+		}
+		return "/api/memory/user-prompts/search?" + q.Encode()
 	case "memory.searchMemoryPivot":
-		return "/api/memory/pivot/search"
+		query := ""
+		limit := 10
+		if input != nil {
+			if qVal, ok := input["query"]; ok {
+				if qStr, ok := qVal.(string); ok {
+					query = qStr
+				}
+			}
+			if lVal, ok := input["limit"]; ok {
+				if lNum, ok := lVal.(float64); ok {
+					limit = int(lNum)
+				}
+			}
+		}
+		return fmt.Sprintf("/api/memory/pivot/search?query=%s&limit=%d", url.QueryEscape(query), limit)
 	case "memory.searchSessionSummaries":
-		return "/api/memory/session-summaries/search"
+		query := ""
+		limit := 10
+		if input != nil {
+			if qVal, ok := input["query"]; ok {
+				if qStr, ok := qVal.(string); ok {
+					query = qStr
+				}
+			}
+			if lVal, ok := input["limit"]; ok {
+				if lNum, ok := lVal.(float64); ok {
+					limit = int(lNum)
+				}
+			}
+		}
+		return fmt.Sprintf("/api/memory/session-summaries/search?query=%s&limit=%d", url.QueryEscape(query), limit)
 	}
 	return ""
 }
