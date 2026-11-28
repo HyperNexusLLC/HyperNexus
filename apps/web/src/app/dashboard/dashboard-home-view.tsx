@@ -14,6 +14,7 @@ import {
 	getStartupBlockingReasons,
 } from "./dashboard-startup-blocking";
 import { trpc } from "../../utils/trpc";
+import { useBrowserStatus } from "../../hooks/use-startup-status";
 import { useState } from "react";
 import ProviderAuthBillingMatrix from "./billing/view";
 import CommandDashboard from "./command/view";
@@ -393,9 +394,9 @@ export function DashboardHomeView({
 	children,
 }: DashboardHomeViewProps) {
 	// --- INTEGRATION HUB & TARGET SURFACES ---
-	const browserStatusQuery = trpc.browser.status.useQuery(undefined, {
-		refetchInterval: 10000,
-	});
+	// trpc.browser.status is -32601 (dead); useBrowserStatus already falls back
+	// to the Go kernel's /api/browser/status REST endpoint.
+	const browserStatusQuery = useBrowserStatus(10000);
 	const toolsClient = trpc.tools as any;
 	const installArtifactsQuery = toolsClient?.detectInstallSurfaces?.useQuery
 		? toolsClient.detectInstallSurfaces.useQuery(undefined, {
