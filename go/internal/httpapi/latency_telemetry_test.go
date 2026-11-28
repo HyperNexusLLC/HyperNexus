@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/memorystore"
 )
 
 func TestLatencyTelemetryAndPostWriteCacheHit(t *testing.T) {
@@ -104,6 +105,11 @@ func TestPreindexedAgentMemorySearchAndIncrementalWrite(t *testing.T) {
 	srv := New(cfg, stubDetector{})
 	defer srv.Close()
 	h := srv.Handler()
+
+	// Warm the bundled ONNX embedder so the search timing below measures the
+	// steady-state agent-memory path, not the ~1s first-call model load. Safe
+	// in CI too: PreloadEmbedder is a no-op when model.onnx is absent.
+	memorystore.PreloadEmbedder()
 
 	// Seed 5,000 agent memory entries in a single batch write.
 	batch := make([]localAgentMemoryEntryInput, 5000)

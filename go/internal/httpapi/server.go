@@ -1002,6 +1002,12 @@ func (s *Server) PreWarmCaches() {
 		mcp.WarmOllamaEndpoint()
 	}()
 	go func() {
+		// Warm the bundled ONNX sentence-transformer so the first semantic/vector
+		// search or memory write doesn't pay the ~1s model-load + first-inference
+		// cost (EmbedderAvailable() becomes true without stalling request #1).
+		memorystore.PreloadEmbedder()
+	}()
+	go func() {
 		// Warm memories.json snapshot + catalog.db search entries + local DB/MCP inventory + harness doctor so request #1 hits RAM caches.
 		_, _ = s.localAgentMemoriesView()
 		_, _ = loadCatalogSearchEntries(filepath.Join(s.cfg.WorkspaceRoot, "catalog.db"))
