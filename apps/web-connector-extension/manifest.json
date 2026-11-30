@@ -19,6 +19,21 @@
       "matches": ["https://muse.ai/*"],
       "js": ["adapters/muse.js"],
       "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://chatgpt.com/*"],
+      "js": ["adapters/chatgpt.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://gemini.google.com/*"],
+      "js": ["adapters/gemini.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://grok.com/*"],
+      "js": ["adapters/grok.js"],
+      "run_at": "document_idle"
     }
   ]
 }
