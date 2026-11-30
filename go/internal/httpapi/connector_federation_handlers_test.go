@@ -3,6 +3,9 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -206,8 +209,22 @@ func TestBusSendAutoRelaysToPeer(t *testing.T) {
 	if gotEnv.To != "remote-session" || gotEnv.Text != "relayed hello" {
 		t.Fatalf("envelope wrong: %+v", gotEnv)
 	}
-	if gotEnv.Sig != federationSign("shared-token", gotEnv) {
-		t.Fatal("envelope signature invalid")
+	// With an enclave identity available the envelope is Ed25519-signed;
+	// otherwise it falls back to the shared-token HMAC.
+	switch gotEnv.SigAlg {
+	case "ed25519":
+		pub, _, idErr := server.federationIdentity()
+		if idErr != nil {
+			t.Fatal(idErr)
+		}
+		sigBytes, decErr := base64.StdEncoding.DecodeString(gotEnv.Sig)
+		if decErr != nil || !ed25519.Verify(pub, federationCanonical(gotEnv), sigBytes) {
+			t.Fatal("ed25519 envelope signature invalid")
+		}
+	default:
+		if gotEnv.Sig != federationSign("shared-token", gotEnv) {
+			t.Fatal("hmac envelope signature invalid")
+		}
 	}
 	// Relayed messages must not be stored as local pending mail. (The
 	// fallback bus is shared across this package's tests, so scan for
@@ -229,13 +246,70 @@ func TestBusSendAutoRelaysToPeer(t *testing.T) {
 	}
 }
 
-func TestFederationReceiveValidatesAndMirrors(t *testing.T) {
+func TestFederationEd25519Upgrade(t *testing.T) {
 	server := newConnectorTestServer(t)
 	vault := server.enclaveVault
 	if _, err := vault.CreateTenant("peer-b", "Peer B", "core"); err != nil {
 		t.Fatal(err)
 	}
 	_, token, err := vault.IssueCapability("peer-b", []string{"federation"}, time.Hour, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Identity is generated once and stable across calls.
+	pub1, priv, err := server.federationIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub2, _, err := server.federationIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pub1.Equal(pub2) {
+		t.Fatal("federation identity not stable")
+	}
+
+	// Registering the public key for the peer tenant upgrades the link.
+	if err := busPut(t.Context(), "fed:peerpub:peer-b", map[string]any{"publicKey": base64.StdEncoding.EncodeToString(pub1)}); err != nil {
+		t.Fatal(err)
+	}
+	headers := map[string]string{"Authorization": "Bearer " + token}
+
+	// The old HMAC signature is no longer sufficient.
+	hmacEnv := federationEnvelope{ID: "fed-ed-1", From: "remote-cli", To: "local-session", Text: "hmac attempt", TS: time.Now().UnixMilli(), Nonce: "e1", SigAlg: "hmac-sha256"}
+	hmacEnv.Sig = federationSign(token, hmacEnv)
+	if rec := postJSON(t, server.handleFederationReceive, "/api/federation/receive", hmacEnv, headers); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("HMAC after pubkey registration status = %d, want 401", rec.Code)
+	}
+
+	// A proper Ed25519 identity signature is accepted.
+	edEnv := federationEnvelope{ID: "fed-ed-2", From: "remote-cli", To: "local-session", Text: "ed25519 hello", TS: time.Now().UnixMilli(), Nonce: "e2", SigAlg: "ed25519"}
+	edEnv.Sig = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, federationCanonical(edEnv)))
+	rec := postJSON(t, server.handleFederationReceive, "/api/federation/receive", edEnv, headers)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("ed25519 receive status = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// A signature from a different key is rejected.
+	_, wrongPriv, _ := ed25519.GenerateKey(rand.Reader)
+	badEnv := federationEnvelope{ID: "fed-ed-3", From: "remote-cli", To: "local-session", Text: "forged", TS: time.Now().UnixMilli(), Nonce: "e3", SigAlg: "ed25519"}
+	badEnv.Sig = base64.StdEncoding.EncodeToString(ed25519.Sign(wrongPriv, federationCanonical(badEnv)))
+	if rec := postJSON(t, server.handleFederationReceive, "/api/federation/receive", badEnv, headers); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong-key status = %d, want 401", rec.Code)
+	}
+}
+
+func TestFederationReceiveValidatesAndMirrors(t *testing.T) {
+	server := newConnectorTestServer(t)
+	vault := server.enclaveVault
+	// Distinct tenant: the Ed25519 test registers a pubkey for peer-b in
+	// the shared fallback bus, which would (correctly) upgrade this
+	// test's HMAC envelopes to required-Ed25519 and reject them.
+	if _, err := vault.CreateTenant("peer-c", "Peer C", "core"); err != nil {
+		t.Fatal(err)
+	}
+	_, token, err := vault.IssueCapability("peer-c", []string{"federation"}, time.Hour, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +332,7 @@ func TestFederationReceiveValidatesAndMirrors(t *testing.T) {
 	// federated message among any broadcast noise.
 	found := false
 	for _, m := range pending {
-		if m.From == "remote-cli@peer-b" && m.Text == env.Text {
+		if m.From == "remote-cli@peer-c" && m.Text == env.Text {
 			found = true
 		}
 	}

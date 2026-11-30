@@ -1864,6 +1864,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/federation/send", s.handleFederationSend)
 	s.mux.HandleFunc("/api/federation/receive", s.handleFederationReceive)
 	s.mux.HandleFunc("/api/federation/status", s.handleFederationStatus)
+	s.mux.HandleFunc("/api/federation/identity", s.handleFederationIdentity)
 	s.mux.HandleFunc("/api/memory/archive-session", s.handleMemoryArchiveSession)
 	s.mux.HandleFunc("/api/memory/fts-search", s.handleMemoryFTSearch)
 	s.mux.HandleFunc("/api/memory/maintenance", s.handleMemoryMaintenance)
