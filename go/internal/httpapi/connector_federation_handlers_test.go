@@ -130,6 +130,68 @@ func TestConnectorHistoryDedupes(t *testing.T) {
 	}
 }
 
+func TestBusSendAutoRelaysToPeer(t *testing.T) {
+	server := newConnectorTestServer(t)
+	vault := server.enclaveVault
+	if _, err := vault.CreateTenant("federation", "Federation peers", "core"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vault.PutSecret("federation", "peer:peer-b", "shared-token"); err != nil {
+		t.Fatal(err)
+	}
+
+	var gotAuth string
+	var gotEnv federationEnvelope
+	peerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		_ = json.NewDecoder(r.Body).Decode(&gotEnv)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"deliveredAs":"bm-remote-1"}`))
+	}))
+	defer peerServer.Close()
+	peer := federationPeer{Name: "peer-b", BaseURL: peerServer.URL, SecretRef: "peer:peer-b", UpdatedAt: time.Now().UnixMilli()}
+	if err := busPut(t.Context(), "fed:peer:peer-b", peer); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := postJSON(t, server.handleSessionBusSend, "/api/sessions/bus/send", map[string]any{
+		"from": "cli-session", "to": "remote-session@peer-b", "text": "relayed hello",
+	}, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("relay status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"relayed":"peer-b"`) {
+		t.Fatalf("response missing relay marker: %s", rec.Body.String())
+	}
+	if gotAuth != "Bearer shared-token" {
+		t.Fatalf("peer auth header = %q", gotAuth)
+	}
+	if gotEnv.To != "remote-session" || gotEnv.Text != "relayed hello" {
+		t.Fatalf("envelope wrong: %+v", gotEnv)
+	}
+	if gotEnv.Sig != federationSign("shared-token", gotEnv) {
+		t.Fatal("envelope signature invalid")
+	}
+	// Relayed messages must not be stored as local pending mail. (The
+	// fallback bus is shared across this package's tests, so scan for
+	// this test's text rather than asserting an empty store.)
+	if entries, _ := busPrefix(t.Context(), "bus:msg:"); entries != nil {
+		for key, raw := range entries {
+			if strings.Contains(raw, "relayed hello") {
+				t.Fatalf("relayed message leaked into local bus at %s", key)
+			}
+		}
+	}
+
+	// Unknown peer suffix keeps local behavior.
+	local := postJSON(t, server.handleSessionBusSend, "/api/sessions/bus/send", map[string]any{
+		"from": "cli-session", "to": "someone@unknown-peer", "text": "stays local",
+	}, nil)
+	if local.Code != http.StatusOK || strings.Contains(local.Body.String(), "relayed") {
+		t.Fatalf("unknown-peer send should store locally: %d %s", local.Code, local.Body.String())
+	}
+}
+
 func TestFederationReceiveValidatesAndMirrors(t *testing.T) {
 	server := newConnectorTestServer(t)
 	vault := server.enclaveVault
