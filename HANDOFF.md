@@ -82,6 +82,7 @@
 # HANDOFF - Deployed dashboard verified stale (v1.0.84 bundle) at kernel v1.0.88 (2026-11-16) [muse-wonder-1.0 in muse-cli in C:\Users\hyper\workspace\HyperNexus on laptop]
 - Sibling lanes shipped v1.0.85–1.0.88 (edition unification, MiniLM downloader, browser/MCP-traffic/healer REST, tRPC bridge search params); kernel live is 1.0.88 (uptime ~51h at check), GitLab main in sync. This lane's v1.0.84 work is in history and intact.
 - Browser-verified via CDP 9222: the served :7779 dashboard still labels itself **v1.0.84** and the open tab sits at "RECONNECTING / Loading dashboard..."; served chunks contain no `api/enclave` or `supervisor/state` code. So NONE of the rewired pages (enclave console, session control, research, code, consolidated MCP tabs) nor the 1.0.88 lane fixes are visible in the browser yet. The elevated rebuild is the single remaining deploy step; after it, re-run this CDP check (dashboard tab → /dashboard/mcp?tab=enclave should render the Enclave console).
+- RECONNECTING root cause (diagnosed, not fixable kernel-side): a FRESH tab also sticks at RECONNECTING with zero API calls made, while `/api/go/health`, `/api/go/api/mcp/status`, and `/api/startup/status` (ready:true) all answer 200 through the dashboard's own proxy. The stuck bundle predates the REST transport — its startup waits on the dead TS-core tRPC/stream path. No kernel change revives it; the rebuild is the fix.
 
 # HANDOFF - All harness batteries green (2026-11-16, v1.0.84) [muse-wonder-1.0 in muse-cli in C:\Users\hyper\workspace\HyperNexus on laptop]
 
