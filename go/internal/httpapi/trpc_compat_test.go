@@ -44,6 +44,17 @@ func TestGetCompatRouteLocalEquivalents(t *testing.T) {
 		"settings.get":            "/api/settings",
 		"squad.list":              "/api/squad",
 		"executeTool":             "/api/mcp/tools/call",
+		"agent.runTool":           "/api/agent/tool",
+		"memory.addFact":          "/api/memory/facts/add",
+		"memory.getAgentStats":    "/api/agent-memory/stats",
+		"autonomy.setLevel":       "/api/autonomy/set-level",
+		"commands.execute":        "/api/commands/execute",
+		"darwin.evolve":           "/api/darwin/evolve",
+		"expert.getStatus":        "/api/expert/status",
+		"namespaces.update":       "/api/namespaces/update",
+		"mcp.traffic":             "/api/mcp/traffic",
+		"supervisor.supervise":    "/api/supervisor/supervise",
+		"suggestions.list":        "/api/mcp/tool-suggestions",
 	}
 	for proc, want := range cases {
 		if got := getCompatRoute(proc, nil); got != want {
