@@ -8919,6 +8919,12 @@ func TestWorkflowReadRoutesFallBackToLocalEngine(t *testing.T) {
 	server := New(cfg, stubDetector{})
 	defer server.Close()
 
+	// Behavior change (v1.0.88): the local workflow engine IS
+	// initialized (built-ins registered in New), so executions,
+	// execution, history, and graph now fall back to real local run
+	// state with 200 instead of the old false "engine is not
+	// initialized" 503. Unknown workflow ids report 404. This test
+	// previously asserted the 503 zero-state contract.
 	cases := []struct {
 		name      string
 		path      string
@@ -8929,10 +8935,12 @@ func TestWorkflowReadRoutesFallBackToLocalEngine(t *testing.T) {
 		// The local engine seeds built-in workflows (go/internal/workflow/builtins.go),
 		// so list falls back to 200 with data rather than a zero state.
 		{name: "list", path: "/api/workflows", procedure: "workflow.list", status: http.StatusOK, contains: []string{`"id":`}},
-		{name: "graph", path: "/api/workflows/graph?workflowId=wf-1", procedure: "workflow.getGraph", status: http.StatusServiceUnavailable, contains: []string{`"nodes":[]`, `"edges":[]`}},
-		{name: "executions", path: "/api/workflows/executions", procedure: "workflow.listExecutions", status: http.StatusServiceUnavailable, contains: []string{`"data":[]`}},
-		{name: "execution", path: "/api/workflows/execution?executionId=exec-1", procedure: "workflow.getExecution", status: http.StatusServiceUnavailable, contains: []string{`"data":null`}},
-		{name: "history", path: "/api/workflows/history?executionId=exec-1", procedure: "workflow.getHistory", status: http.StatusServiceUnavailable, contains: []string{`"data":[]`}},
+		{name: "graph", path: "/api/workflows/graph?workflowId=full-build", procedure: "workflow.getGraph", status: http.StatusOK, contains: []string{`"nodes":[`, `"edges":[`}},
+		{name: "graph-missing", path: "/api/workflows/graph?workflowId=wf-1", procedure: "workflow.getGraph", status: http.StatusNotFound, contains: []string{`"success":false`, `workflow not found`}},
+		{name: "executions", path: "/api/workflows/executions", procedure: "workflow.listExecutions", status: http.StatusOK, contains: []string{`"id":"full-build"`, `"currentNode"`}},
+		{name: "execution", path: "/api/workflows/execution?executionId=full-build", procedure: "workflow.getExecution", status: http.StatusOK, contains: []string{`"name":"Full Monorepo Build"`}},
+		{name: "execution-missing", path: "/api/workflows/execution?executionId=exec-1", procedure: "workflow.getExecution", status: http.StatusNotFound, contains: []string{`"success":false`, `not found`}},
+		{name: "history", path: "/api/workflows/history?executionId=full-build", procedure: "workflow.getHistory", status: http.StatusOK, contains: []string{`"stepId"`}},
 	}
 
 	for _, tc := range cases {

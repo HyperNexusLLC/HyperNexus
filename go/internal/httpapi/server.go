@@ -8598,17 +8598,40 @@ func (s *Server) handleWorkflowGraph(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"success": false,
-		"error":   "Workflow graph is unavailable: upstream workflow engine is unavailable and the local workflow engine is not initialized.",
-		"data": map[string]any{
-			"nodes": []map[string]any{},
-			"edges": []map[string]any{},
-		},
+	// Local fallback: the Go engine is always initialized (registered
+	// workflows in New), so render the DAG from the workflow definition
+	// instead of claiming otherwise.
+	wf, ok := s.workflowEngine.Get(workflowID)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "error": "workflow not found: " + workflowID, "bridge": map[string]any{"fallback": "go-local-workflow", "procedure": "workflow.getGraph", "reason": "upstream unavailable; no local workflow with that id"}})
+		return
+	}
+	snap := wf.Snapshot()
+	nodes := make([]map[string]any, 0, len(wf.Steps))
+	edges := make([]map[string]any, 0)
+	statusByID := map[string]string{}
+	for _, step := range snap.Steps {
+		statusByID[step.ID] = string(step.Status)
+	}
+	for _, step := range wf.Steps {
+		nodes = append(nodes, map[string]any{
+			"id": step.ID, "name": step.Name, "label": step.Name,
+			"status": statusByID[step.ID],
+		})
+		for _, dep := range step.DependsOn {
+			edges = append(edges, map[string]any{
+				"id": dep + "->" + step.ID, "source": dep, "target": step.ID,
+				"from": dep, "to": step.ID,
+			})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"nodes": nodes, "edges": edges},
 		"bridge": map[string]any{
 			"fallback":  "go-local-workflow",
 			"procedure": "workflow.getGraph",
-			"reason":    "upstream unavailable; workflow engine is not initialized",
+			"reason":    "upstream unavailable; rendered local workflow DAG",
 		},
 	})
 }
@@ -8654,14 +8677,31 @@ func (s *Server) handleWorkflowExecutions(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"success": false,
-		"error":   "Workflow executions are unavailable: upstream workflow engine is unavailable and the local workflow engine is not initialized.",
-		"data":    []map[string]any{},
+	// Local fallback: the Go engine is always initialized, so report
+	// each registered workflow's current run state as its execution
+	// record. (This route is polled every 2s by the dashboard; a 503
+	// here flooded the error metrics with thousands of false errors.)
+	executions := make([]map[string]any, 0)
+	for _, wf := range s.workflowEngine.List() {
+		snap := wf.Snapshot()
+		executions = append(executions, map[string]any{
+			"id":          snap.ID,
+			"workflowId":  snap.ID,
+			"name":        snap.Name,
+			"status":      string(snap.Status),
+			"currentNode": snap.CurrentNode(),
+			"startedAt":   snap.StartedAt,
+			"finishedAt":  snap.FinishedAt,
+			"steps":       snap.Steps,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    executions,
 		"bridge": map[string]any{
 			"fallback":  "go-local-workflow",
 			"procedure": "workflow.listExecutions",
-			"reason":    "upstream unavailable; workflow engine is not initialized",
+			"reason":    "upstream unavailable; using local workflow engine run state",
 		},
 	})
 }
@@ -8686,14 +8726,23 @@ func (s *Server) handleWorkflowExecution(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"success": false,
-		"error":   "Workflow execution is unavailable: upstream workflow engine is unavailable and the local workflow engine is not initialized.",
-		"data":    nil,
+	wf, ok := s.workflowEngine.Get(executionID)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "error": "workflow execution not found: " + executionID, "bridge": map[string]any{"fallback": "go-local-workflow", "procedure": "workflow.getExecution", "reason": "upstream unavailable; no local workflow execution with that id"}})
+		return
+	}
+	snap := wf.Snapshot()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"id": snap.ID, "workflowId": snap.ID, "name": snap.Name,
+			"status": string(snap.Status), "currentNode": snap.CurrentNode(),
+			"startedAt": snap.StartedAt, "finishedAt": snap.FinishedAt, "steps": snap.Steps,
+		},
 		"bridge": map[string]any{
 			"fallback":  "go-local-workflow",
 			"procedure": "workflow.getExecution",
-			"reason":    "upstream unavailable; workflow engine is not initialized",
+			"reason":    "upstream unavailable; using local workflow engine run state",
 		},
 	})
 }
@@ -8718,14 +8767,26 @@ func (s *Server) handleWorkflowHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"success": false,
-		"error":   "Workflow history is unavailable: upstream workflow engine is unavailable and the local workflow engine is not initialized.",
-		"data":    []map[string]any{},
+	wf, ok := s.workflowEngine.Get(executionID)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "error": "workflow execution not found: " + executionID, "bridge": map[string]any{"fallback": "go-local-workflow", "procedure": "workflow.getHistory", "reason": "upstream unavailable; no local workflow execution with that id"}})
+		return
+	}
+	snap := wf.Snapshot()
+	history := make([]map[string]any, 0, len(snap.Steps))
+	for _, step := range snap.Steps {
+		history = append(history, map[string]any{
+			"stepId": step.ID, "name": step.Name, "status": string(step.Status),
+			"startedAt": step.StartedAt, "finishedAt": step.FinishedAt, "error": step.Error,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    history,
 		"bridge": map[string]any{
 			"fallback":  "go-local-workflow",
 			"procedure": "workflow.getHistory",
-			"reason":    "upstream unavailable; workflow engine is not initialized",
+			"reason":    "upstream unavailable; using local workflow step history",
 		},
 	})
 }
