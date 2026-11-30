@@ -400,6 +400,107 @@ func getCompatRoute(procedurePath string, input map[string]any) string {
 			}
 		}
 		return fmt.Sprintf("/api/memory/session-summaries/search?query=%s&limit=%d", url.QueryEscape(query), limit)
+	// Local-equivalent procedures (v1.0.88 compat expansion): these
+	// procedures have first-class Go REST handlers, so tRPC callers get
+	// real data instead of -32601. Queries map to GET routes; mutations
+	// map to the POST routes (the bridge forwards the input body).
+	case "workflow.list":
+		return "/api/workflows"
+	case "workflow.listExecutions":
+		return "/api/workflows/executions"
+	case "workflow.getGraph":
+		workflowID := ""
+		if input != nil {
+			if v, ok := input["workflowId"]; ok {
+				if s, ok := v.(string); ok {
+					workflowID = s
+				}
+			}
+			if workflowID == "" {
+				if v, ok := input["id"]; ok {
+					if s, ok := v.(string); ok {
+						workflowID = s
+					}
+				}
+			}
+		}
+		return "/api/workflows/graph?workflowId=" + url.QueryEscape(workflowID)
+	case "workflow.start":
+		return "/api/workflows/start"
+	case "workflow.pause":
+		return "/api/workflows/pause"
+	case "workflow.resume":
+		return "/api/workflows/resume"
+	case "session.getState":
+		return "/api/sessions/supervisor/state"
+	case "session.start":
+		return "/api/sessions/supervisor/start"
+	case "session.stop":
+		return "/api/sessions/supervisor/stop"
+	case "session.restart":
+		return "/api/sessions/supervisor/restart"
+	case "research.ingestionQueue":
+		return "/api/research/queue"
+	case "research.enqueuePending":
+		return "/api/research/enqueue"
+	case "autonomy.getLevel":
+		return "/api/autonomy/get-level"
+	case "metrics.getStats":
+		return "/api/metrics/stats"
+	case "metrics.systemSnapshot":
+		return "/api/metrics/system-snapshot"
+	case "audit.list", "audit.query":
+		return "/api/audit"
+	case "apiKeys.list":
+		return "/api/api-keys"
+	case "skills.list":
+		return "/api/skills/list"
+	case "skills.read":
+		name := ""
+		if input != nil {
+			if v, ok := input["name"]; ok {
+				if s, ok := v.(string); ok {
+					name = s
+				}
+			}
+		}
+		return "/api/skills/get?name=" + url.QueryEscape(name)
+	case "mcp.listTools", "tools.list":
+		return "/api/mcp/tools"
+	case "namespaces.list":
+		return "/api/namespaces"
+	case "namespaces.create":
+		return "/api/namespaces/create"
+	case "endpoints.create":
+		return "/api/endpoints/create"
+	case "endpoints.update":
+		return "/api/endpoints/update"
+	case "mcpServers.list":
+		return "/api/mcp/servers/configured"
+	case "mcpServers.create":
+		return "/api/mcp/servers/create"
+	case "healer.getHistory":
+		return "/api/healer/history"
+	case "tests.status":
+		return "/api/tests/status"
+	case "tests.results":
+		return "/api/tests/results"
+	case "darwin.getStatus":
+		return "/api/darwin/status"
+	case "knowledge.getGraph":
+		return "/api/knowledge/graph"
+	case "logs.summary":
+		return "/api/logs/summary"
+	case "serverHealth.check":
+		return "/api/health/server"
+	case "billing.setRoutingStrategy":
+		return "/api/billing/routing-strategy"
+	case "billing.setTaskRoutingRule":
+		return "/api/billing/task-routing-rule"
+	case "billing.stripeSubscribe":
+		return "/api/billing/stripe/subscribe"
+	case "settings.testConnection":
+		return "/api/settings/test-connection"
 	}
 	return ""
 }
