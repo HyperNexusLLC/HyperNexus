@@ -60,6 +60,7 @@ async function registerSession(tabId) {
       },
     });
     session.registeredAt = Date.now();
+    ensureStream(tabId);
     await pushHistory(tabId).catch(() => {});
   } catch (err) {
     console.warn("[hn-connector] register failed", err);
@@ -75,6 +76,61 @@ async function pushHistory(tabId) {
     method: "POST",
     body: { connectorId: session.connectorId, messages },
   });
+}
+
+// Streaming: one SSE connection per registered session pushes requests
+// as they arrive (kernel checks every 2s server-side). The 30s alarm
+// poll below remains as a fallback for when the stream drops or the
+// service worker was restarted; kernel acks make double-delivery a
+// no-op. Streams are best-effort — MV3 workers can be suspended.
+const streamControllers = new Map();
+
+async function streamSession(tabId) {
+  const session = tabSessions.get(tabId);
+  if (!session?.connectorId || streamControllers.has(tabId)) return;
+  const cfg = await config();
+  if (!cfg.enabled) return;
+  const controller = new AbortController();
+  streamControllers.set(tabId, controller);
+  try {
+    const headers = {};
+    if (cfg.token) headers["Authorization"] = `Bearer ${cfg.token}`;
+    const res = await fetch(
+      `${cfg.kernelUrl}/api/connector/stream?connectorId=${encodeURIComponent(session.connectorId)}`,
+      { headers, signal: controller.signal }
+    );
+    if (!res.ok || !res.body) throw new Error(`stream ${res.status}`);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let boundary;
+      while ((boundary = buffer.indexOf("\n\n")) >= 0) {
+        const block = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        if (!block.includes("event: request")) continue;
+        const dataLine = block.split("\n").find((l) => l.startsWith("data: "));
+        if (!dataLine) continue;
+        try {
+          const msg = JSON.parse(dataLine.slice(6));
+          await executeRequest(tabId, session, msg);
+        } catch (err) {
+          console.warn("[hn-connector] stream request failed", err);
+        }
+      }
+    }
+  } catch (err) {
+    if (err?.name !== "AbortError") console.warn("[hn-connector] stream dropped, poll fallback active", err);
+  } finally {
+    streamControllers.delete(tabId);
+  }
+}
+
+function ensureStream(tabId) {
+  void streamSession(tabId);
 }
 
 async function pollOnce() {
@@ -157,7 +213,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return false;
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => tabSessions.delete(tabId));
+chrome.tabs.onRemoved.addListener((tabId) => {
+  streamControllers.get(tabId)?.abort();
+  streamControllers.delete(tabId);
+  tabSessions.delete(tabId);
+});
 
 // Poll every 30s (alarms floor) while any web session tab is open.
 chrome.alarms.create("hn-poll", { periodInMinutes: 0.5 });

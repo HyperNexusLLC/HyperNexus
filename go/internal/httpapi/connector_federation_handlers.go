@@ -124,6 +124,64 @@ func (s *Server) handleConnectorPoll(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "connectorId": id, "requests": pending, "via": "scratch"})
 }
 
+// handleConnectorStream pushes directed requests to a connector over
+// server-sent events as they arrive, replacing 30s polling as the
+// primary path (poll remains the fallback). Delivery semantics match
+// poll: events are acked as they are emitted.
+func (s *Server) handleConnectorStream(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+		return
+	}
+	id := strings.TrimSpace(r.URL.Query().Get("connectorId"))
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "connectorId query parameter is required"})
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "streaming unsupported"})
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.WriteHeader(http.StatusOK)
+	_, _ = fmt.Fprintf(w, "event: ready\ndata: {\"connectorId\":%q}\n\n", id)
+	flusher.Flush()
+
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	heartbeat := time.NewTicker(25 * time.Second)
+	defer heartbeat.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-heartbeat.C:
+			_, _ = fmt.Fprint(w, ": heartbeat\n\n")
+			flusher.Flush()
+		case <-ticker.C:
+			pending, err := s.computePendingBusMessages(r.Context(), id, 0, true)
+			if err != nil {
+				continue
+			}
+			for _, msg := range pending {
+				if msg.To != id {
+					continue // directed only, same rule as poll
+				}
+				payload, _ := json.Marshal(msg)
+				if _, err := fmt.Fprintf(w, "event: request\ndata: %s\n\n", payload); err != nil {
+					return
+				}
+				rec := sessionBusAck{ID: id, Msg: msg.Msg, TS: time.Now().UnixMilli()}
+				_ = busPut(r.Context(), "bus:ack:"+id+":"+msg.Msg, rec)
+			}
+			flusher.Flush()
+		}
+	}
+}
+
 func (s *Server) handleConnectorReport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
