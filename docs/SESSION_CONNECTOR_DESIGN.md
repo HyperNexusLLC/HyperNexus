@@ -133,9 +133,14 @@ speaks the same bus records.
 - **v1.1**: bus send auto-relay for `@peer` addresses — **done**
   (a bus send to `session@peer` is delivered by federation instead of
   stored locally; unknown suffixes keep local behavior). Remaining:
-  ChatGPT/Gemini/Grok adapters (same adapter interface);
   IronBeat/Dot/Duet harness registrations as they appear; SSE push
   instead of poll.
+- **v1.1 (adapters)**: ChatGPT, Gemini, and Grok content-script
+  adapters shipped alongside muse.ai (`apps/web-connector-extension/
+  adapters/`), all implementing the fixed adapter interface; their send
+  mechanics were verified against the live sites during the CDP
+  coordination lanes and report BLOCKED with a reason when the UI
+  state prevents submission.
 - **Later**: Ed25519 per-session signing keys (upgrade from HMAC
   shared-token), mDNS peer discovery, E2E payload encryption for
   non-loopback federation (envelope already carries everything needed).

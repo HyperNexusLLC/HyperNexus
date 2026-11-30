@@ -1,7 +1,7 @@
 # HyperNexus Web Connector (browser extension)
 
-Bridges web chat sessions (muse.ai first; ChatGPT/Gemini/Grok/IronBeat
-adapters follow the same interface) to the local HyperNexus kernel
+Bridges web chat sessions (muse.ai, ChatGPT, Gemini, and Grok adapters
+included; IronBeat/Dot/Duet follow the same interface) to the local HyperNexus kernel
 session bus — so CLI/TUI/GUI agent sessions can **read web session
 history**, **submit requests** to a web session, and **receive replies
 back**, without CDP or browser automation. Design:
