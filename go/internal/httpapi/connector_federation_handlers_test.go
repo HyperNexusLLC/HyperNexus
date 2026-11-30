@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -109,6 +110,42 @@ func TestConnectorPollSkipsBroadcasts(t *testing.T) {
 	if strings.Contains(body, "status broadcast") {
 		t.Fatalf("broadcast leaked into connector poll (would be executed as a request): %s", body)
 	}
+}
+
+func TestConnectorStreamPushesDirectedRequests(t *testing.T) {
+	server := newConnectorTestServer(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req := httptest.NewRequest(http.MethodGet, "/api/connector/stream?connectorId=web-stream", nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		server.handleConnectorStream(rec, req)
+		close(done)
+	}()
+
+	// Give the stream a tick to start, then queue a directed request.
+	time.Sleep(100 * time.Millisecond)
+	msg := sessionBusMessage{Msg: "bm-stream-1", From: "cli-session", To: "web-stream", Text: "streamed hello", TS: time.Now().UnixMilli()}
+	if err := busPut(t.Context(), "bus:msg:bm-stream-1", msg); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(6 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(rec.Body.String(), "streamed hello") {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "event: ready") {
+		t.Fatalf("stream missing ready event: %q", body)
+	}
+	if !strings.Contains(body, "event: request") || !strings.Contains(body, "streamed hello") {
+		t.Fatalf("stream did not push the directed request: %q", body)
+	}
+	cancel()
+	<-done
 }
 
 func TestConnectorHistoryDedupes(t *testing.T) {

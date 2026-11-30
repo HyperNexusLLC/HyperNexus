@@ -1855,6 +1855,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/connector/register", s.handleConnectorRegister)
 	s.mux.HandleFunc("/api/connector/heartbeat", s.handleConnectorHeartbeat)
 	s.mux.HandleFunc("/api/connector/poll", s.handleConnectorPoll)
+	s.mux.HandleFunc("/api/connector/stream", s.handleConnectorStream)
 	s.mux.HandleFunc("/api/connector/report", s.handleConnectorReport)
 	s.mux.HandleFunc("/api/connector/history", s.handleConnectorHistory)
 	s.mux.HandleFunc("/api/connector/sessions", s.handleConnectorSessions)
