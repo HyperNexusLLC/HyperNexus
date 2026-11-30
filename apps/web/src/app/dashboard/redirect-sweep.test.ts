@@ -96,7 +96,7 @@ describe("dashboard redirect sweep", () => {
 		// name must resolve to one of the real tabs.
 		const realTabs = [
 			"overview", "tools", "traffic", "enclave", "namespaces",
-			"endpoints", "policies", "tool-sets", "scripts",
+			"endpoints", "policies", "tool-sets", "scripts", "connectors",
 		];
 		const legacy = [
 			"agent", "ai-tools", "always-on", "api-keys", "audit", "catalog", "docs",
@@ -114,6 +114,8 @@ describe("dashboard redirect sweep", () => {
 		expect(resolveMcpTab("api-keys")).toBe("enclave");
 		expect(resolveMcpTab("namespaces")).toBe("namespaces");
 		expect(resolveMcpTab("scripts")).toBe("scripts");
+		expect(resolveMcpTab("federation")).toBe("connectors");
+		expect(resolveMcpTab("connectors")).toBe("connectors");
 		expect(resolveMcpTab(null)).toBe("overview");
 		expect(resolveMcpTab("nonsense")).toBe("overview");
 		expect(resolveMcpTab("constructor")).toBe("overview");
@@ -310,6 +312,15 @@ describe("dashboard redirect sweep", () => {
 		expect(manualView).not.toContain("trpc.executeTool");
 		expect(manualView).not.toContain("trpc.research.ingestionQueue");
 		expect(manualView).not.toContain("trpc.autonomy");
+	});
+
+	it("connectors page uses connector/federation REST", () => {
+		const connectorsView = read(path.join(dashboardDir, "mcp/connectors/view.tsx"));
+		expect(connectorsView).toContain("/api/connector/sessions");
+		expect(connectorsView).toContain("/api/connector/history");
+		expect(connectorsView).toContain("/api/federation/peers");
+		expect(connectorsView).toContain("/api/federation/identity");
+		expect(connectorsView).toContain("/api/sessions/bus/send");
 	});
 
 	it("api keys page is the enclave console on REST, not unsupported tRPC", () => {
