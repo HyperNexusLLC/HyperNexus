@@ -1,0 +1,192 @@
+package httpapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/enclave"
+)
+
+func newConnectorTestServer(t *testing.T) *Server {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "connector-fed-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	vault, err := enclave.New(filepath.Join(dir, "test.db"), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Server{
+		cfg:          config.Config{WorkspaceRoot: dir, ConfigDir: dir},
+		enclaveVault: vault,
+	}
+}
+
+func postJSON(t *testing.T, handler http.HandlerFunc, path string, body any, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	raw, _ := json.Marshal(body)
+	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	handler(rec, req)
+	return rec
+}
+
+func TestConnectorRequestReplyRoundTrip(t *testing.T) {
+	server := newConnectorTestServer(t)
+
+	rec := postJSON(t, server.handleConnectorRegister, "/api/connector/register", map[string]any{
+		"connectorId": "muse-web-main", "platform": "muse.ai", "label": "Bobbi main chat",
+	}, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("register status = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// A CLI session sends a request to the web session over the bus.
+	msg := sessionBusMessage{Msg: "bm-test-1", From: "cli-session", To: "muse-web-main", Text: "summarize this thread", TS: time.Now().UnixMilli()}
+	if err := busPut(t.Context(), "bus:msg:bm-test-1", msg); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/connector/poll?connectorId=muse-web-main", nil)
+	pollRec := httptest.NewRecorder()
+	server.handleConnectorPoll(pollRec, req)
+	if pollRec.Code != http.StatusOK || !strings.Contains(pollRec.Body.String(), "summarize this thread") {
+		t.Fatalf("poll did not deliver the request: %d %s", pollRec.Code, pollRec.Body.String())
+	}
+	// Delivered requests are acked: a second poll is empty.
+	pollRec2 := httptest.NewRecorder()
+	server.handleConnectorPoll(pollRec2, httptest.NewRequest(http.MethodGet, "/api/connector/poll?connectorId=muse-web-main", nil))
+	if strings.Contains(pollRec2.Body.String(), "summarize this thread") {
+		t.Fatalf("request replayed after delivery: %s", pollRec2.Body.String())
+	}
+
+	report := postJSON(t, server.handleConnectorReport, "/api/connector/report", map[string]any{
+		"connectorId": "muse-web-main", "requestId": "bm-test-1", "status": "DONE", "text": "done: 3 action items",
+	}, nil)
+	if report.Code != http.StatusOK {
+		t.Fatalf("report status = %d: %s", report.Code, report.Body.String())
+	}
+	outs, err := busPrefix(t.Context(), "bus:out:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replies := decodeBusSlice[sessionBusReply](outs)
+	if len(replies) != 1 || replies[0].To != "cli-session" || replies[0].InReplyTo != "bm-test-1" {
+		t.Fatalf("reply not routed to requester: %+v", replies)
+	}
+}
+
+func TestConnectorPollSkipsBroadcasts(t *testing.T) {
+	server := newConnectorTestServer(t)
+	broadcast := sessionBusMessage{Msg: "bm-bcast", From: "leader", To: "*", Text: "status broadcast", TS: time.Now().UnixMilli()}
+	if err := busPut(t.Context(), "bus:msg:bm-bcast", broadcast); err != nil {
+		t.Fatal(err)
+	}
+	directed := sessionBusMessage{Msg: "bm-direct", From: "cli-session", To: "web-x", Text: "direct request", TS: time.Now().UnixMilli()}
+	if err := busPut(t.Context(), "bus:msg:bm-direct", directed); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	server.handleConnectorPoll(rec, httptest.NewRequest(http.MethodGet, "/api/connector/poll?connectorId=web-x", nil))
+	body := rec.Body.String()
+	if !strings.Contains(body, "direct request") {
+		t.Fatalf("directed request missing from poll: %s", body)
+	}
+	if strings.Contains(body, "status broadcast") {
+		t.Fatalf("broadcast leaked into connector poll (would be executed as a request): %s", body)
+	}
+}
+
+func TestConnectorHistoryDedupes(t *testing.T) {
+	server := newConnectorTestServer(t)
+	body := map[string]any{
+		"connectorId": "muse-web-main",
+		"messages": []map[string]any{
+			{"role": "user", "text": "hello"},
+			{"role": "assistant", "text": "hi there"},
+		},
+	}
+	first := postJSON(t, server.handleConnectorHistory, "/api/connector/history", body, nil)
+	second := postJSON(t, server.handleConnectorHistory, "/api/connector/history", body, nil)
+	if !strings.Contains(first.Body.String(), `"added":2`) {
+		t.Fatalf("first ingest: %s", first.Body.String())
+	}
+	if !strings.Contains(second.Body.String(), `"added":0`) {
+		t.Fatalf("second ingest should dedupe: %s", second.Body.String())
+	}
+}
+
+func TestFederationReceiveValidatesAndMirrors(t *testing.T) {
+	server := newConnectorTestServer(t)
+	vault := server.enclaveVault
+	if _, err := vault.CreateTenant("peer-b", "Peer B", "core"); err != nil {
+		t.Fatal(err)
+	}
+	_, token, err := vault.IssueCapability("peer-b", []string{"federation"}, time.Hour, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := federationEnvelope{
+		ID: "fed-test-1", From: "remote-cli", To: "local-session",
+		Text: "hello from another machine", TS: time.Now().UnixMilli(), Nonce: "n-1",
+	}
+	env.Sig = federationSign(token, env)
+	headers := map[string]string{"Authorization": "Bearer " + token}
+
+	rec := postJSON(t, server.handleFederationReceive, "/api/federation/receive", env, headers)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("receive status = %d: %s", rec.Code, rec.Body.String())
+	}
+	pending, err := server.computePendingBusMessages(t.Context(), "local-session", 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The fallback bus is shared across this package's tests; find the
+	// federated message among any broadcast noise.
+	found := false
+	for _, m := range pending {
+		if m.From == "remote-cli@peer-b" && m.Text == env.Text {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("mirrored message missing: %+v", pending)
+	}
+
+	// Replay of the same envelope is a duplicate, not a second message.
+	dup := postJSON(t, server.handleFederationReceive, "/api/federation/receive", env, headers)
+	if !strings.Contains(dup.Body.String(), `"duplicate":true`) {
+		t.Fatalf("replay not deduplicated: %s", dup.Body.String())
+	}
+
+	// Bad signature is rejected.
+	env2 := env
+	env2.ID = "fed-test-2"
+	env2.Sig = "deadbeef"
+	bad := postJSON(t, server.handleFederationReceive, "/api/federation/receive", env2, headers)
+	if bad.Code != http.StatusUnauthorized {
+		t.Fatalf("bad signature status = %d, want 401", bad.Code)
+	}
+
+	// Stale timestamp is rejected even with a valid signature.
+	env3 := federationEnvelope{ID: "fed-test-3", From: "remote-cli", To: "local-session", Text: "old", TS: time.Now().Add(-time.Hour).UnixMilli(), Nonce: "n-3"}
+	env3.Sig = federationSign(token, env3)
+	stale := postJSON(t, server.handleFederationReceive, "/api/federation/receive", env3, headers)
+	if stale.Code != http.StatusUnauthorized {
+		t.Fatalf("stale envelope status = %d, want 401", stale.Code)
+	}
+}

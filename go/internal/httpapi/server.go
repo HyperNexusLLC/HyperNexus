@@ -440,21 +440,21 @@ type ImportedSessionMemory struct {
 }
 
 type ImportedSessionRecord struct {
-	ID                string                  `json:"id"`
-	SourceTool        string                  `json:"sourceTool"`
-	SourcePath        string                  `json:"sourcePath"`
-	ExternalSessionID *string                 `json:"externalSessionId"`
-	Title             *string                 `json:"title"`
-	SessionFormat     string                  `json:"sessionFormat"`
-	Transcript        string                  `json:"transcript"`
-	Excerpt           *string                 `json:"excerpt"`
-	WorkingDirectory  *string                 `json:"workingDirectory"`
-	TranscriptHash    string                  `json:"transcriptHash"`
-	NormalizedSession map[string]any          `json:"normalizedSession"`
-	Metadata          map[string]any          `json:"metadata"`
-	DiscoveredAt      int64                   `json:"discoveredAt"`
-	ImportedAt        int64                   `json:"importedAt"`
-	LastModifiedAt    *int64                  `json:"lastModifiedAt"`
+	ID                    string                  `json:"id"`
+	SourceTool            string                  `json:"sourceTool"`
+	SourcePath            string                  `json:"sourcePath"`
+	ExternalSessionID     *string                 `json:"externalSessionId"`
+	Title                 *string                 `json:"title"`
+	SessionFormat         string                  `json:"sessionFormat"`
+	Transcript            string                  `json:"transcript"`
+	Excerpt               *string                 `json:"excerpt"`
+	WorkingDirectory      *string                 `json:"workingDirectory"`
+	TranscriptHash        string                  `json:"transcriptHash"`
+	NormalizedSession     map[string]any          `json:"normalizedSession"`
+	Metadata              map[string]any          `json:"metadata"`
+	DiscoveredAt          int64                   `json:"discoveredAt"`
+	ImportedAt            int64                   `json:"importedAt"`
+	LastModifiedAt        *int64                  `json:"lastModifiedAt"`
 	CreatedAt             int64                   `json:"createdAt"`
 	UpdatedAt             int64                   `json:"updatedAt"`
 	ParsedMemories        []ImportedSessionMemory `json:"parsedMemories"`
@@ -954,6 +954,11 @@ func (s *Server) enclaveAuthMiddleware(next http.Handler) http.Handler {
 		need := "read"
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			need = "write"
+		}
+		// Web-connector endpoints authenticate with their own scope so a
+		// pairing token cannot be reused as a general API credential.
+		if strings.HasPrefix(r.URL.Path, "/api/connector/") {
+			need = "connector"
 		}
 		if presented == "" {
 			if auth := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(auth, "Bearer ") {
@@ -1847,6 +1852,17 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/sessions/bus/reply", s.handleSessionBusReply)
 	s.mux.HandleFunc("/api/sessions/bus/ack", s.handleSessionBusAck)
 	s.mux.HandleFunc("/api/sessions/bus/thread", s.handleSessionBusThread)
+	s.mux.HandleFunc("/api/connector/register", s.handleConnectorRegister)
+	s.mux.HandleFunc("/api/connector/heartbeat", s.handleConnectorHeartbeat)
+	s.mux.HandleFunc("/api/connector/poll", s.handleConnectorPoll)
+	s.mux.HandleFunc("/api/connector/report", s.handleConnectorReport)
+	s.mux.HandleFunc("/api/connector/history", s.handleConnectorHistory)
+	s.mux.HandleFunc("/api/connector/sessions", s.handleConnectorSessions)
+	s.mux.HandleFunc("/api/federation/peers", s.handleFederationPeers)
+	s.mux.HandleFunc("/api/federation/peers/delete", s.handleFederationPeerDelete)
+	s.mux.HandleFunc("/api/federation/send", s.handleFederationSend)
+	s.mux.HandleFunc("/api/federation/receive", s.handleFederationReceive)
+	s.mux.HandleFunc("/api/federation/status", s.handleFederationStatus)
 	s.mux.HandleFunc("/api/memory/archive-session", s.handleMemoryArchiveSession)
 	s.mux.HandleFunc("/api/memory/fts-search", s.handleMemoryFTSearch)
 	s.mux.HandleFunc("/api/memory/maintenance", s.handleMemoryMaintenance)
