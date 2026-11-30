@@ -17,10 +17,18 @@ import (
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/enclave"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/tools"
 )
 
 func newConnectorTestServer(t *testing.T) *Server {
 	t.Helper()
+	// Hermetic bus: the package's fallback bus is used only when no
+	// global vector store is set; other tests in this package install
+	// (and close) real stores, which would leak "database is closed"
+	// failures into these tests under a full-suite run.
+	prevStore := tools.GlobalVectorStore
+	tools.GlobalVectorStore = nil
+	t.Cleanup(func() { tools.GlobalVectorStore = prevStore })
 	dir, err := os.MkdirTemp("", "connector-fed-")
 	if err != nil {
 		t.Fatal(err)

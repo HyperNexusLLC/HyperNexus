@@ -219,6 +219,16 @@ var nativeToolCatalog = map[string]ToolMeta{
 			"limit":   integer("Max entries (default 100)"),
 		}),
 	},
+	"connector_sessions": {
+		Name:        "connector_sessions",
+		Description: "List web-client sessions connected through the Web Connector extension (muse.ai/ChatGPT/Gemini/Grok), with online state",
+		Schema:      obj(map[string]any{}),
+	},
+	"federation_status": {
+		Name:        "federation_status",
+		Description: "Cross-machine federation status: registered peer count and envelopes seen by this kernel",
+		Schema:      obj(map[string]any{}),
+	},
 	"enclave_status": {
 		Name:        "enclave_status",
 		Description: "Secure enclave (VRL-1 radial secret vault) status: tenant/ring counts, active keys, secrets, capabilities, locked sources",

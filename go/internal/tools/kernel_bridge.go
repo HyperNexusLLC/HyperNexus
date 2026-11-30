@@ -358,6 +358,18 @@ func HandleSessionContext(ctx context.Context, args map[string]interface{}) (Too
 	}
 }
 
+// HandleConnectorSessions — connector_sessions: web-client sessions
+// registered through the Web Connector extension, with online state.
+func HandleConnectorSessions(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	return kernelGet("/api/connector/sessions")
+}
+
+// HandleFederationStatus — federation_status: cross-machine federation
+// peer count and seen-envelope count for this kernel.
+func HandleFederationStatus(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
+	return kernelGet("/api/federation/status")
+}
+
 // HandleEnclaveStatus — enclave_status: secure enclave (VRL-1 radial
 // secret vault) occupancy and lockout summary.
 func HandleEnclaveStatus(ctx context.Context, args map[string]interface{}) (ToolResponse, error) {
