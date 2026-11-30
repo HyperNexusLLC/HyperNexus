@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "HyperNexus Web Connector",
+  "version": "1.0.0",
+  "description": "Connects web chat sessions (muse.ai first) to the local HyperNexus kernel session bus: read history, receive requests from CLI/TUI/GUI agent sessions, reply back. No CDP required.",
+  "permissions": ["storage", "alarms", "tabs"],
+  "host_permissions": [
+    "https://muse.ai/*",
+    "https://chatgpt.com/*",
+    "https://gemini.google.com/*",
+    "https://grok.com/*",
+    "http://127.0.0.1:7778/*",
+    "http://localhost:7778/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "HyperNexus Web Connector" },
+  "content_scripts": [
+    {
+      "matches": ["https://muse.ai/*"],
+      "js": ["adapters/muse.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
