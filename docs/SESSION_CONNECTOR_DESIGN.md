@@ -130,9 +130,12 @@ speaks the same bus records.
   with tests, muse.ai extension adapter, loopback end-to-end proof
   (CLI → bus → extension → muse.ai → reply, simulated adapter test +
   live kernel probes; two-kernel federation loop on loopback ports).
-- **v1.1**: bus send auto-relay for `@peer` addresses; ChatGPT/Gemini/
-  Grok adapters (same adapter interface); IronBeat/Dot/Duet harness
-  registrations as they appear; SSE push instead of poll.
+- **v1.1**: bus send auto-relay for `@peer` addresses — **done**
+  (a bus send to `session@peer` is delivered by federation instead of
+  stored locally; unknown suffixes keep local behavior). Remaining:
+  ChatGPT/Gemini/Grok adapters (same adapter interface);
+  IronBeat/Dot/Duet harness registrations as they appear; SSE push
+  instead of poll.
 - **Later**: Ed25519 per-session signing keys (upgrade from HMAC
   shared-token), mDNS peer discovery, E2E payload encryption for
   non-loopback federation (envelope already carries everything needed).

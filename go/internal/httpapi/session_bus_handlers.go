@@ -288,6 +288,25 @@ func (s *Server) handleSessionBusSend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "from, to, and text are required"})
 		return
 	}
+	// Federation auto-relay: `session@peer` addresses a session on a
+	// peer kernel. When the suffix names a registered federation peer,
+	// deliver there instead of storing locally; unknown suffixes keep
+	// the local behavior (local ids may contain "@").
+	if at := strings.LastIndex(to, "@"); at > 0 && at < len(to)-1 {
+		remoteSession, peerName := to[:at], to[at+1:]
+		if _, peerErr := s.findFederationPeer(r.Context(), peerName); peerErr == nil {
+			receipt, envID, relayErr := s.deliverFederated(r.Context(), peerName, from, remoteSession, text)
+			if relayErr != nil {
+				writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "federation relay failed: " + relayErr.Error(), "peer": peerName})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok": true, "msg": envID, "from": from, "to": to,
+				"relayed": peerName, "receipt": receipt, "via": "federation",
+			})
+			return
+		}
+	}
 	msgID := strings.TrimSpace(body.Msg)
 	if msgID == "" {
 		msgID = newBusToken("bm")

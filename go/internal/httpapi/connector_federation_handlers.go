@@ -404,50 +404,64 @@ func (s *Server) handleFederationSend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid JSON body"})
 		return
 	}
-	peer, err := s.findFederationPeer(r.Context(), strings.TrimSpace(body.Peer))
+	receipt, envID, err := s.deliverFederated(r.Context(), strings.TrimSpace(body.Peer), strings.TrimSpace(body.From), strings.TrimSpace(body.To), body.Text)
 	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": err.Error()})
+		status := http.StatusBadGateway
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		} else if strings.Contains(err.Error(), "required") {
+			status = http.StatusBadRequest
+		} else if strings.Contains(err.Error(), "unavailable") {
+			status = http.StatusServiceUnavailable
+		}
+		writeJSON(w, status, map[string]any{"ok": false, "error": err.Error()})
 		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": envID, "peer": strings.TrimSpace(body.Peer), "receipt": receipt})
+}
+
+// deliverFederated signs and posts one envelope to a named peer and
+// returns the peer's receipt. Shared by /api/federation/send and the
+// bus-send auto-relay for `session@peer` addresses.
+func (s *Server) deliverFederated(ctx context.Context, peerName string, from string, to string, text string) (map[string]any, string, error) {
+	if from == "" || to == "" || strings.TrimSpace(text) == "" {
+		return nil, "", fmt.Errorf("from, to, and text are required")
+	}
+	peer, err := s.findFederationPeer(ctx, peerName)
+	if err != nil {
+		return nil, "", err
 	}
 	token, err := s.federationPeerToken(peer)
 	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "peer token unavailable: " + err.Error()})
-		return
+		return nil, "", fmt.Errorf("peer token unavailable: %w", err)
 	}
 	env := federationEnvelope{
-		ID: newBusToken("fed"), From: strings.TrimSpace(body.From), To: strings.TrimSpace(body.To),
-		Text: body.Text, TS: time.Now().UnixMilli(), Nonce: newBusToken("n"),
-	}
-	if env.From == "" || env.To == "" || strings.TrimSpace(env.Text) == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "from, to, and text are required"})
-		return
+		ID: newBusToken("fed"), From: from, To: to,
+		Text: text, TS: time.Now().UnixMilli(), Nonce: newBusToken("n"),
 	}
 	env.Sig = federationSign(token, env)
 	raw, _ := json.Marshal(env)
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, peer.BaseURL+"/api/federation/receive", strings.NewReader(string(raw)))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, peer.BaseURL+"/api/federation/receive", strings.NewReader(string(raw)))
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
-		return
+		return nil, "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "peer unreachable: " + err.Error()})
-		return
+		return nil, "", fmt.Errorf("peer unreachable: %w", err)
 	}
 	defer resp.Body.Close()
 	var peerResp map[string]any
 	_ = json.NewDecoder(resp.Body).Decode(&peerResp)
 	if resp.StatusCode != http.StatusOK {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": fmt.Sprintf("peer rejected delivery (%d)", resp.StatusCode), "peer": peerResp})
-		return
+		return nil, "", fmt.Errorf("peer rejected delivery (%d)", resp.StatusCode)
 	}
 	if s.enclaveVault != nil {
 		s.enclaveVault.Audit(env.From, "federation.send", peer.Name, env.ID+" -> "+env.To)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": env.ID, "peer": peer.Name, "receipt": peerResp})
+	return peerResp, env.ID, nil
 }
 
 func (s *Server) handleFederationReceive(w http.ResponseWriter, r *http.Request) {
