@@ -7,7 +7,8 @@ export type McpTab =
 	| "endpoints"
 	| "policies"
 	| "tool-sets"
-	| "scripts";
+	| "scripts"
+	| "connectors";
 
 // Legacy /dashboard/mcp/* subpages redirect here with ?tab=<name>; map
 // every legacy name onto a real tab so deep links land on the feature
@@ -32,6 +33,9 @@ const MCP_TAB_ALIASES: Record<string, McpTab> = {
 	policies: "policies",
 	"tool-sets": "tool-sets",
 	scripts: "scripts",
+	connectors: "connectors",
+	federation: "connectors",
+	"web-sessions": "connectors",
 };
 
 export function resolveMcpTab(param: string | null): McpTab {

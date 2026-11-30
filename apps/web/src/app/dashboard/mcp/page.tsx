@@ -9,6 +9,7 @@ import EndpointsDashboard from "./endpoints/view";
 import PoliciesDashboard from "./policies/view";
 import ToolSetsDashboard from "./tool-sets/view";
 import ScriptsDashboard from "./scripts/view";
+import ConnectorsDashboard from "./connectors/view";
 
 interface McpServer {
 	name: string;
@@ -122,7 +123,7 @@ function McpDashboardContent() {
 
 			{/* Tabs */}
 			<div style={{ display: "flex", gap: "1rem", marginBottom: "2rem", flexWrap: "wrap" }}>
-				{([["overview", "overview"], ["tools", "tools"], ["traffic", "traffic"], ["enclave", "Enclave & Keys"], ["namespaces", "namespaces"], ["endpoints", "endpoints"], ["policies", "policies"], ["tool-sets", "Tool Sets"], ["scripts", "scripts"]] as const).map(([tab, label]) => (
+				{([["overview", "overview"], ["tools", "tools"], ["traffic", "traffic"], ["enclave", "Enclave & Keys"], ["namespaces", "namespaces"], ["endpoints", "endpoints"], ["policies", "policies"], ["tool-sets", "Tool Sets"], ["scripts", "scripts"], ["connectors", "Connectors"]] as const).map(([tab, label]) => (
 					<button
 						key={tab}
 						aria-pressed={activeTab === tab}
@@ -585,6 +586,7 @@ function McpDashboardContent() {
 			{activeTab === "policies" && <PoliciesDashboard />}
 			{activeTab === "tool-sets" && <ToolSetsDashboard />}
 			{activeTab === "scripts" && <ScriptsDashboard />}
+			{activeTab === "connectors" && <ConnectorsDashboard />}
 		</div>
 	);
 }
