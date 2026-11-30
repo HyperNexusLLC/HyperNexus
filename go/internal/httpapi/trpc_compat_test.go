@@ -28,6 +28,22 @@ func TestGetCompatRouteLocalEquivalents(t *testing.T) {
 		"knowledge.getGraph":      "/api/knowledge/graph",
 		"logs.summary":            "/api/logs/summary",
 		"serverHealth.check":      "/api/health/server",
+		"mcp.callTool":            "/api/mcp/tools/call",
+		"mcp.getToolSchema":       "/api/mcp/tools/schema",
+		"mcp.getWorkingSet":       "/api/mcp/working-set",
+		"mcp.loadTool":            "/api/mcp/working-set/load",
+		"mcp.getToolPreferences":  "/api/mcp/preferences",
+		"config.list":             "/api/config/list",
+		"config.update":           "/api/config/update",
+		"oauth.exchange":          "/api/oauth/exchange",
+		"marketplace.list":        "/api/marketplace",
+		"browser.status":          "/api/browser/status",
+		"pulse.getSystemStatus":   "/api/pulse/status",
+		"council.listSessions":    "/api/council/sessions",
+		"hypernexusContext.list":  "/api/context/list",
+		"settings.get":            "/api/settings",
+		"squad.list":              "/api/squad",
+		"executeTool":             "/api/mcp/tools/call",
 	}
 	for proc, want := range cases {
 		if got := getCompatRoute(proc, nil); got != want {
@@ -36,6 +52,9 @@ func TestGetCompatRouteLocalEquivalents(t *testing.T) {
 	}
 	if got := getCompatRoute("workflow.getGraph", map[string]any{"workflowId": "full-build"}); got != "/api/workflows/graph?workflowId=full-build" {
 		t.Errorf("getCompatRoute(workflow.getGraph) = %q", got)
+	}
+	if got := getCompatRoute("mcp.searchTools", map[string]any{"query": "memory tools"}); got != "/api/mcp/tools/search?query=memory+tools" {
+		t.Errorf("getCompatRoute(mcp.searchTools) = %q", got)
 	}
 	// Procedures with no local equivalent stay unsupported on purpose.
 	for _, proc := range []string{"agent.chat", "council.runSession", "swarm.startSwarm"} {
