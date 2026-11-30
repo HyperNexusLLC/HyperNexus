@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -123,12 +124,25 @@ func TestConnectorPollSkipsBroadcasts(t *testing.T) {
 	}
 }
 
+// syncBuffer is a goroutine-safe http.ResponseWriter for stream tests;
+// httptest.ResponseRecorder is not safe for concurrent read/write.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Header() http.Header         { return http.Header{} }
+func (b *syncBuffer) WriteHeader(int)             {}
+func (b *syncBuffer) Flush()                      {}
+func (b *syncBuffer) Write(p []byte) (int, error) { b.mu.Lock(); defer b.mu.Unlock(); return b.buf.Write(p) }
+func (b *syncBuffer) String() string              { b.mu.Lock(); defer b.mu.Unlock(); return b.buf.String() }
+
 func TestConnectorStreamPushesDirectedRequests(t *testing.T) {
 	server := newConnectorTestServer(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	req := httptest.NewRequest(http.MethodGet, "/api/connector/stream?connectorId=web-stream", nil).WithContext(ctx)
-	rec := httptest.NewRecorder()
+	rec := &syncBuffer{}
 	done := make(chan struct{})
 	go func() {
 		server.handleConnectorStream(rec, req)
@@ -143,12 +157,12 @@ func TestConnectorStreamPushesDirectedRequests(t *testing.T) {
 	}
 	deadline := time.Now().Add(6 * time.Second)
 	for time.Now().Before(deadline) {
-		if strings.Contains(rec.Body.String(), "streamed hello") {
+		if strings.Contains(rec.String(), "streamed hello") {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	body := rec.Body.String()
+	body := rec.String()
 	if !strings.Contains(body, "event: ready") {
 		t.Fatalf("stream missing ready event: %q", body)
 	}
