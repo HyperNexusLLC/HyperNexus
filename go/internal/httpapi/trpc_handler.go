@@ -579,6 +579,60 @@ func getCompatRoute(procedurePath string, input map[string]any) string {
 		return "/api/squad/kill"
 	case "executeTool":
 		return "/api/mcp/tools/call"
+	// Round three (v1.0.88): agent tool dispatch, memory writes/reads,
+	// autonomy mutations, darwin, healer-adjacent reads, supervisor.
+	case "agent.runTool":
+		return "/api/agent/tool"
+	case "agentMemory.stats", "memory.getAgentStats":
+		return "/api/agent-memory/stats"
+	case "autonomy.setLevel":
+		return "/api/autonomy/set-level"
+	case "autonomy.activateFullAutonomy":
+		return "/api/autonomy/activate-full"
+	case "commands.execute":
+		return "/api/commands/execute"
+	case "darwin.evolve":
+		return "/api/darwin/evolve"
+	case "darwin.experiment":
+		return "/api/darwin/experiment"
+	case "directorConfig.test":
+		return "/api/director-config/test"
+	case "directorConfig.update":
+		return "/api/director-config/update"
+	case "expert.getStatus":
+		return "/api/expert/status"
+	case "memory.addFact":
+		return "/api/memory/facts/add"
+	case "memory.getMemoryTimelineWindow":
+		return "/api/memory/timeline/window"
+	case "memory.getCrossSessionMemoryLinks":
+		return "/api/memory/cross-session-links"
+	case "memory.relationsAdd":
+		return "/api/memory/relations/add"
+	case "namespaces.update":
+		return "/api/namespaces/update"
+	case "shell.getSystemHistory":
+		return "/api/shell/history/system"
+	case "mcp.traffic":
+		return "/api/mcp/traffic"
+	case "mcpServers.registrySnapshot":
+		return "/api/mcp/servers/registry-snapshot"
+	case "mcpServers.update":
+		return "/api/mcp/servers/update"
+	case "mcp.getJsoncEditor", "mcp.saveJsoncEditor":
+		return "/api/mcp/config/jsonc"
+	case "tests.start":
+		return "/api/tests/start"
+	case "tests.stop":
+		return "/api/tests/stop"
+	case "supervisor.decompose":
+		return "/api/supervisor/decompose"
+	case "supervisor.supervise":
+		return "/api/supervisor/supervise"
+	case "suggestions.list":
+		return "/api/mcp/tool-suggestions"
+	case "tools.setAlwaysOn":
+		return "/api/tools/always-on"
 	}
 	return ""
 }
