@@ -501,6 +501,84 @@ func getCompatRoute(procedurePath string, input map[string]any) string {
 		return "/api/billing/stripe/subscribe"
 	case "settings.testConnection":
 		return "/api/settings/test-connection"
+	// Round two (v1.0.88): MCP working-set/tool ops, config, settings,
+	// context, council sessions, squad, marketplace, browser, pulse.
+	case "mcp.searchTools":
+		query := ""
+		if input != nil {
+			if v, ok := input["query"]; ok {
+				if s, ok := v.(string); ok {
+					query = s
+				}
+			}
+		}
+		return "/api/mcp/tools/search?query=" + url.QueryEscape(query)
+	case "mcp.callTool":
+		return "/api/mcp/tools/call"
+	case "mcp.getToolSchema":
+		return "/api/mcp/tools/schema"
+	case "mcp.getToolPreferences", "mcp.setToolPreferences":
+		return "/api/mcp/preferences"
+	case "mcp.getWorkingSet":
+		return "/api/mcp/working-set"
+	case "mcp.getWorkingSetEvictionHistory":
+		return "/api/mcp/working-set/evictions"
+	case "mcp.clearWorkingSetEvictionHistory":
+		return "/api/mcp/working-set/evictions/clear"
+	case "mcp.loadTool":
+		return "/api/mcp/working-set/load"
+	case "mcp.unloadTool":
+		return "/api/mcp/working-set/unload"
+	case "config.list":
+		return "/api/config/list"
+	case "config.update":
+		return "/api/config/update"
+	case "billing.getCorporateSettings":
+		return "/api/config/corporate-settings"
+	case "billing.setCorporateSettings":
+		return "/api/config/corporate-settings/set"
+	case "oauth.exchange":
+		return "/api/oauth/exchange"
+	case "marketplace.list":
+		return "/api/marketplace"
+	case "marketplace.install":
+		return "/api/marketplace/install"
+	case "browser.status":
+		return "/api/browser/status"
+	case "browser.closeAll":
+		return "/api/browser/close-all"
+	case "pulse.getSystemStatus":
+		return "/api/pulse/status"
+	case "pulse.getLatestEvents":
+		return "/api/pulse/events"
+	case "council.listSessions":
+		return "/api/council/sessions"
+	case "council.getLatestSession":
+		return "/api/council/sessions/active"
+	case "hypernexusContext.list":
+		return "/api/context/list"
+	case "hypernexusContext.getPrompt":
+		return "/api/context/prompt"
+	case "hypernexusContext.add":
+		return "/api/context/add"
+	case "hypernexusContext.remove":
+		return "/api/context/remove"
+	case "hypernexusContext.clear":
+		return "/api/context/clear"
+	case "settings.get":
+		return "/api/settings"
+	case "settings.update":
+		return "/api/settings/update"
+	case "settings.updateProviderKey":
+		return "/api/settings/provider-key"
+	case "squad.list":
+		return "/api/squad"
+	case "squad.spawn":
+		return "/api/squad/spawn"
+	case "squad.kill":
+		return "/api/squad/kill"
+	case "executeTool":
+		return "/api/mcp/tools/call"
 	}
 	return ""
 }
