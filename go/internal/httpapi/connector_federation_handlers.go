@@ -299,6 +299,17 @@ func (s *Server) handleConnectorHistory(w http.ResponseWriter, r *http.Request) 
 				existing[key] = "1"
 			}
 		}
+		if added > 0 {
+			// Make web history discoverable through memory search, not
+			// just the connector REST read. Timestamp-free content so
+			// repeated snapshots coalesce instead of flooding memory.
+			_, _ = s.localRecordObservationMemory(map[string]any{
+				"content":  fmt.Sprintf("Web session %s history snapshot updated", id),
+				"type":     "observation",
+				"toolName": "web-connector",
+				"title":    fmt.Sprintf("Web session history: %s", id),
+			})
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "connectorId": id, "added": added, "received": len(body.Messages)})
 	default:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
