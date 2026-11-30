@@ -146,6 +146,15 @@ speaks the same bus records.
   directed-only rule as poll). The extension streams per session and
   keeps the 30s poll as fallback; kernel-side acking makes the overlap
   a no-op. Live-verified with a streamed request probe.
+- **v1.1 (signing)**: Ed25519 kernel identity — private seed held only
+  in the enclave vault (`federation` tenant), public key published at
+  `GET /api/federation/identity`. Senders sign envelopes with the
+  identity when available (HMAC remains the fallback). A receiver that
+  registers a peer's public key (`publicKey` on peer registration,
+  keyed by the tenant id the peer's capabilities carry) **requires**
+  Ed25519 from that peer; wrong-key and downgrade attempts are
+  rejected. Unit-tested (identity stability, downgrade rejection,
+  wrong-key rejection) and live-verified (stable identity endpoint).
 - **Later**: Ed25519 per-session signing keys (upgrade from HMAC
   shared-token), mDNS peer discovery, E2E payload encryption for
   non-loopback federation (envelope already carries everything needed).
