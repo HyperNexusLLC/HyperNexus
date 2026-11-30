@@ -145,6 +145,8 @@ func NewRegistry() *Registry {
 	r.Register("skills_read", HandleSkillsRead)
 	r.Register("audit_query", HandleAuditQuery)
 	r.Register("enclave_status", HandleEnclaveStatus)
+	r.Register("connector_sessions", HandleConnectorSessions)
+	r.Register("federation_status", HandleFederationStatus)
 	r.Register("enclave_audit", HandleEnclaveAudit)
 	r.Register("workflow_list", HandleWorkflowList)
 	r.Register("workflow_executions", HandleWorkflowExecutions)
