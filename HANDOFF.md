@@ -1,3 +1,7 @@
+# HANDOFF - tRPC compat 27→128/144 (2026-11-30, v1.0.88) [muse-wonder-1.0 in muse-code in C:\Users\hyper\workspace\HyperNexus on laptop]
+- Bridge compat expanded in three rounds (e2c546fbc9, 7d1c843d20, 5e2d6cd8ba): every dashboard-referenced tRPC procedure with a local REST equivalent now serves real data; live census 128/144. Remaining 11 genuine unsupported = live-LLM ops (agent.chat, director.chat, council.runSession, swarm.startSwarm, swarm transcripts/events, healer.subscribe, healer vault reads, suggestions resolve/clear) — supporting them means building a local agent-chat engine (owner design decision), not more mappings. Census probe: `$env:TEMP\trpc-census.mjs` (rerunnable).
+- Live route health after all swaps: 16,939 requests, named routes zero errors (5 errors in the OTHER catch-all = 404 probes). Package tests green except the documented full-suite latency flake.
+
 # HANDOFF - Workflow read routes fixed; zero-error kernel instance (2026-11-30, v1.0.88) [muse-wonder-1.0 in muse-code in C:\Users\hyper\workspace\HyperNexus on laptop]
 - Route-metric hunting found `/api/workflows/executions` at 5,568/5,568 errors (false "engine not initialized" 503; dashboard polls it every 2s). Fixed with real local fallbacks for executions/execution/history/graph via thread-safe `Workflow.Snapshot()` (884cb18939, deployed). Post-fix instance: **13,480 requests, 0 errors**, slowest p95 139ms (billing). Executions verified through the :7791 dashboard proxy (200, 4 executions).
 
