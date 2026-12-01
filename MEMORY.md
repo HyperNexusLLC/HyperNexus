@@ -1,5 +1,12 @@
 ## Build edition and local state (2026-11-27)
 
+## Full-power session lessons (2026-12-01, v1.0.89)
+
+- **Every pi bash failure "hypa: command not found" since June was one missing shim**: the `@hypabolic/pi-hypa` extension (loaded from `~/.pi/agent/settings.json`) rewrites shell commands through `hypa`, which npm stopped shipping for Windows at v1.2.0 while pi's node_modules still holds a working v0.1.11 binary. Fixed with `~/bin/hypa` + `hypa.cmd` shims. If pi bash ever dies with exit 127 noise again, check those shims first.
+- **A dashboard that responds 200 can still be days stale**: the `:7779` failure everyone treated as owner-gated was an 8-day-old process holding an empty half-cleaned build dir open (EBUSY blocked rebuilds). The elevated `HyperNexus-KernelWatchdog` task (Start-ScheduledTask works unelevated for your own tasks) can kill processes you cannot. `scripts/kernel-watchdog.ps1` now self-heals stale builds — compare the port owner's StartTime against the deployed `server.js` mtime.
+- **Never let a sync write fall back to background on first contention**: facts/add dual-write did, silently breaking store->find read-after-write under load (recurring battery flakes). Retry in-bound first.
+- **Handler-level `Header().Set` runs AFTER middleware and replaces it**: handler wildcards overrode the corsMiddleware allowlist. Keep CORS policy in exactly one place, and keep `Handler()` and `ListenAndServe()` chains identical (buildHTTPHandler).
+
 ## swap-kernel.ps1 copy + consensus deep-dive (2026-11-27, v1.0.88)
 
 - **Never trust `cmd /c copy /Y` in swap-kernel.ps1**: on 2026-11-27 it silently left the OLD `bin/hypernexus.exe` in place (timestamp+size unchanged), tripping the size-mismatch check AFTER all kernel processes were killed — leaving the kernel DOWN. Use `Copy-Item -Force -ErrorAction Stop` (now fixed). If a swap reports "size mismatch after copy", the kernel is DOWN and the live exe is stale: manually `cp bin/hypernexus-new.exe bin/hypernexus.exe` then `Start-Process bin/hypernexus.exe -ArgumentList serve -WorkingDirectory <repo> -WindowStyle Hidden` with `HYPERNEXUS_WORKSPACE_ROOT` set to the repo root.
