@@ -1,3 +1,12 @@
+# HANDOFF - CORS lockdown + chain parity + dead contracts closed (2026-12-01, v1.0.88)
+
+- **CORS wildcard exploit closed (deployed)**: trpc_handler + both SSE handlers emitted `Access-Control-Allow-Origin: *` AFTER corsMiddleware ran, replacing its loopback+extension allowlist — any website could read kernel data cross-site. Handler-level wildcards removed; policy lives only in corsMiddleware. Live-verified: foreign origin gets NO ACAO, loopback (localhost:7779) echoed, preflight allows trpc-accept.
+- **Chain parity (recurrence of the documented gotcha)**: Handler() (httptest path) lacked recoverMiddleware+corsMiddleware that ListenAndServe() had. Both now share buildHTTPHandler(). Pinned by cors_policy_test.go.
+- **Dashboard dead contracts closed**: useBrowserStatus fetched /browser/status (404) instead of /api/browser/status and fetchKernelJSON dropped honest degraded states (success:false + data) — fixed; HealerWidget moved off dead trpc.healer.getHistory/subscribe to a /api/go/api/healer/history poll.
+- **Flake-tolerance**: latency_telemetry perf assertion retries once before failing (load contention on this box; consistent slowness still fails).
+- **codex install.mjs provider clobber already fixed** by a sibling lane (defaultsBlock/providerBlock disabled + legacy meta blocks actively stripped; verified live: --check OK, codex-cli resets model_provider to openai).
+- Verification: httpapi suite green 33.7s (incl. new CORS/chain pin tests), dashboard tsc clean + 161/161, kernel swapped (54,542,848 bytes) and live-verified.
+
 # HANDOFF - Full-power GUI addons + 41-tool pi extension + pi bash healed (2026-12-01, v1.0.88)
 
 - **pi bash corruption root-caused + fixed**: every pi bash call since June emitted `hypa: command not found` (exit 127 killed multi-line/heredoc commands across ALL sessions). Cause: pi loads npm extension `@hypabolic/pi-hypa` (context-compression) which rewrites shell commands through a `hypa` binary that was never installed on PATH (npm hypa@1.2.0 dropped win32; the working v0.1.11 binary ships in pi node_modules). Fixed with PATH shims in ~/bin (hypa sh + hypa.cmd) pointing at the local hypa.exe. Verified: hypa -c, heredocs, multi-line, python all clean.
