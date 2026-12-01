@@ -21,7 +21,7 @@ const MODE = process.argv.includes("--uninstall") ? "uninstall" : process.argv.i
 const GLOBAL = process.argv.includes("--global");
 const SRC = path.join(REPO_ROOT, "addons", "juggler-gui");
 const TARGET = GLOBAL ? path.join(HOME, ".juggler-gui") : path.join(REPO_ROOT, ".juggler-gui");
-const FILES = ["mcp.json", "connection.json", "meta-model.juggler-gui.md"];
+const FILES = ["mcp.json","connection.json","meta-model.juggler-gui.md","prompt-overlay.md","swarm-prompt-block.md","preferred-tools.md","rules/hypernexus-parity.md","agent/swarm-leader.md","agent/swarm-worker.md","hooks/hn-pre-tool.mjs","hooks/hn-hook.mjs","hooks/hooks.json","commands/hn-context.md","commands/hn-report.md","commands/hn-search.md","commands/hn-session.md","commands/hn-status.md","commands/hn-store.md","commands/hn-swarm.md","commands/hn-tools.md","commands/hn-plan.md","commands/hn-purge.md","commands/hn-remember.md","commands/hn-restore.md","commands/hn-summary.md","commands/hn-orchestrate.md","skills/hypernexus/SKILL.md","skills/hypernexus-orchestrator/SKILL.md","skills/hypernexus-ops/SKILL.md","skills/hypernexus-workflows/SKILL.md"];
 function ensureDir(p) { fs.mkdirSync(p, { recursive: true }); }
 function readOk(p) { try { return fs.readFileSync(p, "utf8"); } catch { return null; } }
 if (MODE === "check") {
@@ -43,6 +43,7 @@ if (MODE === "check") {
     const a = readOk(path.join(SRC, f));
     if (a === null) { console.error("missing source " + f); process.exit(1); }
     const dest = path.join(TARGET, f);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
     if (readOk(dest) !== a) { fs.writeFileSync(dest, a); console.log("wrote " + dest); }
   }
   console.log("[" + "juggler-gui" + "] installed to " + TARGET + ". Mint: node addons/juggler-gui/bin/meta-muse-key.mjs --check");
