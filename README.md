@@ -8,17 +8,23 @@ The canonical open-source repo is **MDMAtk/TormentNexus**. This repository (unde
 
 ## Status
 
-- **Alpha, under active development.** Current version is tracked in [`VERSION`](VERSION) (`1.0.84` as of 2026-11-16). Backwards compatibility is not guaranteed; APIs and config formats change without notice.
+- **Alpha, under active development.** Current version is tracked in [`VERSION`](VERSION) (`1.0.89` as of 2026-12-01). Backwards compatibility is not guaranteed; APIs and config formats change without notice.
+- **Engine state (verified 2026-12-01):** kernel v1.0.89 healthy, dashboard 102/102 smoke routes (self-healing deployment), 85 MCP tools / 22 servers, 40 harness integrations with every battery green, semantic memory search live, secure enclave (VRL-1) + enforce-mode auth proven.
+- **Proof surface live (2026-12-01):** the Session Replay flight recorder (`/dashboard/session-replay`, `GET /api/replay/*`) replays persisted tool calls, prompts and session summaries with the time-to-first-observation onboarding metric.
 - Live proof of the routing/latency claims is **not yet closed** — see the TormentNexus README for the honest state of the benchmark work. Outreach is held until live proof and end-to-end Stripe billing settlement/webhook verification are complete.
 
-## Pricing (finalized 2026-10-25)
+## Pricing (⚠️ CONFLICTED — owner confirmation required before publishing)
+
+> **Epistemic note (2026-12-01):** the terms below ("finalized 2026-10-25") are *one* reported model. A live-QA lane reports this model failed QA and a later re-finalization landed (reported as \$500/seat/yr with the founding fee dropped). Per the standing rule — owner ground truth beats model agreement — **do not publish any pricing until Robert confirms**. The conflict is queued for owner resolution; treat all figures on this page as `lane-reported`.
+
+Lane-reported terms from 2026-10-25 (UNCONFIRMED — superseded-if-Robert-says):
 
 - **Trial:** \$1.99 per team, up to 5 seats, 14 days, one trial per team, charged at trial start.
 - **After trial:** \$5 per seat per month, per named user, from day 15.
 - **Founding fee:** \$200 one-time per team, non-refundable, locking \$5/seat for 12 months. Founding window: 90 days or 25 teams, whichever first.
 - Setup is self-serve plus a 1-hour founding onboarding call. Full export for 30 days after cancellation, then deleted.
 
-*Note:* Marketing copy must match the finalized terms above; real-charge settlement, webhook state, and refund/cancel verification remain tracked in `TODO.md`.
+*Note:* Marketing copy must NOT ship until the owner resolves the pricing conflict; real-charge settlement, webhook state, and refund/cancel verification remain tracked in `TODO.md`.
 
 ## Layout
 
@@ -87,7 +93,7 @@ The underlying open-core code is AGPL-3.0 (see `LICENSE`); commercial licensing 
 
 ## Links
 
-- Canonical OSS repo: https://github.com/MDMAtk/TormentNexus
-- Primary commercial mirror: https://gitlab.com/HyperNexusLLC/HyperNexus
-- Site: https://hypernexus.site
-- Author: https://robertpelloni.com
+- Canonical OSS repo: <https://github.com/MDMAtk/TormentNexus>
+- Primary commercial mirror: <https://gitlab.com/HyperNexusLLC/HyperNexus>
+- Site: <https://hypernexus.site>
+- Author: <https://robertpelloni.com>
