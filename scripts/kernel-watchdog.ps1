@@ -172,6 +172,40 @@ function Start-Dashboard {
     return $false
 }
 
+# Stale-build detection: a dashboard process that started BEFORE the deployed
+# build's server.js was written is serving an old build (route fixes never
+# reach it - observed live 2026-12-01: an 8-day-old process kept serving a
+# build whose middleware redirected 57 routes). This task runs at Highest, so
+# it can stop such a process and restart from the current build.
+function Get-DashboardPortOwner {
+    $conn = Get-NetTCPConnection -LocalPort 7779 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($conn) { return Get-Process -Id $conn.OwningProcess -ErrorAction SilentlyContinue }
+    return $null
+}
+
+function Test-DashboardStale {
+    $p = Get-DashboardPortOwner
+    if (-not $p -or -not $p.StartTime) { return $false }
+    $serverJs = Join-Path $WebDir ".next-build\standalone\apps\web\server.js"
+    if (-not (Test-Path $serverJs)) {
+        # The deployed build is gone (mid-rebuild or interrupted build) while
+        # something still serves the port: it holds the now-orphaned build
+        # directory open and blocks rebuilds with EBUSY - stop it.
+        return $true
+    }
+    return $p.StartTime -lt (Get-Item $serverJs).LastWriteTime
+}
+
+function Restart-StaleDashboard {
+    $owner = Get-DashboardPortOwner
+    if ($owner) {
+        Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Dashboard process $($owner.Id) (started $($owner.StartTime)) predates current build - restarting..."
+        Stop-Process -Id $owner.Id -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+    }
+    Start-Dashboard | Out-Null
+}
+
 Write-Host "[$(Get-Date -Format 'HH:mm:ss')] HyperNexus Kernel Watchdog started (port=$Port, interval=${CheckIntervalSec}s, mcp=$MonitorMCP)"
 
 $consecutiveFailures = 0
@@ -228,8 +262,10 @@ while ($true) {
     }
     # Keep LLM inference processes at BelowNormal so they never starve audio.
     $null = Set-LLMProcessPriorities
-    # Keep the dashboard (Next.js :7779) alive independently of the kernel.
-    if (-not (Test-DashboardHealth)) {
+    # Keep the dashboard (Next.js :7779) alive AND on the current build.
+    if (Test-DashboardStale) {
+        Restart-StaleDashboard
+    } elseif (-not (Test-DashboardHealth)) {
         Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Dashboard down, restarting..."
         Start-Dashboard | Out-Null
     }

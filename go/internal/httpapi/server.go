@@ -954,6 +954,7 @@ func (s *Server) Handler() http.Handler {
 //   - "enforce": /api/* requests (except /health and /api/enclave/*
 //     management via loopback) must present a valid X-API-Key or Bearer
 //     capability token with the required scope.
+//
 // Lockouts from repeated failures apply in both modes.
 func (s *Server) enclaveAuthMiddleware(next http.Handler) http.Handler {
 	enforce := strings.EqualFold(strings.TrimSpace(os.Getenv("HYPERNEXUS_API_AUTH")), "enforce")
@@ -4996,10 +4997,21 @@ func (s *Server) handleMemoryAddFact(w http.ResponseWriter, r *http.Request) {
 			// Commit itself only inserts into SQLite l2_vault (~1ms; ONNX embedding
 			// already runs asynchronously inside Commit). Try synchronously with a
 			// 2s bound so immediate read-after-write via search_memory / fts-search
-			// is 100% deterministic; fall back to background only on SQLite lock contention.
-			cctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-			commitErr := store.Commit(cctx, rec)
-			cancel()
+			// is deterministic. Momentary SQLite lock contention (common under this
+			// box's multi-agent load) is retried in-bound before falling back to a
+			// background commit — a single contended attempt used to silently break
+			// read-after-write.
+			var commitErr error
+			commitDeadline := time.Now().Add(2 * time.Second)
+			for attempt := 1; attempt <= 3; attempt++ {
+				cctx, cancel := context.WithTimeout(r.Context(), time.Until(commitDeadline))
+				commitErr = store.Commit(cctx, rec)
+				cancel()
+				if commitErr == nil || time.Now().After(commitDeadline) {
+					break
+				}
+				time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
+			}
 			if commitErr != nil {
 				go func() {
 					bgCtx, bgCancel := context.WithTimeout(context.Background(), 30*time.Second)
