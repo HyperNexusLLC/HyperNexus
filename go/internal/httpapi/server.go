@@ -1583,6 +1583,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/memory/interchange-formats", s.handleMemoryInterchangeFormats)
 	s.mux.HandleFunc("/api/memory/export", s.handleMemoryExport)
 	s.mux.HandleFunc("/api/memory/import", s.handleMemoryImport)
+	s.mux.HandleFunc("/api/replay/timeline", s.handleReplayTimeline)
+	s.mux.HandleFunc("/api/replay/activation", s.handleReplayActivation)
 	s.mux.HandleFunc("/api/memory/convert", s.handleMemoryConvert)
 	s.mux.HandleFunc("/api/agent-memory/search", s.handleAgentMemorySearch)
 	s.mux.HandleFunc("/api/agent-memory/add", s.handleAgentMemoryAdd)
@@ -2319,6 +2321,8 @@ func (s *Server) handleAPIIndex(w http.ResponseWriter, _ *http.Request) {
 				{Path: "/api/memory/session-summaries/capture", Category: "memory", Description: "Capture a session-summary memory through the TypeScript control plane."},
 				{Path: "/api/memory/session-summaries/recent", Category: "memory", Description: "Bridge to recent session-summary memories from the TypeScript control plane."},
 				{Path: "/api/memory/session-summaries/search", Category: "memory", Description: "Bridge to session-summary memory search from the TypeScript control plane."},
+				{Path: "/api/replay/timeline", Category: "sessions", Description: "Session-replay flight recorder: merged timeline of tool calls, user prompts and session summaries from locally persisted activity."},
+				{Path: "/api/replay/activation", Category: "sessions", Description: "Replay activation metrics: capture counts, first-observation time and time-to-first-observation onboarding signal."},
 				{Path: "/api/memory/sectioned-status", Category: "memory", Description: "Bridge to the TypeScript sectioned-memory status snapshot."},
 				{Path: "/api/memory/interchange-formats", Category: "memory", Description: "Bridge to the TypeScript memory interchange-format list."},
 				{Path: "/api/memory/export", Category: "memory", Description: "Bridge to TypeScript memory export, with a local export fallback from memory.json or the contexts registry when upstream is unavailable."},

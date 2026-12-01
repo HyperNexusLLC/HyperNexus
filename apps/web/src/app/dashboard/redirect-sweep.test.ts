@@ -374,5 +374,14 @@ describe("dashboard redirect sweep", () => {
 		expect(homeSources).toContain('id="skills-workflows"');
 		expect(homeSources).toContain('id="mcp-registry"');
 		expect(homeSources).toContain('id="memory-graphrag"');
+		expect(homeSources).toContain('id="session-replay"');
+	});
+
+	it("session replay page reads the kernel replay surface, not unsupported tRPC", () => {
+		const replay = read(path.join(dashboardDir, "session-replay/page.tsx"));
+		expect(replay).toContain("/api/go/api/replay/timeline");
+		expect(replay).toContain("/api/go/api/replay/activation");
+		expect(replay).toContain("time-to-first-observation");
+		expect(replay).not.toContain("trpc.");
 	});
 });

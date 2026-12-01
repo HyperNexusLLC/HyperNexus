@@ -72,6 +72,18 @@ export function DashboardConsolidatedSections() {
 				</p>
 			</section>
 
+			<section id="session-replay" className="scroll-mt-6 space-y-4" data-testid="section-session-replay" aria-label="Session replay">
+				<h2 className="text-lg font-bold text-white tracking-wide" title="The flight recorder: replay what agents actually ran, touched, and changed — tool calls, prompts, and session summaries on one timeline.">
+					🎬 Session Replay
+				</h2>
+				<p className="text-xs text-slate-400" title="Read-only proof surface over persisted activity. Includes the time-to-first-observation onboarding metric; empty state is a truthful zero with guidance.">
+					The flight recorder for AI coding sessions — the demo, the audit trail, and the activation metric.{" "}
+					<a className="text-cyan-400 underline" href="/dashboard/session-replay" title="Open the Session Replay page: chronological replay of tool calls, user prompts and session summaries">
+						Open Session Replay →
+					</a>
+				</p>
+			</section>
+
 			<section id="healer-cognition" className="scroll-mt-6 space-y-4" data-testid="section-healer-cognition" aria-label="Cognition and self-healing">
 				<h2 className="text-lg font-bold text-white tracking-wide" title="Cognitive brain state and autonomous self-healing. Repairs are proposed and verified, never applied silently.">
 					🧠 Cognition &amp; Self-Healing
