@@ -638,9 +638,11 @@ func getCompatRoute(procedurePath string, input map[string]any) string {
 }
 
 func (s *Server) handleTRPC(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
+	// CORS origin policy lives in corsMiddleware (loopback + extension origins
+	// only) — do NOT Set Access-Control-Allow-Origin here; a handler-level Set
+	// runs after the middleware and would replace its allowlist.
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, trpc-accept")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, trpc-accept")
 
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusOK)

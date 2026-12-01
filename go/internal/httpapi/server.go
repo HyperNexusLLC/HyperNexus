@@ -133,7 +133,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 			}
 		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, trpc-accept")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -930,8 +930,20 @@ func (s *Server) Close() error {
 	return nil
 }
 
+// buildHTTPHandler assembles the canonical middleware chain. Handler()
+// (httptest / in-process callers) and ListenAndServe() (the live path) MUST
+// both return this exact chain — divergence here has repeatedly produced
+// production-only or test-only behavior (auth bypass, CORS, panic recovery).
+func (s *Server) buildHTTPHandler() http.Handler {
+	var handler http.Handler = s.enclaveAuthMiddleware(s.mux)
+	if s.commercialWrapper != nil {
+		handler = s.commercialWrapper.Middleware(handler)
+	}
+	return s.wrapLatencyHandler(recoverMiddleware(corsMiddleware(handler)))
+}
+
 func (s *Server) Handler() http.Handler {
-	return s.wrapLatencyHandler(s.enclaveAuthMiddleware(s.mux))
+	return s.buildHTTPHandler()
 }
 
 // enclaveAuthMiddleware adds API-key/capability authentication to the
@@ -1272,18 +1284,11 @@ func (s *Server) PreWarmCaches() {
 }
 
 func (s *Server) ListenAndServe(ctx context.Context) error {
-	// Enclave auth wraps the mux here (the real serving path); Handler()
-	// alone would be bypassed. Audit mode by default, enforce opt-in.
-	var handler http.Handler = s.enclaveAuthMiddleware(s.mux)
-
-	// Wrap with Commercial Security if enabled
-	if s.commercialWrapper != nil {
-		handler = s.commercialWrapper.Middleware(handler)
-	}
-
+	// The real serving path — MUST use the same chain as Handler()
+	// (buildHTTPHandler: enclave auth -> commercial -> CORS -> recover -> latency).
 	httpServer := &http.Server{
 		Addr:              s.cfg.Host + ":" + jsonNumber(s.cfg.Port),
-		Handler:           s.wrapLatencyHandler(recoverMiddleware(corsMiddleware(handler))),
+		Handler:           s.buildHTTPHandler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
