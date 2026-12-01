@@ -12,9 +12,12 @@ async function fetchKernelJSON<T>(path: string): Promise<T | null> {
       headers: { accept: 'application/json' },
       signal: AbortSignal.timeout(5000),
     });
-    if (!res.ok) return null;
+    if (!res.ok && res.status !== 503) return null;
     const json = await res.json();
-    return json.success ? (json.data as T) : null;
+    // The Go kernel carries honest degraded states (e.g. browser runtime
+    // unavailable) in `data` with success:false — surface that data instead of
+    // dropping it, so widgets render a truthful state instead of nothing.
+    return ((json?.data ?? (json?.success ? json : null)) as T | null);
   } catch {
     return null;
   }
@@ -69,7 +72,7 @@ export function useBrowserStatus(refetchIntervalMs = 5000) {
     if (query.data) return;
     let cancelled = false;
     const load = async () => {
-      const data = await fetchKernelJSON<any>('/browser/status');
+      const data = await fetchKernelJSON<any>('/api/browser/status');
       if (!cancelled) setFallback(data);
     };
     void load();

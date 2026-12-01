@@ -82,8 +82,9 @@ type JSONRPCResponse struct {
 // This establishes the native Go control plane as a valid primary endpoint, achieving
 // 100% protocol parity with the TypeScript core.
 func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Headers", "*")
+	// CORS origin policy lives in corsMiddleware (loopback + extension origins
+	// only) — never widen it to a wildcard here.
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusOK)
@@ -129,8 +130,9 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSSEMessage(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Headers", "*")
+	// CORS origin policy lives in corsMiddleware (loopback + extension origins
+	// only) — never widen it to a wildcard here.
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusOK)
 		return
