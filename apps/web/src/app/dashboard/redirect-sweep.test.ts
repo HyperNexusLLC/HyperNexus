@@ -31,7 +31,10 @@ for (const page of pages) {
 	const content = read(page);
 	const match = content.match(/router\.replace\(\s*['"`]([^'"`]+)['"`]\s*\)/);
 	if (match) {
-		redirects.set(path.relative(dashboardDir, page).replace(/\\/g, "/"), match[1]);
+		redirects.set(
+			path.relative(dashboardDir, page).replace(/\\/g, "/"),
+			match[1],
+		);
 	}
 }
 
@@ -68,7 +71,14 @@ describe("dashboard redirect sweep", () => {
 	});
 
 	it("every /dashboard?tab= target is a real home tab", () => {
-		const homeTabs = new Set(["console", "mcp", "memory", "workflows", "settings", "browser"]);
+		const homeTabs = new Set([
+			"console",
+			"mcp",
+			"memory",
+			"workflows",
+			"settings",
+			"browser",
+		]);
 		for (const [page, target] of redirects) {
 			const tab = target.match(/^\/dashboard\?tab=([a-z0-9-]+)$/i)?.[1];
 			if (tab) expect(homeTabs.has(tab), `${page} -> ${target}`).toBe(true);
@@ -95,14 +105,38 @@ describe("dashboard redirect sweep", () => {
 		// actually mounted instead of unreachable. Every legacy subpage
 		// name must resolve to one of the real tabs.
 		const realTabs = [
-			"overview", "tools", "traffic", "enclave", "namespaces",
-			"endpoints", "policies", "tool-sets", "scripts", "connectors",
+			"overview",
+			"tools",
+			"traffic",
+			"enclave",
+			"namespaces",
+			"endpoints",
+			"policies",
+			"tool-sets",
+			"scripts",
+			"connectors",
 		];
 		const legacy = [
-			"agent", "ai-tools", "always-on", "api-keys", "audit", "catalog", "docs",
-			"endpoints", "inspector", "namespaces", "observability", "policies",
-			"registry", "scripts", "search", "settings", "system", "tool-sets",
-			"tools", "nexus",
+			"agent",
+			"ai-tools",
+			"always-on",
+			"api-keys",
+			"audit",
+			"catalog",
+			"docs",
+			"endpoints",
+			"inspector",
+			"namespaces",
+			"observability",
+			"policies",
+			"registry",
+			"scripts",
+			"search",
+			"settings",
+			"system",
+			"tool-sets",
+			"tools",
+			"nexus",
 		];
 		for (const name of legacy) {
 			expect(realTabs).toContain(resolveMcpTab(name));
@@ -127,7 +161,9 @@ describe("dashboard redirect sweep", () => {
 	});
 
 	it("every consolidated section carries a label, test id, and tooltip", () => {
-		const sections = read(path.join(dashboardDir, "dashboard-consolidated-sections.tsx"));
+		const sections = read(
+			path.join(dashboardDir, "dashboard-consolidated-sections.tsx"),
+		);
 		const tags = sections.match(/<section\b[^>]*>/g) ?? [];
 		expect(tags.length).toBeGreaterThanOrEqual(5);
 		for (const tag of tags) {
@@ -143,7 +179,9 @@ describe("dashboard redirect sweep", () => {
 	it("skill library filter is wired into the consolidated home view", () => {
 		const skillsView = read(path.join(dashboardDir, "skills/view.tsx"));
 		expect(skillsView).toContain('data-testid="skill-library-filter"');
-		expect(skillsView).toContain('aria-label="Filter skills by name, description, or id"');
+		expect(skillsView).toContain(
+			'aria-label="Filter skills by name, description, or id"',
+		);
 		expect(skillsView).toContain("filterSkills(skillList, skillFilter)");
 		// The kernel tRPC skills.* procedures are not supported natively;
 		// the page must use the working REST endpoints instead.
@@ -155,22 +193,32 @@ describe("dashboard redirect sweep", () => {
 	it("workflow library filter is wired into the consolidated home view", () => {
 		const workflowsView = read(path.join(dashboardDir, "workflows/view.tsx"));
 		expect(workflowsView).toContain('data-testid="workflow-library-filter"');
-		expect(workflowsView).toContain('aria-label="Filter workflows by name or id"');
-		expect(workflowsView).toContain("filterWorkflows(workflowList, workflowFilter)");
+		expect(workflowsView).toContain(
+			'aria-label="Filter workflows by name or id"',
+		);
+		expect(workflowsView).toContain(
+			"filterWorkflows(workflowList, workflowFilter)",
+		);
 	});
 
 	it("audit filter is wired into the consolidated home view", () => {
 		const auditView = read(path.join(dashboardDir, "audit/view.tsx"));
 		expect(auditView).toContain('data-testid="audit-filter"');
-		expect(auditView).toContain('aria-label="Filter audit events by action, agent, level, or details"');
+		expect(auditView).toContain(
+			'aria-label="Filter audit events by action, agent, level, or details"',
+		);
 		expect(auditView).toContain("filterAuditLogs(typedAuditLogs, searchQuery)");
 	});
 
 	it("health server filter is wired into the consolidated home view", () => {
 		const healthView = read(path.join(dashboardDir, "health/view.tsx"));
 		expect(healthView).toContain('data-testid="health-server-filter"');
-		expect(healthView).toContain('aria-label="Filter MCP servers by name, config key, or transport"');
-		expect(healthView).toContain("filterHealthServers(normalizedServers, serverFilter)");
+		expect(healthView).toContain(
+			'aria-label="Filter MCP servers by name, config key, or transport"',
+		);
+		expect(healthView).toContain(
+			"filterHealthServers(normalizedServers, serverFilter)",
+		);
 	});
 
 	it("workflows, audit, and health pages use REST, not unsupported tRPC", () => {
@@ -222,7 +270,9 @@ describe("dashboard redirect sweep", () => {
 	});
 
 	it("home MCP registry uses REST configured/create endpoints", () => {
-		const mcpSection = read(path.join(dashboardDir, "dashboard-mcp-section.tsx"));
+		const mcpSection = read(
+			path.join(dashboardDir, "dashboard-mcp-section.tsx"),
+		);
 		expect(mcpSection).toContain("/api/go/api/mcp/servers/configured");
 		expect(mcpSection).toContain("/api/go/api/mcp/servers/registry-snapshot");
 		expect(mcpSection).toContain("/api/go/api/mcp/servers/create");
@@ -230,9 +280,7 @@ describe("dashboard redirect sweep", () => {
 	});
 
 	it("MCP access policies use REST instead of unsupported tRPC", () => {
-		const policiesView = read(
-			path.join(dashboardDir, "mcp/policies/view.tsx"),
-		);
+		const policiesView = read(path.join(dashboardDir, "mcp/policies/view.tsx"));
 		expect(policiesView).toContain("/api/policies");
 		expect(policiesView).toContain("/api/policies/create");
 		expect(policiesView).toContain("/api/policies/delete");
@@ -262,8 +310,12 @@ describe("dashboard redirect sweep", () => {
 	});
 
 	it("MCP namespaces and endpoints use REST instead of unsupported tRPC", () => {
-		const namespacesView = read(path.join(dashboardDir, "mcp/namespaces/view.tsx"));
-		const endpointsView = read(path.join(dashboardDir, "mcp/endpoints/view.tsx"));
+		const namespacesView = read(
+			path.join(dashboardDir, "mcp/namespaces/view.tsx"),
+		);
+		const endpointsView = read(
+			path.join(dashboardDir, "mcp/endpoints/view.tsx"),
+		);
 		expect(namespacesView).toContain("/api/namespaces");
 		expect(namespacesView).not.toContain("trpc.namespaces");
 		expect(endpointsView).toContain("/api/endpoints");
@@ -297,7 +349,9 @@ describe("dashboard redirect sweep", () => {
 	});
 
 	it("cloud orchestrator super tab uses REST, not unsupported tRPC", () => {
-		const cloudView = read(path.join(dashboardDir, "cloud-orchestrator/view.tsx"));
+		const cloudView = read(
+			path.join(dashboardDir, "cloud-orchestrator/view.tsx"),
+		);
 		expect(cloudView).toContain("/api/mcp/tools");
 		expect(cloudView).toContain("/api/skills/summary");
 		expect(cloudView).not.toContain("trpc.tools.list");
@@ -315,7 +369,9 @@ describe("dashboard redirect sweep", () => {
 	});
 
 	it("connectors page uses connector/federation REST", () => {
-		const connectorsView = read(path.join(dashboardDir, "mcp/connectors/view.tsx"));
+		const connectorsView = read(
+			path.join(dashboardDir, "mcp/connectors/view.tsx"),
+		);
 		expect(connectorsView).toContain("/api/connector/sessions");
 		expect(connectorsView).toContain("/api/connector/history");
 		expect(connectorsView).toContain("/api/federation/peers");
@@ -382,6 +438,8 @@ describe("dashboard redirect sweep", () => {
 		expect(replay).toContain("/api/go/api/replay/timeline");
 		expect(replay).toContain("/api/go/api/replay/activation");
 		expect(replay).toContain("time-to-first-observation");
+		expect(replay).toContain("replay-guided-demo");
+		expect(replay).toContain("npm run demo");
 		expect(replay).not.toContain("trpc.");
 	});
 });
