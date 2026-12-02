@@ -75,6 +75,15 @@ export default function SessionReplayPage() {
 	const [limit, setLimit] = useState(100);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
+	const [tracesLive, setTracesLive] = useState<boolean | null>(null);
+
+	useEffect(() => {
+		// Soft demo enhancement: is the trace arm (:7781) up? Non-blocking, never
+		// fatal — the demo works without it, so this is advisory only.
+		fetch("http://127.0.0.1:7781/api/traces", { signal: AbortSignal.timeout(3000) })
+			.then((r) => setTracesLive(r.ok))
+			.catch(() => setTracesLive(false));
+	}, []);
 
 	const load = useCallback(async () => {
 		setLoading(true);
@@ -93,7 +102,9 @@ export default function SessionReplayPage() {
 				}),
 			]);
 			if (!actRes.ok || !tlRes.ok) {
-				throw new Error(`kernel returned HTTP ${!actRes.ok ? actRes.status : tlRes.status}`);
+				throw new Error(
+					`kernel returned HTTP ${!actRes.ok ? actRes.status : tlRes.status}`,
+				);
 			}
 			const actJson = await actRes.json();
 			const tlJson = await tlRes.json();
@@ -137,8 +148,8 @@ export default function SessionReplayPage() {
 					className="text-sm text-zinc-400"
 					title="Read-only proof surface. Every row traces to a persisted record — nothing here is simulated."
 				>
-					The flight recorder: what agents actually ran, touched, and changed — replayed from persisted
-					activity. Nothing here is simulated.
+					The flight recorder: what agents actually ran, touched, and changed —
+					replayed from persisted activity. Nothing here is simulated.
 				</p>
 			</div>
 
@@ -152,30 +163,40 @@ export default function SessionReplayPage() {
 					<p className="text-sm text-zinc-500">Loading capture state…</p>
 				) : error && !activation ? (
 					<p className="text-sm text-red-400">
-						Replay surface unavailable: {error}. The kernel may be restarting — refresh shortly.
+						Replay surface unavailable: {error}. The kernel may be restarting —
+						refresh shortly.
 					</p>
 				) : activation && !activation.captured ? (
 					<div className="space-y-1">
-						<p className="font-semibold text-amber-300">No activity captured yet.</p>
+						<p className="font-semibold text-amber-300">
+							No activity captured yet.
+						</p>
 						<p className="text-sm text-zinc-300">
-							Nothing has been recorded — this is a truthful zero, not a broken page. To start the
-							recorder: install a harness addon ({"addons/<harness>/install.mjs"}), run one session,
-							and its tool calls will appear here within seconds.
+							Nothing has been recorded — this is a truthful zero, not a broken
+							page. To start the recorder: install a harness addon (
+							{"addons/<harness>/install.mjs"}), run one session, and its tool
+							calls will appear here within seconds.
 						</p>
 					</div>
 				) : activation ? (
 					<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
 						<div title="Tool-call observations persisted by the kernel">
-							<div className="text-2xl font-bold text-cyan-300">{activation.observationCount.toLocaleString()}</div>
+							<div className="text-2xl font-bold text-cyan-300">
+								{activation.observationCount.toLocaleString()}
+							</div>
 							<div className="text-xs text-zinc-400">tool observations</div>
 						</div>
 						<div title="Distinct tools seen in captured observations">
-							<div className="text-2xl font-bold text-cyan-300">{activation.distinctTools}</div>
+							<div className="text-2xl font-bold text-cyan-300">
+								{activation.distinctTools}
+							</div>
 							<div className="text-xs text-zinc-400">distinct tools</div>
 						</div>
 						<div title="User prompts + session summaries on record">
 							<div className="text-2xl font-bold text-cyan-300">
-								{(activation.userPromptCount + activation.sessionSummaryCount).toLocaleString()}
+								{(
+									activation.userPromptCount + activation.sessionSummaryCount
+								).toLocaleString()}
 							</div>
 							<div className="text-xs text-zinc-400">prompts & summaries</div>
 						</div>
@@ -185,7 +206,9 @@ export default function SessionReplayPage() {
 									? `${Math.round(activation.timeToFirstObservationMs / 1000)}s`
 									: "n/a"}
 							</div>
-							<div className="text-xs text-zinc-400">time to first observation</div>
+							<div className="text-xs text-zinc-400">
+								time to first observation
+							</div>
 						</div>
 					</div>
 				) : null}
@@ -196,8 +219,49 @@ export default function SessionReplayPage() {
 				) : null}
 			</div>
 
+			{/* Guided demo — the 3-minute founder walkthrough (demo kit parity) */}
+			<div
+				className="rounded-xl border border-emerald-800/50 bg-emerald-900/10 p-4 space-y-2"
+				title="The demo is the proof: a prospect watches their own captured session get replayed. Run 'npm run demo' for the CLI preflight; this card mirrors its guided narrative."
+				data-testid="replay-guided-demo"
+			>
+				<h2 className="text-sm font-semibold text-emerald-200">🎯 Guided demo — 3-minute founder walkthrough</h2>
+				<ol className="space-y-1.5 text-xs text-zinc-300 list-decimal list-inside">
+					<li title="Everything on this page is replayed from persisted activity — the pitch is that nothing is simulated.">
+						Open this page and point at the live proof: {(activation?.observationCount ?? 0).toLocaleString()} tool
+						observations across {activation?.distinctTools ?? 0} distinct tools.
+					</li>
+					<li title="Our onboarding metric: from a user's first prompt to their first captured action.">
+						Point at time-to-first-observation — "this is our onboarding metric."
+					</li>
+					<li title="The flight-recorder moment: prompt → tools → files → success, in one click.">
+						Filter to 👤 User prompts, open one, then show its 🔧 Tool calls and the files they touched.
+					</li>
+					<li title="Honesty is the product: truthful empty states, errors as errors, capped scans labeled.">
+						Close with the honest state: "the empty state tells you what to do, errors say error — nothing
+						here is reassuring fiction."
+					</li>
+				</ol>
+				<p className="text-[11px] text-zinc-400">
+					CLI preflight: <code className="text-emerald-300">npm run demo</code> — verifies readiness and
+					prints this script. Trace arm (decision traces):{" "}
+					{tracesLive === null ? (
+						<span className="text-zinc-500">checking…</span>
+					) : tracesLive ? (
+						<span className="text-emerald-300">live on :7781</span>
+					) : (
+						<span className="text-zinc-500" title="Optional enhancement — start with: node scripts/trace-arm.cjs">
+							offline (optional)
+						</span>
+					)}
+				</p>
+			</div>
+
 			{/* Filters */}
-			<div className="flex flex-wrap items-center gap-2" data-testid="replay-filters">
+			<div
+				className="flex flex-wrap items-center gap-2"
+				data-testid="replay-filters"
+			>
 				{KINDS.map((k) => (
 					<button
 						key={k.id}
@@ -228,7 +292,8 @@ export default function SessionReplayPage() {
 				<p className="text-sm text-red-400">Timeline unavailable: {error}</p>
 			) : events.length === 0 ? (
 				<p className="text-sm text-zinc-500">
-					No events match this filter yet. Run an agent session and it will show up here.
+					No events match this filter yet. Run an agent session and it will show
+					up here.
 				</p>
 			) : (
 				<div className="space-y-6" data-testid="replay-timeline">
@@ -321,7 +386,8 @@ export default function SessionReplayPage() {
 							onClick={() => setLimit((n) => n + 100)}
 							className="w-full py-2 rounded-lg border border-zinc-700 text-xs text-zinc-400 hover:text-zinc-200"
 						>
-							Load 100 more ({(total - events.length).toLocaleString()} remaining)
+							Load 100 more ({(total - events.length).toLocaleString()}{" "}
+							remaining)
 						</button>
 					) : null}
 				</div>

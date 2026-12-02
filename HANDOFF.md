@@ -1,3 +1,16 @@
+# HANDOFF - Compact state snapshot (2026-12-01, v1.0.89) — /ocmpact
+
+## Canonical state (verified 2026-12-01 19:5x)
+- Kernel v1.0.89 (:7778, healthy, BelowNormal priority), dashboard (:7779, 200, 102/102 smoke, self-healing + auto-deploying rebuilds via watchdog), tracer arm (:7781).
+- Proof surface LIVE: /dashboard/session-replay + GET /api/replay/{timeline,activation} (5,028 obs / 44 tools captured). Consensus track: Position A ("the recorder is the company") — proof over features, feature freeze standing.
+- Owner-gated queue (UNRESOLVED, do not self-serve): pricing conflict (Oct-25 terms vs $500/seat re-finalization — README has CONFLICTED banner), $1 Stripe test → Mercury payout, pilot list (Lum names + Dan Kennedy demo Fri Dec 4).
+- Repo: main synced to gitlab/origin (0/0). Orphan branch feature/cloud-dashboard-mcp-sse-* triaged → archive/orphan-cloud-dashboard-mcp-sse (no merge base; all features already in main). 4 other branches 0-ahead of main (safe). hypernexus-upstream remote errors (GitLab) — non-critical.
+- Workspace survey: fwber 22b1721 (8 dirty), realestatecrm f7d8b67 v0.67.44 (6 dirty, feature-freeze consensus same track), unitedbeats_site 588084a v1.8.0 (1 dirty), angelagent 045a8a0 v0.34.0 (6 dirty).
+
+## In-flight this turn
+- Demo kit (scripts/demo-kit.cjs + guided-demo section on session-replay page) per the 14-day plan deliverable 2b.
+- muse.ai cross-model consensus fired for demo-kit critique (target muse, thread continues).
+
 # HANDOFF - Cross-model direction consensus + session-replay proof surface (2026-12-01, v1.0.89)
 
 - **Consensus round (muse/Bobbi + Gemini + ChatGPT via CDP 9222)** on state & direction: Bobbi delivered the full verdict — **Position A wins** ("the recorder is the company"): stop feature work, ship proof. B rejected (features for users who don t exist), C rejected ("federation is a moat around a castle nobody lives in" — survives only as A s onboarding servant). 14-day plan: (1) money path truth (owner-gated: pricing conflict + $1 test + Mercury payout), (2) proof surface (session-replay + time-to-first-observation), (3) one-team pilot (owner-gated). Cut list: H1 tRPC batches beyond demo-blockers, memory Phase 2, harness #41, VRL-1 extras, federation sprawl, paid ads. Unnamed risk co-signed fleet-wide at the CRM track close: **organizational activity mistaken for commercial progress** + epistemic drift (claims carry a verifier and a date, or the words lane-reported). Standing rule confirmed: owner ground truth beats model agreement.
