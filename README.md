@@ -13,18 +13,18 @@ The canonical open-source repo is **MDMAtk/TormentNexus**. This repository (unde
 - **Proof surface live (2026-12-01):** the Session Replay flight recorder (`/dashboard/session-replay`, `GET /api/replay/*`) replays persisted tool calls, prompts and session summaries with the time-to-first-observation onboarding metric.
 - Live proof of the routing/latency claims is **not yet closed** — see the TormentNexus README for the honest state of the benchmark work. Outreach is held until live proof and end-to-end Stripe billing settlement/webhook verification are complete.
 
-## Pricing (⚠️ CONFLICTED — owner confirmation required before publishing)
+## Pricing (internal source of truth: `docs/PRICING.md`, confirmed by Robert 2026-10-25)
 
-> **Epistemic note (2026-12-01):** the terms below ("finalized 2026-10-25") are *one* reported model. A live-QA lane reports this model failed QA and a later re-finalization landed (reported as \$500/seat/yr with the founding fee dropped). Per the standing rule — owner ground truth beats model agreement — **do not publish any pricing until Robert confirms**. The conflict is queued for owner resolution; treat all figures on this page as `lane-reported`.
+> **Epistemic note (2026-12-01, resolved):** the conflict flagged earlier is closed by owner ground truth — `docs/PRICING.md` (git `25050770ad`, 2026-10-25) records these terms as **FINALIZED and confirmed by Robert (principal)**. The later "$500/seat/yr re-finalization" was a lane artifact and is superseded. Remaining gates from PRICING.md's own guardrails: (1) customer-facing quotes still get Robert's sign-off in his own voice, (2) the Stripe checkout key must be fixed (last check 2026-10-09: expired key, buyers cannot pay). Older pricing docs (`docs/pricing-strategy.md` $50/seat/yr, `docs/MASTER_TRACKER.md` $9/mo) are **superseded** — do not quote them.
 
-Lane-reported terms from 2026-10-25 (UNCONFIRMED — superseded-if-Robert-says):
+Finalized terms (trial → subscription → founding upsell):
 
 - **Trial:** \$1.99 per team, up to 5 seats, 14 days, one trial per team, charged at trial start.
 - **After trial:** \$5 per seat per month, per named user, from day 15.
 - **Founding fee:** \$200 one-time per team, non-refundable, locking \$5/seat for 12 months. Founding window: 90 days or 25 teams, whichever first.
 - Setup is self-serve plus a 1-hour founding onboarding call. Full export for 30 days after cancellation, then deleted.
 
-*Note:* Marketing copy must NOT ship until the owner resolves the pricing conflict; real-charge settlement, webhook state, and refund/cancel verification remain tracked in `TODO.md`.
+*Note:* Marketing copy must NOT ship until Robert signs off on customer-facing quotes (PRICING.md guardrail #1); real-charge settlement, webhook state, and refund/cancel verification remain tracked in `TODO.md`. The single hard blocker to collecting money is the **expired Stripe key** (`docs/PRICING.md` open items).
 
 ## Layout
 

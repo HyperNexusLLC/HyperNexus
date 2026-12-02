@@ -1,3 +1,25 @@
+# HANDOFF - Full docs/ sweep findings (2026-12-01, v1.0.89)
+
+## Docs sweep complete (143 files read incl. docs/ai/*, benchmark, master index)
+
+### P0 finding — security exposure (owner action):
+- docs/API_KEY_ROTATION_CHECKLIST.md (2026-09-24): Hetzner /opt/tormentnexus/.env holds WEAK/EXPOSED creds — REDDIT_PASSWORD=`Temppass0!` (personal + bot), REDDIT_CLIENT_SECRET, long-lived NPM_ACCESS_TOKEN. Rotation checklist is written but NOT executed. Surface to Robert.
+
+### P1 finding — pricing conflict RESOLVED by owner ground truth:
+- docs/PRICING.md (git 25050770ad, 2026-10-25) = FINALIZED, confirmed by Robert: $1.99 trial -> $5/seat/mo -> $200 founding upsell. The $500/seat re-finalization was a lane artifact. Superseded: docs/pricing-strategy.md ($50/seat/yr, Jul), MASTER_TRACKER ($9/mo, Aug). Remaining gates: Robert signs customer-facing quotes (guardrail #1) + FIX THE EXPIRED STRIPE KEY (Oct 9 check: buyers cannot pay — the one hard blocker to collecting money).
+
+### Doc drift catalogued (docs-accuracy pass targets):
+- docs/VERSION.md was alpha.251 (fixed -> 1.0.89); CHANGELOG.md stops 2026-07-12 alpha.258; VERSION_LOCATIONS.md says 0.99.3; ROADMAP/TODO stale at alpha.252 (Jul 10); docs/HANDOFF.md is an old R20 session; GO_SIDECAR_API.md describes the INVERTED old architecture (Go as experimental sidecar to Node primary — opposite of today); PROJECT_STATE_AUDIT.md is EMPTY (0 lines).
+
+### Other key intel absorbed:
+- LIVE_PROOF_BENCHMARK.md (v1.2 DRAFT): do NOT run until Ollama engine restored + Robert directs. 20 tasks in docs/benchmark/tasks.json, arms A/B, Muse+Robert review logs. Owner-gated.
+- ENGINEERING_MEMO.md = Robert acquisition memo: 92.7% token reduction (8,994 -> 660 tokens), ~$30K/yr savings @100K req/mo. Keep story numbers consistent.
+- SUBAGENT_PLAN.md: H1 census 2026-11-30 = 144 dashboard tRPC procedures, 66 supported / 78 unsupported. Scale note: do NOT fan out across all of it at once.
+- ANALYSIS_MISSING_FEATURES.md gaps: progressive SKILL disclosure (tools have it, skills dont), browser deep-injection, mobile responsiveness, free-tier fallback expansion.
+- API_ENDPOINTS.md: X-API-Key required for writes; 100/30 per-min rate limits.
+- PROJECT_MEMORY.md = architectural philosophy source (biological memory tiering, heat decay 24h half-life, ToolRAG, spawn-not-exec shell hardening).
+- SESSION_CONNECTOR_DESIGN.md: v1 implemented kernel v1.0.88+ (recent).
+
 # HANDOFF - Compact state snapshot (2026-12-01, v1.0.89) — /ocmpact
 
 ## Canonical state (verified 2026-12-01 19:5x)
