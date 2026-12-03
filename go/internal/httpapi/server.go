@@ -1877,6 +1877,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/a2a/register", s.handleA2ARegister)
 	s.mux.HandleFunc("/api/a2a/registry", s.handleA2ARegistry)
 	s.mux.HandleFunc("/api/a2a/envelope", s.handleA2AEnvelope)
+	s.mux.HandleFunc("/api/a2a/channels", s.handleA2AChannels)
+	s.mux.HandleFunc("/api/a2a/flow-rules", s.handleA2AFlowRules)
 	s.mux.HandleFunc("/api/federation/peers/delete", s.handleFederationPeerDelete)
 	s.mux.HandleFunc("/api/federation/send", s.handleFederationSend)
 	s.mux.HandleFunc("/api/federation/receive", s.handleFederationReceive)
