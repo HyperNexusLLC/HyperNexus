@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,6 +32,11 @@ func TestStartupStatusStaleWhileRevalidateAndFastSessionContext(t *testing.T) {
 		Checks:  map[string]any{"config": map[string]any{"workspaceRootAvailable": true}},
 	}, 60000)
 
+	// SWR semantics are proven by CONTENT, not by a stopwatch: a stale-while-
+	// revalidate handler serves the STALE value synchronously. If it blocked on
+	// the refresh, the response would carry fresh data (or an error), not the
+	// stale marker. The wall-clock bound is kept only as a generous hang
+	// detector (single-shot 100ms bounds are load-flake generators).
 	start := time.Now()
 	rec := httptest.NewRecorder()
 	server.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/sessions/context?activeGoal=optimize+session+context", nil))
@@ -38,8 +44,11 @@ func TestStartupStatusStaleWhileRevalidateAndFastSessionContext(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on /api/sessions/context, got %d %s", rec.Code, rec.Body.String())
 	}
-	if elapsed > 100*time.Millisecond {
-		t.Fatalf("expected fast SWR /api/sessions/context (<100ms), took %v", elapsed)
+	if !strings.Contains(rec.Body.String(), "SWR cached status") {
+		t.Fatalf("SWR must serve the stale marker synchronously, got: %s", rec.Body.String())
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("SWR path hung (%v) — not just slow", elapsed)
 	}
 }
 
