@@ -34,6 +34,25 @@ export default function IndexingStatus() {
 
     const isComplete = progress >= 100;
 
+    // Honest loading-vs-unavailable: a failed query must not render as an
+    // endless "Connecting to Indexer..." spinner. Precomputed so the JSX
+    // stays a flat conditional.
+    const pendingView = status.isError ? (
+        <div className="flex items-center gap-2 text-amber-400" title="The indexingStatus procedure is not backed by this kernel build — honest unavailable state, not a permanent loader.">
+            <span className="px-2 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-400">UNAVAILABLE</span>
+            <span className="text-xs">indexing status is not backed by this kernel build</span>
+        </div>
+    ) : (
+        <div className="flex items-center gap-2 text-zinc-400">
+            <motion.div
+                animate={{ rotate: 360 }}
+                transition={{ repeat: Infinity, duration: 1, ease: "linear" }}
+                className="w-4 h-4 border-2 border-purple-500 border-t-transparent rounded-full"
+            />
+            Connecting to Indexer...
+        </div>
+    );
+
     return (
         <div className="relative overflow-hidden rounded-xl bg-gradient-to-br from-zinc-900 to-black border border-zinc-800 p-4">
             {/* Background Glow */}
@@ -51,16 +70,7 @@ export default function IndexingStatus() {
                     </span>
                 </div>
 
-                {!statusData ? (
-                    <div className="flex items-center gap-2 text-zinc-400">
-                        <motion.div
-                            animate={{ rotate: 360 }}
-                            transition={{ repeat: Infinity, duration: 1, ease: "linear" }}
-                            className="w-4 h-4 border-2 border-purple-500 border-t-transparent rounded-full"
-                        />
-                        Connecting to Indexer...
-                    </div>
-                ) : (
+                {statusData ? (
                     <div className="space-y-4">
                         {/* Progress Bar */}
                         <div className="relative">
@@ -92,6 +102,8 @@ export default function IndexingStatus() {
                             </div>
                         </div>
                     </div>
+                ) : (
+                    pendingView
                 )}
             </div>
         </div>

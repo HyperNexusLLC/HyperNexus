@@ -634,6 +634,19 @@ func (s *Server) handleNativeHealerVault(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+// handleNativeHealerVaultCount serves the bare record count the dashboard's
+// healer widget expects (trpc.healer.vaultRecordCount maps here). A bare JSON
+// number is deliberate: the tRPC compat bridge passes non-object bodies
+// through unchanged, so the client's `data as number` typing holds.
+func (s *Server) handleNativeHealerVaultCount(w http.ResponseWriter, r *http.Request) {
+	if s.memoryReactor == nil || s.memoryReactor.VectorStore() == nil {
+		writeJSON(w, http.StatusOK, 0)
+		return
+	}
+	totalCount, _ := s.memoryReactor.VectorStore().GetVaultRecordCount(r.Context())
+	writeJSON(w, http.StatusOK, totalCount)
+}
+
 // ==================== Context Harvester ====================
 
 func (s *Server) handleHarvesterAdd(w http.ResponseWriter, r *http.Request) {

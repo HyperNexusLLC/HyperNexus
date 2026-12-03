@@ -18,22 +18,20 @@ interface PolicyRule {
 }
 
 export const SecurityPage = () => {
-    // @ts-ignore
     const rulesQuery = trpc.policy.getRules.useQuery();
-    // @ts-ignore
     const updateRulesMutation = trpc.policy.updateRules.useMutation();
-    // @ts-ignore
     const lockdownMutation = trpc.policy.lockdown.useMutation();
-    // @ts-ignore
     const unlockMutation = trpc.policy.unlock.useMutation();
-    // @ts-ignore
     const autonomyQuery = trpc.autonomy.getLevel.useQuery();
-    // @ts-ignore
     const auditQuery = trpc.audit.query.useQuery({ level: "WARN", limit: 10 });
 
     const [newRule, setNewRule] = useState<PolicyRule>({ action: 'execute', resource: '', effect: 'DENY', reason: '' });
 
     const isLocked = rulesQuery.data?.[0]?.reason === 'SYSTEM LOCKDOWN';
+    // Policy rules are uuid-scoped on this kernel build (GET /api/policies/get
+    // expects ?uuid=), so the rules-array surface is not backed. Honesty rule:
+    // render this as UNAVAILABLE, never as the "no active policies" empty state.
+    const policyUnavailable = rulesQuery.isError;
 
     const handleLockdown = async () => {
         if (isLocked) {
@@ -88,6 +86,8 @@ export const SecurityPage = () => {
                         size="lg"
                         variant={isLocked ? "outline" : "destructive"}
                         onClick={handleLockdown}
+                        disabled={policyUnavailable}
+                        title={policyUnavailable ? "Policy lockdown is not backed by this kernel build (policies are uuid-scoped via /api/policies/*)" : isLocked ? "DISENGAGE LOCKDOWN" : "LOCKDOWN SYSTEM"}
                         className={isLocked ? "border-red-500 text-red-500 hover:bg-red-500/10" : "bg-red-600 hover:bg-red-700 text-white"}
                     >
                         {isLocked ? <><Unlock className="mr-2 h-5 w-5" /> DISENGAGE LOCKDOWN</> : <><Lock className="mr-2 h-5 w-5" /> LOCKDOWN SYSTEM</>}
@@ -125,11 +125,15 @@ export const SecurityPage = () => {
                                     )}
                                 </div>
                             ))}
-                            {(!rulesQuery.data || rulesQuery.data.length === 0) && (
+                            {rulesQuery.isError ? (
+                                <div className="text-center p-8 text-amber-600 dark:text-amber-400 border-2 border-dashed border-amber-300 dark:border-amber-700 rounded-lg" title="The rules-array policy surface is not backed by this kernel build. Real policy data is uuid-scoped at GET /api/policies/get?uuid=...">
+                                    Policy rules unavailable in this kernel build — showing honest error, not an empty list.
+                                </div>
+                            ) : (!rulesQuery.data || rulesQuery.data.length === 0) ? (
                                 <div className="text-center p-8 text-zinc-400 border-2 border-dashed rounded-lg">
                                     No active policies. System relies on Permission Manager.
                                 </div>
-                            )}
+                            ) : null}
                         </div>
 
                         {/* Add Rule Form */}
@@ -156,7 +160,7 @@ export const SecurityPage = () => {
                                         <option value="ASK">ASK</option>
                                     </select>
                                 </div>
-                                <Button onClick={handleAddRule} disabled={!newRule.resource}>
+                                <Button onClick={handleAddRule} disabled={!newRule.resource || policyUnavailable} title={policyUnavailable ? "Policy writes are not backed by this kernel build" : "Add guardrail"}>
                                     <Plus className="h-4 w-4" />
                                 </Button>
                             </div>

@@ -55,11 +55,20 @@ func TestGetCompatRouteLocalEquivalents(t *testing.T) {
 		"mcp.traffic":             "/api/mcp/traffic",
 		"supervisor.supervise":    "/api/supervisor/supervise",
 		"suggestions.list":        "/api/mcp/tool-suggestions",
+		"suggestions.resolve":     "/api/suggestions/resolve",
+		"suggestions.clearAll":    "/api/suggestions/clear",
+		"healer.vaultRecordCount": "/api/native/healer/vault/count",
+		"tormentnexusContext.add":     "/api/context/add",
+		"tormentnexusContext.remove":  "/api/context/remove",
+		"tormentnexusContext.clear":   "/api/context/clear",
 	}
 	for proc, want := range cases {
 		if got := getCompatRoute(proc, nil); got != want {
 			t.Errorf("getCompatRoute(%q) = %q, want %q", proc, got, want)
 		}
+	}
+	if got := getCompatRoute("healer.vaultRecords", map[string]any{"limit": 25.0}); got != "/api/native/healer/vault?limit=25" {
+		t.Errorf("getCompatRoute(healer.vaultRecords) = %q", got)
 	}
 	if got := getCompatRoute("workflow.getGraph", map[string]any{"workflowId": "full-build"}); got != "/api/workflows/graph?workflowId=full-build" {
 		t.Errorf("getCompatRoute(workflow.getGraph) = %q", got)

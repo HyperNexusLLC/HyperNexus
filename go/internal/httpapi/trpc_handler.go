@@ -631,6 +631,31 @@ func getCompatRoute(procedurePath string, input map[string]any) string {
 		return "/api/supervisor/supervise"
 	case "suggestions.list":
 		return "/api/mcp/tool-suggestions"
+	case "suggestions.resolve":
+		return "/api/suggestions/resolve"
+	case "suggestions.clearAll":
+		return "/api/suggestions/clear"
+	case "healer.vaultRecords":
+		limit := 50
+		if input != nil {
+			if lVal, ok := input["limit"]; ok {
+				if lNum, ok := lVal.(float64); ok && lNum > 0 {
+					limit = int(lNum)
+				}
+			}
+		}
+		return fmt.Sprintf("/api/native/healer/vault?limit=%d", limit)
+	case "healer.vaultRecordCount":
+		return "/api/native/healer/vault/count"
+	case "tormentnexusContext.list":
+		// Stale pre-rename alias — kept so old clients keep working.
+		return "/api/context/list"
+	case "tormentnexusContext.add":
+		return "/api/context/add"
+	case "tormentnexusContext.remove":
+		return "/api/context/remove"
+	case "tormentnexusContext.clear":
+		return "/api/context/clear"
 	case "tools.setAlwaysOn":
 		return "/api/tools/always-on"
 	}
