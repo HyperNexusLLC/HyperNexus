@@ -2,8 +2,15 @@
   "schema": 1,
   "name": "tormentnexus-registry-seed",
   "version": "1.0.5",
-  "generated": "2026-12-03T05:16:41Z",
-  "description": "TormentNexus registry database seed pack. Replaces git-LFS-tracked .db state with an on-demand downloadable pack. Verify sha256 after download.",
+  "generated": "2026-12-03T05:52:41Z",
+  "description": "TormentNexus registry database seed pack. Replaces git-LFS-tracked .db state with one downloadable tarball, extracted locally, every file verified by sha256.",
+  "pack": {
+    "name": "registry-seed-1.0.5.tar.gz",
+    "url": "https://github.com/HyperNexusLLC/HyperNexus/releases/download/v1.0.5-registry-seed/registry-seed-1.0.5.tar.gz",
+    "sha256": "ad8654781fcc715c297cc80d20d17a6d3e6ad78c2dab34450b4d62db6f98c006",
+    "size": 18927434,
+    "format": "tar.gz"
+  },
   "files": [
     {"path": ".tormentnexus_queue.db", "sha256": "e0089e3048255a112b71bc73958bea6d9b53580a7d7412195a71e24e7046dc2f", "size": 81920},
     {"path": "data/assimilation_state.db", "sha256": "89c368d7ab35adac13a9a983bba7d68426371e8eb349e1ba89f515f505761e95", "size": 3358720},
