@@ -794,3 +794,107 @@ func TestA2ADeliveryExpiredRefusesAdvancement(t *testing.T) {
 		t.Fatalf("record should be expired: %s", get.Body.String())
 	}
 }
+
+// --- K6: least-privilege manifests + wake-race fail-closed telemetry
+// (consensus failure modes 5 and 6). ---
+
+func a2aAdapterPost(t *testing.T, srv *Server, path string, body map[string]any) *httptest.ResponseRecorder {
+	raw, _ := json.Marshal(body)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw)))
+	return rec
+}
+
+func TestA2AManifestLeastPrivilege(t *testing.T) {
+	srv := a2aTestServer(t)
+	globalA2AAdapters = &a2aAdapterStore{adapters: map[string]a2aAdapter{}, operations: map[string]a2aOperation{}}
+	globalA2APolicy = &a2aPolicyStore{channels: map[string]a2aChannel{}, rules: map[string]a2aFlowRule{}}
+
+	// Failure mode 5: whole-browser grants are REFUSED, visibly.
+	for _, overbroad := range [][]string{
+		{"<all_urls>"},
+		{"*://*/*"},
+		{"https://*/*"},
+		{"http://*/*"},
+		{"*"},
+	} {
+		rec := a2aAdapterPost(t, srv, "/api/a2a/adapter", map[string]any{
+			"id": "greedy", "platform": "muse.ai", "hosts": overbroad, "transport": "dom",
+		})
+		if rec.Code != 403 || !strings.Contains(rec.Body.String(), "manifest refused") {
+			t.Fatalf("over-broad manifest %v: want 403 refused, got %d %s", overbroad, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Least privilege passes: explicit per-site hosts.
+	rec := a2aAdapterPost(t, srv, "/api/a2a/adapter", map[string]any{
+		"id": "muse-adapter", "platform": "muse.ai",
+		"hosts": []string{"https://muse.ai/*", "https://www.muse.ai/*"}, "transport": "dom",
+	})
+	if rec.Code != 200 {
+		t.Fatalf("explicit manifest: want 200, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// The refusal is on the visible audit trail (never silent).
+	audit := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(audit, httptest.NewRequest(http.MethodGet, "/api/a2a/audit", nil))
+	if !strings.Contains(audit.Body.String(), "manifest refused") {
+		t.Fatalf("audit trail missing manifest refusals: %s", audit.Body.String())
+	}
+}
+
+func TestA2AWakeRaceFailsClosed(t *testing.T) {
+	srv := a2aTestServer(t)
+	globalA2AAdapters = &a2aAdapterStore{adapters: map[string]a2aAdapter{}, operations: map[string]a2aOperation{}}
+	globalA2APolicy = &a2aPolicyStore{channels: map[string]a2aChannel{}, rules: map[string]a2aFlowRule{}}
+
+	a2aAdapterPost(t, srv, "/api/a2a/adapter/heartbeat", map[string]any{
+		"adapterId": "muse-adapter", "operationId": "op-1", "phase": "started",
+	})
+
+	// Simulate the browser killing the worker mid-operation: age the
+	// operation past the heartbeat window, then any sweep must fail it closed.
+	globalA2AAdapters.mu.Lock()
+	op := globalA2AAdapters.operations["op-1"]
+	op.StartedAt = time.Now().Add(-10 * time.Minute).UnixMilli()
+	globalA2AAdapters.operations["op-1"] = op
+	globalA2AAdapters.mu.Unlock()
+
+	// Telemetry sweeps: the interrupted operation is caught as a wake race.
+	tel := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(tel, httptest.NewRequest(http.MethodGet, "/api/a2a/adapter/telemetry", nil))
+	body := tel.Body.String()
+	if tel.Code != 200 || !strings.Contains(body, "failed-wake-race") || !strings.Contains(body, "\"wakeRacesTotal\":1") {
+		t.Fatalf("wake race not caught: %d %s", tel.Code, body)
+	}
+
+	// A wake-raced operation can never be completed afterwards (fail closed —
+	// interrupted work is never reported done).
+	done := a2aAdapterPost(t, srv, "/api/a2a/adapter/heartbeat", map[string]any{
+		"adapterId": "muse-adapter", "operationId": "op-1", "phase": "completed",
+	})
+	if done.Code != 409 {
+		t.Fatalf("completing a wake-raced op: want 409, got %d %s", done.Code, done.Body.String())
+	}
+}
+
+func TestA2AAbandonIsVisibleFailClosed(t *testing.T) {
+	srv := a2aTestServer(t)
+	globalA2AAdapters = &a2aAdapterStore{adapters: map[string]a2aAdapter{}, operations: map[string]a2aOperation{}}
+	globalA2APolicy = &a2aPolicyStore{channels: map[string]a2aChannel{}, rules: map[string]a2aFlowRule{}}
+
+	a2aAdapterPost(t, srv, "/api/a2a/adapter/heartbeat", map[string]any{
+		"adapterId": "muse-adapter", "operationId": "op-2", "phase": "started",
+	})
+	ab := a2aAdapterPost(t, srv, "/api/a2a/adapter/abandon", map[string]any{
+		"operationId": "op-2", "reason": "tab closed mid-submit",
+	})
+	if ab.Code != 200 || !strings.Contains(ab.Body.String(), "\"phase\":\"abandoned\"") {
+		t.Fatalf("abandon: want 200 abandoned, got %d %s", ab.Code, ab.Body.String())
+	}
+	audit := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(audit, httptest.NewRequest(http.MethodGet, "/api/a2a/audit", nil))
+	if !strings.Contains(audit.Body.String(), "operation abandoned") {
+		t.Fatalf("audit trail missing abandon entry: %s", audit.Body.String())
+	}
+}
