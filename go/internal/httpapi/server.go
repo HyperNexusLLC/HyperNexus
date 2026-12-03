@@ -1811,6 +1811,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/commercial/sso/update", s.handleCommercialUpdateSSO)
 	s.mux.HandleFunc("/api/commercial/roles/update", s.handleCommercialUpdateRoles)
 	s.mux.HandleFunc("/api/skills/get", s.handleSkillGet)
+	s.mux.HandleFunc("/api/skills/disclose", s.handleSkillsDisclose)
 	s.mux.HandleFunc("/api/skills/list", s.handleSkillList)
 	s.mux.HandleFunc("/api/skills/search", s.handleSkillSearch)
 	s.mux.HandleFunc("/api/skills/load", s.handleSkillLoad)

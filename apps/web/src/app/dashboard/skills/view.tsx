@@ -17,7 +17,6 @@ import {
 	Terminal,
 	CheckCircle2,
 	Loader2,
-	AlertCircle,
 } from "lucide-react";
 import { filterSkills } from "./skills-filter";
 
@@ -56,6 +55,50 @@ export default function SkillsPage() {
 	const [skillList, setSkillList] = useState<SkillListItem[]>([]);
 	const [listError, setListError] = useState(false);
 	const filteredSkills = filterSkills(skillList, skillFilter);
+
+	// Goal-ranked progressive disclosure (kernel /api/skills/disclose): the
+	// model sees the 3-5 skills that matter for its goal instead of the whole
+	// corpus — "skills as a curated portfolio". Honest states: idle hint,
+	// error banner, and an empty result that surfaces the kernel's gap note.
+	const [discloseGoal, setDiscloseGoal] = useState("");
+	const [discloseBusy, setDiscloseBusy] = useState(false);
+	const [discloseError, setDiscloseError] = useState<string | null>(null);
+	const [discloseData, setDiscloseData] = useState<null | {
+		candidates: Array<{
+			id: string;
+			name: string;
+			folder?: string;
+			description?: string;
+			score: number;
+			reasons: string[];
+		}>;
+		workingSet: string[];
+		note?: string;
+		matched: number;
+		total: number;
+	}>(null);
+
+	const runDisclosure = async () => {
+		const goal = discloseGoal.trim();
+		if (!goal) return;
+		setDiscloseBusy(true);
+		setDiscloseError(null);
+		try {
+			const res = await fetch(
+				`/api/go/api/skills/disclose?goal=${encodeURIComponent(goal)}&k=5`,
+			);
+			const body = await res.json();
+			if (!res.ok || body?.success === false) {
+				throw new Error(body?.error ?? `HTTP ${res.status}`);
+			}
+			setDiscloseData(body?.data ?? null);
+		} catch (e) {
+			setDiscloseError(String((e as Error)?.message || e));
+			setDiscloseData(null);
+		} finally {
+			setDiscloseBusy(false);
+		}
+	};
 
 	// List existing skills. The kernel's tRPC skills.list procedure is not
 	// supported natively (it errors -32601), so use the REST summary
@@ -175,6 +218,93 @@ export default function SkillsPage() {
 					</p>
 				</div>
 			</div>
+
+			{/* Goal-ranked disclosure — the progressive-skills surface */}
+			<Card
+				data-testid="skills-disclosure"
+				title="Progressive skill disclosure: rank the corpus against a goal and disclose only the top matches, with reasons. Deterministic BM25-lite — no LLM in the loop."
+			>
+				<CardHeader>
+					<CardTitle className="flex items-center gap-2">
+						<Terminal className="h-5 w-5" /> Goal-ranked disclosure
+					</CardTitle>
+					<CardDescription>
+						What are you trying to do? The top skills for that goal are revealed — not
+						the whole corpus.
+					</CardDescription>
+				</CardHeader>
+				<CardContent className="space-y-4">
+					<div className="flex gap-2">
+						<Input
+							placeholder="e.g. store a fact to memory and check kernel health"
+							value={discloseGoal}
+							onChange={(e) => setDiscloseGoal(e.target.value)}
+							onKeyDown={(e) => {
+								if (e.key === "Enter") void runDisclosure();
+							}}
+							title="Describe the goal in natural language — tokens are scored against skill names, descriptions and content heads"
+						/>
+						<Button
+							onClick={() => void runDisclosure()}
+							disabled={discloseBusy || !discloseGoal.trim()}
+							title="Reveal the top-5 skills for this goal"
+						>
+							{discloseBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Reveal top skills"}
+						</Button>
+					</div>
+
+					{discloseError ? (
+						<p className="text-sm text-red-500" title="The kernel rejected or failed the disclosure request — errors are errors, never empty success.">
+							Disclosure failed: {discloseError}
+						</p>
+					) : discloseData ? (
+						<div className="space-y-2" data-testid="skills-disclosure-results">
+							<p className="text-xs text-muted-foreground">
+								{discloseData.matched} of {discloseData.total} skills matched this goal.
+							</p>
+							{discloseData.candidates.length === 0 ? (
+								<p className="text-sm text-amber-600" title="A truthful empty: the corpus has no skill for this goal yet.">
+									{discloseData.note || "no skill matched this goal"}
+								</p>
+							) : (
+								<div className="space-y-1.5">
+									{discloseData.candidates.map((c) => (
+										<div
+											key={c.id}
+											className="rounded-md border p-2 text-sm"
+											title={c.reasons.join("; ")}
+										>
+											<div className="flex items-center gap-2">
+												<Badge variant="outline">{c.score.toFixed(1)}</Badge>
+												<span className="font-medium">{c.name || c.id}</span>
+												{c.folder ? <span className="text-xs text-muted-foreground">{c.folder}</span> : null}
+											</div>
+											{c.description ? (
+												<div className="text-xs text-muted-foreground mt-1">{c.description}</div>
+											) : null}
+											<div className="text-[10px] text-muted-foreground mt-1">
+												{c.reasons.slice(0, 3).join(" · ")}
+											</div>
+										</div>
+									))}
+								</div>
+							)}
+							{discloseData.workingSet.length > 0 ? (
+								<div className="flex flex-wrap gap-1 pt-1" title="Recently relevant skills (30-minute window) — recency nudges ties but never manufactures relevance.">
+									<span className="text-[10px] text-muted-foreground mr-1">working set:</span>
+									{discloseData.workingSet.map((id) => (
+										<Badge key={id} variant="secondary" className="text-[10px]">{id}</Badge>
+									))}
+								</div>
+							) : null}
+						</div>
+					) : (
+						<p className="text-sm text-muted-foreground" title="Idle until you describe a goal.">
+							Describe a goal above to see the skills that matter for it.
+						</p>
+					)}
+				</CardContent>
+			</Card>
 
 			<div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
 				{/* Acquisition Panel */}
