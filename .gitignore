@@ -137,12 +137,32 @@ apps/web/.tormentnexus-dev-port.json
 apps/web/.tormentnexus-dev-port.json
 
 # === Database runtime ===
-# .db files are the internal registry — always track
-# resources.db and context.db are internal registries — tracked
+# .db files are RUNTIME STATE, not source. NEVER commit them.
+#
+# History note (2026-12-03): this section previously read ".db files are the
+# internal registry — always track". That policy was the root cause of a
+# storage blowout: SQLite state is mutable and got re-snapshotted on every
+# commit, producing 218 git-LFS blobs / ~15GB until the GitLab project hit its
+# storage quota and pushes started failing outright. It also committed SQLite
+# .db-wal and .db-shm transaction journals — files that change on every write
+# — as versioned binary blobs, which was outright a bug.
+#
+# The schema is created at runtime ("FTS5 init at startup") and populated by
+# the app, so these are derived state. They now ship as the `registry-seed`
+# addon pack instead:
+#     node scripts/fetch-registry-seed.mjs
+# See scripts/fetch-registry-seed.mjs and scripts/registry-seed.manifest.json.
+# All 218 historical blobs remain preserved — untouched in git history and in
+# the verified offline backup. Nothing was rewritten to achieve this.
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
 
 # === LanceDB / Vector data ===
 data/
-!data/*.db
 !data/init_state.py
 data/lancedb/
 data/memory/
@@ -194,7 +214,8 @@ jules-autopilot/
 # === Misc generated ===
 **/dist-chromium/
 **/dist-firefox/
-# tormentnexus.db is the primary registry DB — tracked
+# tormentnexus.db is RUNTIME STATE — shipped via the registry-seed addon pack,
+# never committed. See the "Database runtime" section above for the full why.
 tmp_*.ts
 tmp_*.tsx
 tmp_*.js
@@ -272,7 +293,7 @@ go/internal/tools/_broken/
 /tormentnexus.db-shm
 /tormentnexus.db-wal
 
-# Workspace pi extensions � global copy lives in ~/.pi/agent/
+# Workspace pi extensions � global copy lives in ~/.pi/agent/
 .pi/extensions/
 *.exe
 tormentnexus-linux
