@@ -1,3 +1,31 @@
+## [1.0.89] - 2026-12-01
+
+> Bridge note: releases 1.0.0-b2 through 1.0.88 were logged in commit messages and
+> root HANDOFF.md rather than this file (the changelog lapsed at alpha.258).
+> This entry catches the file up to the current verified state.
+
+### Added
+
+- Session Replay proof surface: kernel `GET /api/replay/{timeline,activation}` + `/dashboard/session-replay` (flight recorder over persisted observations, prompts, session summaries; time-to-first-observation metric)
+- Demo kit: `scripts/demo-kit.cjs` (`npm run demo`) — demo-readiness preflight + guided founder walkthrough; guided-demo card on the replay page
+- Trace arm: `scripts/trace-arm.cjs` (:7781) — per-session causal chains over the kernel memory store
+- Session connector v1 (kernel v1.0.88+): cross-machine session messaging without CDP; SSE push + poll fallback; federation console tab; Ed25519 identity signatures
+- tRPC compat bridge rounds: 128/144 dashboard procedures supported (census in docs/ai/planning/SUBAGENT_PLAN.md)
+- Full-power GUI addons (openchamber/juggler/paseo) + pi extension to 41 tools
+
+### Fixed
+
+- Security: loopback-only CORS policy (was a CORS wildcard allowing any website to read kernel data cross-site)
+- pi bash corruption silently breaking shell commands since June (missing hypa PATH shim)
+- Dashboard stale-build zombie: 8-day-old process now self-heals via watchdog (and auto-deploys rebuilds)
+- Semantic memory search: MiniLM embedding model had never been downloaded; now live
+- Kernel Handler()/ListenAndServe() chain parity; deterministic fact read-after-write
+
+### Changed
+
+- README pricing section: internal source of truth is docs/PRICING.md (owner-confirmed 2026-10-25); superseded pricing docs marked
+- docs/VERSION.md synced to 1.0.89; kernel throttled BelowNormal priority for workstation responsiveness
+
 ## [1.0.0-alpha.235] - 2026-07-02
 
 ## [1.0.0-alpha.258] - 2026-07-12

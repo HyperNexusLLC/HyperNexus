@@ -1,5 +1,7 @@
 # HyperNexus Acquisition Outreach
 
+> 🛑 **OUTREACH HOLD (owner direction 2026-11-27; consensus 2026-12-01)** — do NOT send emails or restart outreach automation. Proof before scale: outreach resumes only after live proof + Stripe settlement verification. Keep this file as prepared material only.
+
 ## Executive Summary
 
 **HyperNexus** is a Universal AI Control Plane that solves critical infrastructure problems for AI coding assistants and agent frameworks.

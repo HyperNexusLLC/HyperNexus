@@ -1,5 +1,7 @@
 # Mission Protocol Update (v1.0.0-alpha.49)
 
+> ⚠️ **HISTORICAL (v1.0.0-alpha.49 era)** — kept for reference. Current state: `docs/ROADMAP.md` (v1.0.89).
+
 ## 1. Global Git Sync
 - Consolidated local feature branches into `main`.
 - Synchronized monorepo versions to `1.0.0-alpha.49`.

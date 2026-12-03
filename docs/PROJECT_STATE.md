@@ -1,4 +1,6 @@
 # HyperNexus Project State Analysis
+
+> ⚠️ **HISTORICAL (2026-07-27 snapshot)** — kept for reference. Current verified state: see `docs/ROADMAP.md` (v1.0.89, 2026-12-01) and root `HANDOFF.md`.
 >
 > Generated: 2026-07-27 22:00 UTC
 > Version: 1.0.0-b2

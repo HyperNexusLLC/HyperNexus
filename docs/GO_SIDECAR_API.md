@@ -1,5 +1,7 @@
 # Go Sidecar API Reference
 
+> ⚠️ **OUTDATED ARCHITECTURE (2026-12-01)** — this doc describes the era when the Go layer was an *experimental sidecar* proxying to a Node primary. That relationship is now **inverted**: the Go kernel (:7778) is the authoritative control plane and the dashboard is the observation deck. See `docs/ARCHITECTURE.md` for the current model. Historical reference only.
+
 > **Context**: The `go/` workspace is an experimental sidecar and coexistence lane designed for operator visibility and read-parity. It currently runs alongside the primary Node.js control plane (`hypernexusd`).
 
 This document maps the HTTP API endpoints exposed by the experimental Go orchestrator port, explicitly classifying which routes are **Truthful Local Fallbacks** (reading local SQLite/Config files natively) versus **Bridge-Only Passthroughs** (forwarding requests to the Node.js control plane). 
