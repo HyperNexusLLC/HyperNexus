@@ -4508,7 +4508,12 @@ func TestBrowserBridgeRoutes(t *testing.T) {
 	}
 }
 
-func TestBrowserStatusFallsBackToExplicitUnavailableState(t *testing.T) {
+// TestBrowserStatusFallsBackToTruthfulDisconnectedState pins the honesty
+// policy: "no browser attached" is a VALID disconnected state, not a service
+// failure. The old contract returned 503 here, which made every dashboard page
+// log console errors for an accurate empty state ("empty is not an error").
+// Degradation is surfaced via the explicit `degraded` field instead.
+func TestBrowserStatusFallsBackToTruthfulDisconnectedState(t *testing.T) {
 	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
 
 	cfg := config.Default()
@@ -4519,16 +4524,16 @@ func TestBrowserStatusFallsBackToExplicitUnavailableState(t *testing.T) {
 
 	recorder := httptest.NewRecorder()
 	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/browser/status", nil))
-	if recorder.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected browser status 503, got %d with body %s", recorder.Code, recorder.Body.String())
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected browser status 200 (truthful disconnected state), got %d with body %s", recorder.Code, recorder.Body.String())
 	}
 
 	for _, needle := range []string{
-		`"success":false`,
-		`Browser runtime is unavailable`,
+		`"success":true`,
+		`"degraded"`,
+		`truthful disconnected state`,
 		`"fallback":"go-local-browser"`,
 		`"procedure":"browser.status"`,
-		`browser service is not available locally`,
 		`"available":false`,
 		`"active":false`,
 		`"pageCount":0`,
