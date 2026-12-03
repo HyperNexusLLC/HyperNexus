@@ -3713,6 +3713,40 @@ func (s *Server) handleMCPCallTool(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Route to a connected stdio MCP server (mcpAggregator) before meta-fallback.
+	// WHY: [MCP AutoStart] keeps live stdio servers in the aggregator, but this
+	// dispatcher only knew upstream tRPC, go-native tools, and meta fallback —
+	// calls to connected stdio tools died as "unsupported tool fallback" while
+	// the server sat connected. Accepts both {server, name} and the advertised
+	// "server__tool" name form from ListTools. (2026-12-02 fix)
+	if name != "" && s.mcpAggregator != nil && s.mcpAggregator.ConnectedCount() > 0 {
+		serverName, _ := payload["server"].(string)
+		toolName := name
+		if serverName == "" {
+			if i := strings.Index(name, "__"); i > 0 {
+				serverName, toolName = name[:i], name[i+2:]
+			}
+		}
+		if serverName != "" {
+			execStart := time.Now()
+			if aggRes, aggErr := s.mcpAggregator.CallTool(r.Context(), serverName, toolName, args); aggErr == nil {
+				s.recordToolSelection(name, "mcp-stdio", execStart)
+				s.recordToolObservation(name, true)
+				writeJSON(w, http.StatusOK, map[string]any{
+					"success": true,
+					"data":    aggRes,
+					"bridge": map[string]any{
+						"source": "mcp-stdio",
+						"server": serverName,
+						"tool":   toolName,
+					},
+				})
+				return
+			}
+			s.recordToolObservation(name, false)
+		}
+	}
+
 	fallbackResult, fallbackErr := s.localCallMCPMetaTool(r, payload)
 	if fallbackErr != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
