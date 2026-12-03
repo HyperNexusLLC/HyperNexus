@@ -1,3 +1,8 @@
+# HANDOFF - Progressive skill disclosure shipped (2026-12-03, v1.0.89)
+
+- **a468222f4e**: goal-ranked progressive skill disclosure — kernel GET /api/skills/disclose?goal=&k= (BM25-lite over name/desc/content-head with explainable reasons; recency tracker separate from skillWorkingSet because disclosure relevance != loaded state; recency never manufactures relevance — tested). UI: goal input + ranked cards + working-set chips on the home Skills section. Live probe: "store fact to memory" -> hn-store #1 (score 5.0, reasons shown). Go tests + vitest 162/162 + smoke 102/102.
+- Remaining plan items: P2 non-demo tRPC honest-unavailable cleanup (steady), P3 GO_SIDECAR_API rewrite. Owner queue unchanged (Stripe key -> $1 test -> Mercury payout; credential rotation; pilot list).
+
 # HANDOFF - Demo-blocker batch + INCIDENT note (2026-12-03, v1.0.89)
 
 - **Shipped (cb2b8fe34b):** H1 demo-blocker triage — scripts/trpc-demo-triage.cjs classifies frontend tRPC refs vs kernel compat (134->138 supported, 4->0 stale, 9->5 demo breaks, all 5 now honest-unavailable with real UI states). Wired: healer.vaultRecords/Count (+new /api/native/healer/vault/count), suggestions.resolve/clear, tormentnexusContext.* aliases. Honesty fixes: SecurityPage error-was-rendered-as-empty + SecurityWidget green-SECURE-on-failure (now UNKNOWN) + IndexingStatus endless-spinner-on-error (now UNAVAILABLE) + 3 empty catch blocks. Verified go/tsc/vitest 162/162/smoke 102/102 + live /trpc probes.
