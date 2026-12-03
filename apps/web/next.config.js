@@ -1,5 +1,4 @@
 const isDev = process.env.NODE_ENV === "development";
-const isWin = typeof process !== 'undefined' && process.platform === 'win32';
 const isExport = process.env.NEXT_EXPORT === "true";
 const edition = process.env.HN_EDITION?.trim().toLowerCase() || "hypernexus";
 const legacyBrand = ["torment", "nexus"].join("");
@@ -44,7 +43,7 @@ const nextConfig = {
 	reactStrictMode: false,
 
 	// Transpile packages
-	transpilePackages: ["@hypernexus/ui"],
+	transpilePackages: ["@tormentnexus/ui"],
 
 	// Turbopack config (Next.js 16 default)
 	turbopack: {
