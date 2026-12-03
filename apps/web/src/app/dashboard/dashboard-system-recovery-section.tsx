@@ -36,11 +36,17 @@ export function DashboardSystemRecoverySection({
 	// --- IMMUNE SYSTEM & LIVE HEALER ---
 	const { events: healerEvents } = useHealerStream();
 	const [healerLimit, setHealerLimit] = useState(10);
-	const { data: healerVaultRecords, refetch: refetchHealerVault } =
+	const { data: healerVaultResp, refetch: refetchHealerVault } =
 		trpc.healer.vaultRecords.useQuery(
 			{ limit: healerLimit },
 			{ refetchInterval: 5000 },
 		);
+	// The kernel's /api/native/healer/vault returns { count, totalCount, records };
+	// accept both that envelope and a bare array so the list never renders from
+	// an object's undefined .length.
+	const healerVaultRecords = Array.isArray(healerVaultResp)
+		? healerVaultResp
+		: ((healerVaultResp as any)?.records ?? []);
 	const livePathogens = healerEvents
 		? healerEvents.filter((e: any) => !e.success)
 		: [];
@@ -73,7 +79,10 @@ export function DashboardSystemRecoverySection({
 			const valid = data.filter((s: any) => s.valid).length;
 			const imported = data.filter((s: any) => s.imported).length;
 			setImportStats({ total, valid, imported });
-		} catch {}
+		} catch (e) {
+			// Honest failure surface: a dead kernel must not vanish silently.
+			console.error("fetchImportedSessions failed:", e);
+		}
 		setImportLoading(false);
 	}, []);
 
@@ -87,7 +96,9 @@ export function DashboardSystemRecoverySection({
 			});
 			setLastImportScan(new Date().toLocaleTimeString());
 			await fetchImportedSessions();
-		} catch {}
+		} catch (e) {
+			console.error("import scan trigger failed:", e);
+		}
 		setImportScanning(false);
 	};
 
@@ -102,7 +113,9 @@ export function DashboardSystemRecoverySection({
 				}),
 			});
 			fetchImportedSessions();
-		} catch {}
+		} catch (e) {
+			console.error("importSessionData failed:", e);
+		}
 	};
 
 	const restoreImportedSession = async (session: any) => {

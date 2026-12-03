@@ -1524,6 +1524,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/native/healer/heal", s.handleNativeHealerHeal)
 	s.mux.HandleFunc("/api/native/healer/history", s.handleNativeHealerHistory)
 	s.mux.HandleFunc("/api/native/healer/vault", s.handleNativeHealerVault)
+	s.mux.HandleFunc("/api/native/healer/vault/count", s.handleNativeHealerVaultCount)
 	s.mux.HandleFunc("/api/native/protocol/hypernexus", s.handleHyperNexusProtocol)
 	s.mux.HandleFunc("/api/native/protocol/register", s.handleRegisterProtocol)
 	s.mux.HandleFunc("/api/native/harvester/add", s.handleHarvesterAdd)
