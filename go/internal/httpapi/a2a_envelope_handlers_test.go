@@ -202,3 +202,91 @@ func TestA2ACanonicalIsExactBytes(t *testing.T) {
 		t.Fatalf("canonical drift:\n got %q\nwant %q", got, want)
 	}
 }
+
+// --- K2: deliveredVia policy gate (check 10) + channel substrate ---
+
+func a2aCreateChannel(t *testing.T, srv *Server, c map[string]any) {
+	t.Helper()
+	body, _ := json.Marshal(c)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/a2a/channels", bytes.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create channel: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestA2AFlowRuleRefusesDOMTierOnGatedTopic(t *testing.T) {
+	srv := a2aTestServer(t)
+	globalA2APolicy = &a2aPolicyStore{channels: map[string]a2aChannel{}, rules: map[string]a2aFlowRule{}}
+	alice, bob := newA2ATestAgent(t, "alice"), newA2ATestAgent(t, "bob")
+	a2aRegister(t, srv, alice, "t1")
+	a2aRegister(t, srv, bob, "t1")
+	a2aCreateChannel(t, srv, map[string]any{
+		"id": "acme", "topic": "acme-salary", "visibility": "gated",
+		"members": []string{"alice", "bob"}, "tenant": "t1",
+	})
+
+	// DOM-tier hop on a gated topic -> 403 flow-rule violation (default-deny,
+	// no rule needed) and a visible audit entry.
+	env := a2aEnvelope{Sender: "alice", ChannelID: "acme", TS: time.Now().UnixMilli(),
+		Nonce: "n-dom", Body: "payroll", DeliveredVia: []string{"dom:muse.ai"}}
+	env.Signature = alice.sign(env)
+	rec := a2aPostEnvelope(t, srv, env)
+	if rec.Code != 403 || !strings.Contains(rec.Body.String(), "flow-rule violation") {
+		t.Fatalf("want 403 flow-rule violation, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Same send over the native tier is fine.
+	env2 := a2aEnvelope{Sender: "alice", ChannelID: "acme", TS: time.Now().UnixMilli(),
+		Nonce: "n-native", Body: "payroll", DeliveredVia: []string{"hypernexus-bus"}}
+	env2.Signature = alice.sign(env2)
+	if rec := a2aPostEnvelope(t, srv, env2); rec.Code != 200 {
+		t.Fatalf("native-tier gated send: want 200 got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestA2AFlowRuleExplicitAllowOverrides(t *testing.T) {
+	srv := a2aTestServer(t)
+	globalA2APolicy = &a2aPolicyStore{channels: map[string]a2aChannel{}, rules: map[string]a2aFlowRule{}}
+	alice := newA2ATestAgent(t, "alice")
+	a2aRegister(t, srv, alice, "t1")
+	a2aCreateChannel(t, srv, map[string]any{
+		"id": "publics", "topic": "release-notes", "visibility": "gated",
+		"members": []string{"alice"}, "tenant": "t1",
+	})
+
+	// Operator opts the topic in for DOM-tier with an explicit allow rule.
+	body, _ := json.Marshal(map[string]any{"topic": "release-notes", "domTier": "allow", "note": "public marketing topic"})
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/a2a/flow-rules", bytes.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("flow rule upsert: %d %s", rec.Code, rec.Body.String())
+	}
+
+	env := a2aEnvelope{Sender: "alice", ChannelID: "publics", TS: time.Now().UnixMilli(),
+		Nonce: "n-allow", Body: "v1.0.90 ships", DeliveredVia: []string{"dom:muse.ai"}}
+	env.Signature = alice.sign(env)
+	if rec := a2aPostEnvelope(t, srv, env); rec.Code != 200 {
+		t.Fatalf("explicit-allow DOM send: want 200 got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestA2AChannelMembershipEnforced(t *testing.T) {
+	srv := a2aTestServer(t)
+	globalA2APolicy = &a2aPolicyStore{channels: map[string]a2aChannel{}, rules: map[string]a2aFlowRule{}}
+	alice, mallory := newA2ATestAgent(t, "alice"), newA2ATestAgent(t, "mallory")
+	a2aRegister(t, srv, alice, "t1")
+	a2aRegister(t, srv, mallory, "t1")
+	a2aCreateChannel(t, srv, map[string]any{
+		"id": "inner", "topic": "general", "visibility": "tenant-visible",
+		"members": []string{"alice"}, "tenant": "t1",
+	})
+
+	env := a2aEnvelope{Sender: "mallory", ChannelID: "inner", TS: time.Now().UnixMilli(),
+		Nonce: "n-intrude", Body: "hi"}
+	env.Signature = mallory.sign(env)
+	rec := a2aPostEnvelope(t, srv, env)
+	if rec.Code != 403 || !strings.Contains(rec.Body.String(), "not a channel member") {
+		t.Fatalf("want 403 membership, got %d: %s", rec.Code, rec.Body.String())
+	}
+}

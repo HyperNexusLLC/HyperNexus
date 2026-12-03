@@ -337,12 +337,40 @@ func (s *Server) handleA2AEnvelope(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// Channel registry is K3 (coordinator channel service); until channels
-	// exist server-side, a channel send to an unknown channel is a 404 —
-	// fail closed rather than accepting into an undefined channel.
+	// Channel registry carries the SERVER-SIDE topic that check 10 keys on —
+	// a message's self-declared topic is attacker-controlled and never used.
+	var channel a2aChannel
 	if hasCh {
-		reject(http.StatusNotFound, "channel does not exist on this node")
-		return
+		globalA2APolicy.ensureLoaded(s.cfg.WorkspaceRoot)
+		globalA2APolicy.mu.Lock()
+		ch, ok := globalA2APolicy.channels[strings.TrimSpace(strings.ToLower(env.ChannelID))]
+		globalA2APolicy.mu.Unlock()
+		if !ok {
+			reject(http.StatusNotFound, "channel does not exist on this node")
+			return
+		}
+		channel = ch
+
+		// Check 5 — channel send: sender is a channel member (403).
+		member := false
+		for _, m := range channel.Members {
+			if strings.EqualFold(strings.TrimSpace(m), sender.ID) {
+				member = true
+				break
+			}
+		}
+		if !member {
+			globalA2APolicy.auditReject(sender.ID, channel.ID, "sender is not a channel member")
+			reject(http.StatusForbidden, "sender is not a channel member")
+			return
+		}
+
+		// Check 9 (channel variant) — same-tenant routing (403).
+		if channel.Tenant != "" && sender.Tenant != "" && channel.Tenant != sender.Tenant {
+			globalA2APolicy.auditReject(sender.ID, channel.ID, "cross-tenant send denied")
+			reject(http.StatusForbidden, "cross-tenant send denied")
+			return
+		}
 	}
 
 	// Check 6 — ts within ±5 minutes (400). Checked before the signature so
@@ -395,6 +423,22 @@ func (s *Server) handleA2AEnvelope(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Check 10 — flow-rule policy on the channel's server-side topic: gated
+	// topics refuse DOM-tier hops. Default-deny for gated topics with no
+	// explicit rule. Rejections are VISIBLE (403 + audit entry), never
+	// silently dropped and never silently routed (interop §5 Gate 3).
+	if hasCh {
+		globalA2APolicy.mu.Lock()
+		rule := flowRuleFor(globalA2APolicy.rules, channel.Topic, channel.Visibility)
+		globalA2APolicy.mu.Unlock()
+		if domTierHop(env.DeliveredVia) && strings.EqualFold(rule.DomTier, "refuse") {
+			reason := "flow-rule violation: topic \"" + channel.Topic + "\" is " + channel.Visibility + " (" + rule.Note + "): DOM-tier content may not carry it"
+			globalA2APolicy.auditReject(sender.ID, channel.ID, reason)
+			reject(http.StatusForbidden, reason)
+			return
+		}
+	}
+
 	// Only now — after every check — record the nonce and persist the
 	// received envelope (§2.3: id and at are assigned by the receiving store).
 	set[env.Nonce] = time.Now().UnixMilli()
@@ -406,10 +450,17 @@ func (s *Server) handleA2AEnvelope(w http.ResponseWriter, r *http.Request) {
 	received.ID = newA2AID()
 	received.At = time.Now().UnixMilli()
 	received.DeliveredVia = append(append([]string{}, env.DeliveredVia...), "hypernexus-kernel")
+	if hasCh {
+		for _, m := range channel.Members {
+			if !strings.EqualFold(strings.TrimSpace(m), sender.ID) {
+				received.Recipients = append(received.Recipients, m)
+			}
+		}
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data":    received,
-		"note":    "accepted; dispatch to the coordinator channel is K3",
+		"note":    "accepted; fan-out to recipients is K3",
 	})
 }
