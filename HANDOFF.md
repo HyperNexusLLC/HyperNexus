@@ -1,3 +1,11 @@
+# HANDOFF - Demo-blocker batch + INCIDENT note (2026-12-03, v1.0.89)
+
+- **Shipped (cb2b8fe34b):** H1 demo-blocker triage — scripts/trpc-demo-triage.cjs classifies frontend tRPC refs vs kernel compat (134->138 supported, 4->0 stale, 9->5 demo breaks, all 5 now honest-unavailable with real UI states). Wired: healer.vaultRecords/Count (+new /api/native/healer/vault/count), suggestions.resolve/clear, tormentnexusContext.* aliases. Honesty fixes: SecurityPage error-was-rendered-as-empty + SecurityWidget green-SECURE-on-failure (now UNKNOWN) + IndexingStatus endless-spinner-on-error (now UNAVAILABLE) + 3 empty catch blocks. Verified go/tsc/vitest 162/162/smoke 102/102 + live /trpc probes.
+
+- **INCIDENT (2026-12-03 ~00:5x): over-broad process kill.** While clearing a zombie dashboard holding .next-build, my kill filter (server.js|next-build|standalone) matched MORE than the project: it killed other workspaces dev servers (gameserver.js x3, stonerockChamber.Law frontend, unitedcoreaicrm next, backendsrcserver.js) and pi-lens/editor tsserver LSPs (LSPs self-respawn; the dev servers need manual restart in their workspaces). LESSON: kill filters must match the ABSOLUTE path containing the project root (e.g. only CommandLine matching HyperNexus), never bare filenames. Apologies to the affected lanes — please restart those dev servers.
+
+- **Ops notes:** kernel swap procedure (learned): kill :7778 PID FIRST then copy bin/hypernexus.exe -> %LOCALAPPDATA%HyperNexushypernexus.exe (the running exe locks its own file), then start argless from that dir. Dashboard build EBUSY: first npm run build attempt fails (partial cleanup), retry succeeds. Docs/plan live at docs/ai/planning/PROGRESS_PLAN_2026-12.md.
+
 # HANDOFF - Docs consistency + plan + execution round (2026-12-01, v1.0.89)
 
 - **Docs consistency pass (19 files):** CHANGELOG caught up to 1.0.89 (bridge note for the alpha.258 lapse), ROADMAP current-status section, TODO rewritten as the live plan, 16 docs bannered (9x OUTREACH HOLD per owner 2026-11-27 no-email rule + consensus proof-before-scale; SUPERSEDED on the two old pricing docs; OUTDATED on GO_SIDECAR_API; HISTORICAL on 4 old records; stale-version notice on VERSION_LOCATIONS).
