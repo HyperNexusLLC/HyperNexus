@@ -439,6 +439,7 @@ describe("dashboard redirect sweep", () => {
 		expect(replay).toContain("/api/go/api/replay/activation");
 		expect(replay).toContain("time-to-first-observation");
 		expect(replay).toContain("replay-guided-demo");
+		expect(replay).toContain("replay-traces");
 		expect(replay).toContain("npm run demo");
 		expect(replay).not.toContain("trpc.");
 	});
