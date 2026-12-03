@@ -746,7 +746,13 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 			if !bgDisabled() {
 				udpErr = server.udpGossip.Start(context.Background())
 			}
-			if errUdp := udpErr; errUdp == nil {
+			if errUdp := udpErr; udpErr != nil {
+				fmt.Printf("[Gossip] Failed to start UDP protocol: %v\n", errUdp)
+			} else if !bgDisabled() {
+				// Only claim "started" when a start actually happened — the old
+				// print sat outside the guard and logged a phantom start whenever
+				// background services were disabled (tests saw "Started ... 7878"
+				// with no listener behind it). Logs must not lie.
 				fmt.Printf("[Gossip] Started UDP P2P memory sync on port %d\n", udpPort)
 				server.udpGossip.OnMessage(func(msg mesh.GossipMessage) {
 					if content, ok := msg.Payload["content"]; ok {
@@ -754,7 +760,9 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 					}
 				})
 			} else {
-				fmt.Printf("[Gossip] Failed to start UDP protocol: %v\n", errUdp)
+				// Background services disabled: nothing was attempted, so say
+				// nothing. (This else used to print "Failed to start UDP
+				// protocol: <nil>" — a lie in the other direction.)
 			}
 
 			// Start periodic peer registration from discovery
