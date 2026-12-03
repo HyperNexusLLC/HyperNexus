@@ -1,3 +1,8 @@
+# HANDOFF - tRPC honesty sweep batch two (2026-12-03, v1.0.89)
+
+- **06fa18add4**: 16 legacy procedures wired to live REST (memory contexts, symbols pins, skills loaded/create/save/load/unload, squad indexer/chat). Compat table 138->154 of 174 frontend procedures. Non-demo breaks 31->15 — all genuinely no-local-equivalent (agent.chat/council.runSession/swarm.startSwarm/director.chat/autoDev x4 by design; healer.subscribe + agent.swarmEvents/getSwarmTranscript subscriptions; prompts.* no kernel surface). SkillLibrary shape crash fixed ({count,skills} envelope vs .some()). symbols.* = honest "index not initialized" surface. Verified compat tests (param encoding), vitest 162/162, smoke 102/102.
+- The tRPC bridge is now effectively DONE per the original acceptance (procedure backed by live REST or explicitly erroring honestly). Remaining 15 documented as cut-list in TODO.md.
+
 # HANDOFF - Progressive skill disclosure shipped (2026-12-03, v1.0.89)
 
 - **a468222f4e**: goal-ranked progressive skill disclosure — kernel GET /api/skills/disclose?goal=&k= (BM25-lite over name/desc/content-head with explainable reasons; recency tracker separate from skillWorkingSet because disclosure relevance != loaded state; recency never manufactures relevance — tested). UI: goal input + ranked cards + working-set chips on the home Skills section. Live probe: "store fact to memory" -> hn-store #1 (score 5.0, reasons shown). Go tests + vitest 162/162 + smoke 102/102.

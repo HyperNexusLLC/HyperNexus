@@ -31,7 +31,7 @@ _Last updated: 2026-12-01, version 1.0.89_
 
 ## P2 — Demo-blockers only (H1 tRPC)
 
-- [ ] Triage the 78 unsupported tRPC procedures (census 2026-11-30, `docs/ai/planning/SUBAGENT_PLAN.md`) down to **demo-blocking** ones only; rewire those. Everything else stays cut per consensus.
+- [x] Triage + wire-or-declare (v1.0.89, cb2b8fe34b + 06fa18add4): compat 128->154/174 supported; demo breaks 9->5 (declared); non-demo 31->15 (agent-launch mutations by design, SSE subscriptions, prompts.* — no kernel surface, honest errors). Remaining 15 stay cut per consensus.
 
 ## P2 — Missing-feature gaps (`docs/ANALYSIS_MISSING_FEATURES.md`)
 
