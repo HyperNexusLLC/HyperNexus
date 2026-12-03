@@ -1,3 +1,10 @@
+# HANDOFF - Docs consistency + plan + execution round (2026-12-01, v1.0.89)
+
+- **Docs consistency pass (19 files):** CHANGELOG caught up to 1.0.89 (bridge note for the alpha.258 lapse), ROADMAP current-status section, TODO rewritten as the live plan, 16 docs bannered (9x OUTREACH HOLD per owner 2026-11-27 no-email rule + consensus proof-before-scale; SUPERSEDED on the two old pricing docs; OUTDATED on GO_SIDECAR_API; HISTORICAL on 4 old records; stale-version notice on VERSION_LOCATIONS).
+- **Plan created:** docs/ai/planning/PROGRESS_PLAN_2026-12.md — 14-day first-yes-survivable sprint: Pillar 1 money path (Stripe key -> $1 test -> Mercury payout; owner), Pillar 2 proof surface (replay done, demo kit done, traces done, benchmark owner-gated, audit story done), Pillar 3 pilot (owner). Dec-15 success criteria + cut list.
+- **Executed this round:** decision-traces section on /dashboard/session-replay (trace-arm chains = intent->actions->effects; honest offline/empty states) + audit-shaped shooting notes on docs/VIDEO_SCRIPT.md (claim->verifier map, cut rules, no prices without Robert's sign-off). Verified 162/162 vitest, 102/102 smoke, live.
+- **Ops note (learned twice — remember):** the dashboard watchdog is `python scripts/watchdog.py` (no port to kill!). To rebuild the dashboard cleanly: kill the python watchdog PIDs first (else it respawns the dashboard mid-build and .next-build locks with EBUSY), stop :7779, build, restart watchdog. Also inline `powershell` commands get mangled by the hypa shim quoting — use a .ps1 script file.
+
 # HANDOFF - Full docs/ sweep findings (2026-12-01, v1.0.89)
 
 ## Docs sweep complete (143 files read incl. docs/ai/*, benchmark, master index)

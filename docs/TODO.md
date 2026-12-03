@@ -20,9 +20,9 @@ _Last updated: 2026-12-01, version 1.0.89_
 
 - [x] Session Replay flight recorder + TTFO metric (v1.0.89)
 - [x] Demo kit: `npm run demo` preflight + guided walkthrough (v1.0.89)
-- [ ] **Demo kit extensions**: add trace-arm chains to the replay page (decision traces as the "why" layer)
+- [x] **Demo kit extensions**: decision traces on the replay page (v1.0.89, commit 6a8802f048)
 - [ ] **Live-proof benchmark** (`docs/LIVE_PROOF_BENCHMARK.md` v1.2) — 🔒 owner-gated: needs Ollama engine restored + Robert's go
-- [ ] **Audit-shaped marketing story** — every claim carries a verifier + date (script outline in `docs/VIDEO_SCRIPT.md` needs the audit framing)
+- [x] **Audit-shaped marketing story** — claim→verifier map + cut rules appended to `docs/VIDEO_SCRIPT.md` (2026-12-01)
 
 ## P1 — Pilot (owner-gated)
 
