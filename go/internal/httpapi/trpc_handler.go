@@ -656,6 +656,53 @@ func getCompatRoute(procedurePath string, input map[string]any) string {
 		return "/api/context/remove"
 	case "tormentnexusContext.clear":
 		return "/api/context/clear"
+	case "memory.listContexts":
+		return "/api/memory/contexts"
+	case "memory.getContext":
+		if input != nil {
+			if idVal, ok := input["id"].(string); ok && strings.TrimSpace(idVal) != "" {
+				return "/api/memory/context/get?id=" + url.QueryEscape(idVal)
+			}
+		}
+		return "/api/memory/context/get"
+	case "memory.deleteContext":
+		return "/api/memory/context/delete"
+	case "symbols.list":
+		return "/api/symbols"
+	case "symbols.find":
+		query := ""
+		limit := 20
+		if input != nil {
+			if qVal, ok := input["query"].(string); ok {
+				query = qVal
+			}
+			if lVal, ok := input["limit"].(float64); ok && lVal > 0 {
+				limit = int(lVal)
+			}
+		}
+		return fmt.Sprintf("/api/symbols/find?query=%s&limit=%d", url.QueryEscape(query), limit)
+	case "symbols.pin":
+		return "/api/symbols/pin"
+	case "symbols.unpin":
+		return "/api/symbols/unpin"
+	case "symbols.clear":
+		return "/api/symbols/clear"
+	case "skills.listLoaded":
+		return "/api/skills/list-loaded"
+	case "skills.create":
+		return "/api/skills/create"
+	case "skills.save":
+		return "/api/skills/save"
+	case "skills.load":
+		return "/api/skills/load"
+	case "skills.unload":
+		return "/api/skills/unload"
+	case "squad.getIndexerStatus":
+		return "/api/squad/indexer/status"
+	case "squad.toggleIndexer":
+		return "/api/squad/indexer/toggle"
+	case "squad.chat":
+		return "/api/squad/chat"
 	case "tools.setAlwaysOn":
 		return "/api/tools/always-on"
 	}

@@ -31,6 +31,11 @@ function getSkillContentText(value: unknown): string | null {
 export function SkillLibrary() {
     const { data: skills, isLoading, refetch } = trpc.skills.list.useQuery();
     const { data: loadedSkills, refetch: refetchLoaded } = trpc.skills.listLoaded.useQuery();
+    // /api/skills/list-loaded returns { count, skills, success }; accept both
+    // that envelope and a bare array so .some() never runs against an object.
+    const loadedList: Array<{ id: string }> = Array.isArray(loadedSkills)
+        ? loadedSkills
+        : ((loadedSkills as any)?.skills ?? []);
 
     const createSkill = trpc.skills.create.useMutation();
     const saveSkill = trpc.skills.save.useMutation();
@@ -133,7 +138,7 @@ export function SkillLibrary() {
                             <div className="flex justify-center p-4"><Loader2 className="animate-spin w-6 h-6 text-zinc-600" /></div>
                         ) : skills && skills.length > 0 ? (
                             skills.map((s: any) => {
-                                const isLoaded = loadedSkills?.some((ls: any) => ls.id === s.id);
+                                const isLoaded = loadedList.some((ls: any) => ls.id === s.id);
                                 return (
                                     <div
                                         key={s.id}
