@@ -35,7 +35,7 @@ _Last updated: 2026-12-01, version 1.0.89_
 
 ## P2 — Missing-feature gaps (`docs/ANALYSIS_MISSING_FEATURES.md`)
 
-- [ ] **Progressive skill disclosure** — the LRU/ranking engine exists for tools but not skills (a roundtable theme: skills as a curated portfolio)
+- [x] **Progressive skill disclosure** — done (v1.0.89, a468222f4e): GET /api/skills/disclose goal-ranked top-K + working set + SkillsPage panel
 - [ ] Browser deep-injection into web chats (outreach/extension lane)
 - [ ] Mobile responsiveness of the dashboard
 
