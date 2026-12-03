@@ -640,3 +640,157 @@ func TestA2APairingExpiredAndRevoked(t *testing.T) {
 		t.Fatalf("revoked device read: want 403, got %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// --- K5: delivery semantics — forward-only vocabulary, server clocks,
+// recipient-only advancement (consensus failure modes 4 + 7). ---
+
+func a2aAdvance(t *testing.T, srv *Server, messageID, to string, by a2aTestAgent, forAgent string, ts int64) *httptest.ResponseRecorder {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{
+		"messageId": messageID, "to": to, "by": by.id, "ts": ts,
+		"sig": a2aReadSig(by, "delivery", forAgent, ts),
+	})
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/a2a/delivery/advance", bytes.NewReader(body)))
+	return rec
+}
+
+func TestA2ADeliveryHappyPathTransitionLog(t *testing.T) {
+	srv := a2aTestServer(t)
+	globalA2APolicy = &a2aPolicyStore{channels: map[string]a2aChannel{}, rules: map[string]a2aFlowRule{}}
+	globalA2AMessages = &a2aMessageStore{messages: map[string][]a2aMessage{}, dmLogs: map[string][]a2aMessage{}}
+	globalA2ADelivery = &a2aDeliveryStore{states: map[string]a2aDeliveryState{}}
+
+	alice, bob := newA2ATestAgent(t, "alice"), newA2ATestAgent(t, "bob")
+	a2aRegister(t, srv, alice, "t1")
+	a2aRegister(t, srv, bob, "t1")
+
+	env := a2aEnvelope{Sender: "alice", To: "bob", TS: time.Now().UnixMilli(), Nonce: "n-dl", Body: "please approve"}
+	env.Signature = alice.sign(env)
+	rec := a2aPostEnvelope(t, srv, env)
+	if rec.Code != 200 {
+		t.Fatalf("send: %d %s", rec.Code, rec.Body.String())
+	}
+	var sent struct {
+		Data a2aEnvelope `json:"data"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &sent)
+
+	// Ingress seeds the record at 'delivered' (submitted -> delivered by the
+	// kernel with server-clock timestamps).
+	get := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/api/a2a/delivery?messageId="+sent.Data.ID, nil))
+	if get.Code != 200 || !strings.Contains(get.Body.String(), "\"state\":\"delivered\"") {
+		t.Fatalf("seed state: want delivered, got %d %s", get.Code, get.Body.String())
+	}
+
+	// The RECIPIENT walks the vocabulary forward: received -> acknowledged -> executed.
+	ts := time.Now().UnixMilli()
+	if rec := a2aAdvance(t, srv, sent.Data.ID, "received", bob, "bob", ts); rec.Code != 200 {
+		t.Fatalf("delivered->received: %d %s", rec.Code, rec.Body.String())
+	}
+	ts = time.Now().UnixMilli()
+	if rec := a2aAdvance(t, srv, sent.Data.ID, "acknowledged", bob, "bob", ts); rec.Code != 200 {
+		t.Fatalf("received->acknowledged: %d %s", rec.Code, rec.Body.String())
+	}
+	ts = time.Now().UnixMilli()
+	if rec := a2aAdvance(t, srv, sent.Data.ID, "executed", bob, "bob", ts); rec.Code != 200 {
+		t.Fatalf("acknowledged->executed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	get2 := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(get2, httptest.NewRequest(http.MethodGet, "/api/a2a/delivery?messageId="+sent.Data.ID, nil))
+	body := get2.Body.String()
+	for _, needle := range []string{"\"state\":\"executed\"", "\"to\":\"received\"", "\"to\":\"acknowledged\"", "\"to\":\"executed\""} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("transition log missing %s: %s", needle, body)
+		}
+	}
+
+	// Terminal: executed refuses further advancement.
+	ts = time.Now().UnixMilli()
+	if rec := a2aAdvance(t, srv, sent.Data.ID, "received", bob, "bob", ts); rec.Code != 409 {
+		t.Fatalf("post-executed advance: want 409, got %d", rec.Code)
+	}
+}
+
+func TestA2ADeliveryForwardOnlyAndRecipientOnly(t *testing.T) {
+	srv := a2aTestServer(t)
+	globalA2APolicy = &a2aPolicyStore{channels: map[string]a2aChannel{}, rules: map[string]a2aFlowRule{}}
+	globalA2AMessages = &a2aMessageStore{messages: map[string][]a2aMessage{}, dmLogs: map[string][]a2aMessage{}}
+	globalA2ADelivery = &a2aDeliveryStore{states: map[string]a2aDeliveryState{}}
+
+	alice, bob, carol := newA2ATestAgent(t, "alice"), newA2ATestAgent(t, "bob"), newA2ATestAgent(t, "carol")
+	a2aRegister(t, srv, alice, "t1")
+	a2aRegister(t, srv, bob, "t1")
+	a2aRegister(t, srv, carol, "t1")
+
+	env := a2aEnvelope{Sender: "alice", To: "bob", TS: time.Now().UnixMilli(), Nonce: "n-fwd", Body: "task"}
+	env.Signature = alice.sign(env)
+	rec := a2aPostEnvelope(t, srv, env)
+	var sent struct {
+		Data a2aEnvelope `json:"data"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &sent)
+	ts := time.Now().UnixMilli()
+
+	// Skip: delivered -> executed is not in the vocabulary (409).
+	if r := a2aAdvance(t, srv, sent.Data.ID, "executed", bob, "bob", ts); r.Code != 409 {
+		t.Fatalf("skip to executed: want 409, got %d", r.Code)
+	}
+	// Backward: delivered -> signed is not allowed (409).
+	if r := a2aAdvance(t, srv, sent.Data.ID, "signed", bob, "bob", ts); r.Code != 409 {
+		t.Fatalf("backward transition: want 409, got %d", r.Code)
+	}
+	// The SENDER cannot ack their own message.
+	if r := a2aAdvance(t, srv, sent.Data.ID, "received", alice, "alice", ts); r.Code != 403 {
+		t.Fatalf("sender advancing own message: want 403, got %d", r.Code)
+	}
+	// A STRANGER cannot advance it either.
+	if r := a2aAdvance(t, srv, sent.Data.ID, "received", carol, "carol", ts); r.Code != 403 {
+		t.Fatalf("stranger advancing: want 403, got %d", r.Code)
+	}
+	// Clock skew (failure mode 7): a stale ts fails the identity proof.
+	stale := time.Now().Add(-30 * time.Minute).UnixMilli()
+	if r := a2aAdvance(t, srv, sent.Data.ID, "received", bob, "bob", stale); r.Code != 403 {
+		t.Fatalf("stale-ts advance: want 403, got %d", r.Code)
+	}
+}
+
+func TestA2ADeliveryExpiredRefusesAdvancement(t *testing.T) {
+	srv := a2aTestServer(t)
+	globalA2APolicy = &a2aPolicyStore{channels: map[string]a2aChannel{}, rules: map[string]a2aFlowRule{}}
+	globalA2AMessages = &a2aMessageStore{messages: map[string][]a2aMessage{}, dmLogs: map[string][]a2aMessage{}}
+	globalA2ADelivery = &a2aDeliveryStore{states: map[string]a2aDeliveryState{}}
+
+	alice, bob := newA2ATestAgent(t, "alice"), newA2ATestAgent(t, "bob")
+	a2aRegister(t, srv, alice, "t1")
+	a2aRegister(t, srv, bob, "t1")
+
+	env := a2aEnvelope{Sender: "alice", To: "bob", TS: time.Now().UnixMilli(), Nonce: "n-exp", Body: "stale approval request"}
+	env.Signature = alice.sign(env)
+	rec := a2aPostEnvelope(t, srv, env)
+	var sent struct {
+		Data a2aEnvelope `json:"data"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &sent)
+
+	// Age the record past its expiry window.
+	globalA2ADelivery.mu.Lock()
+	st := globalA2ADelivery.states[sent.Data.ID]
+	st.ExpiresAt = time.Now().Add(-time.Hour).UnixMilli()
+	globalA2ADelivery.states[st.MessageID] = st
+	globalA2ADelivery.mu.Unlock()
+
+	ts := time.Now().UnixMilli()
+	r := a2aAdvance(t, srv, sent.Data.ID, "received", bob, "bob", ts)
+	if r.Code != 409 || !strings.Contains(r.Body.String(), "expired") {
+		t.Fatalf("expired advancement: want 409 expired, got %d %s", r.Code, r.Body.String())
+	}
+	// A stale approval request must never execute late — fail closed, visible.
+	get := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/api/a2a/delivery?messageId="+sent.Data.ID, nil))
+	if !strings.Contains(get.Body.String(), "\"state\":\"expired\"") {
+		t.Fatalf("record should be expired: %s", get.Body.String())
+	}
+}

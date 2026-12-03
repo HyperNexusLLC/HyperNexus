@@ -459,6 +459,13 @@ func (s *Server) handleA2AEnvelope(w http.ResponseWriter, r *http.Request) {
 	}
 	// Persist only after every check passed (§2.2: no side effects before).
 	s.a2aRecordAccepted(received, channel, hasCh)
+	// K5: seed the delivery record (submitted -> delivered on server-clock
+	// timestamps); recipients advance it from there.
+	recipient := strings.TrimSpace(strings.ToLower(env.To))
+	if hasCh {
+		recipient = strings.TrimSpace(strings.ToLower(env.ChannelID))
+	}
+	s.a2aRecordSubmitted(a2aMessage{a2aEnvelope: received}, recipient)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
