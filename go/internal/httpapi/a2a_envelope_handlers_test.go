@@ -17,6 +17,7 @@ import (
 	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -291,12 +292,22 @@ func TestA2AChannelMembershipEnforced(t *testing.T) {
 	}
 }
 
-// --- K3: hierarchical observation (Gate 2/4 negative tests, A2A_INTEROP.md §3) ---
+// --- K3: hierarchical observation (Gate 2/4 negative tests, A2A_INTEROP.md §3)
+// Reads are identity-proven (K4): the viewer/agent id is self-declared without
+// a signature over "a2a-<resource>|<id>|<ts>" by the agent key or a paired
+// device key. ---
 
-func a2aObserve(t *testing.T, srv *Server, viewer, channel string) *httptest.ResponseRecorder {
+func a2aReadSig(agent a2aTestAgent, resource, id string, ts int64) string {
+	payload := []byte(strings.Join([]string{"a2a-" + resource, id, a2aDecimal(ts)}, "|"))
+	return base64.StdEncoding.EncodeToString(ed25519.Sign(agent.priv, payload))
+}
+
+func a2aObserveAs(t *testing.T, srv *Server, viewer a2aTestAgent, channel string) *httptest.ResponseRecorder {
 	t.Helper()
+	ts := time.Now().UnixMilli()
 	rec := httptest.NewRecorder()
-	url := "/api/a2a/observe?viewer=" + viewer + "&channel=" + channel
+	url := "/api/a2a/observe?viewer=" + viewer.id + "&channel=" + channel +
+		"&ts=" + a2aDecimal(ts) + "&sig=" + queryEscape(a2aReadSig(viewer, "observe", viewer.id, ts))
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
 	return rec
 }
@@ -306,8 +317,7 @@ func TestA2AObservationRules(t *testing.T) {
 	globalA2APolicy = &a2aPolicyStore{channels: map[string]a2aChannel{}, rules: map[string]a2aFlowRule{}}
 	globalA2AMessages = &a2aMessageStore{messages: map[string][]a2aMessage{}, dmLogs: map[string][]a2aMessage{}}
 
-	// Topology: boss (coordinator, tenant t1) -> lead (coordinator, t1) -> alice (agent, t1).
-	// outsider (agent, t1) is unrelated. foreignBoss (coordinator, t2).
+	// Topology: boss (coordinator, t1) -> lead (coordinator, t1) -> alice (agent, t1).
 	boss := newA2ATestAgent(t, "boss")
 	lead := newA2ATestAgent(t, "lead")
 	alice := newA2ATestAgent(t, "alice")
@@ -318,29 +328,26 @@ func TestA2AObservationRules(t *testing.T) {
 	a2aRegister(t, srv, alice, "t1")
 	a2aRegister(t, srv, outsider, "t1")
 	a2aRegister(t, srv, foreign, "t2")
-	// Set coordinator chains: alice -> lead -> boss.
-	setCoordinator := func(id, coord, role string) {
+	setCoordinator := func(a a2aTestAgent, coord, role string) {
 		body, _ := json.Marshal(map[string]any{
-			"id": id, "platform": "test", "machine": "laptop", "role": role,
-			"publicKeyPem": map[string]a2aTestAgent{"boss": boss, "lead": lead, "alice": alice, "outsider": outsider, "foreign-boss": foreign}[id].pem,
-			"tenant":       "t1", "coordinatorId": coord,
+			"id": a.id, "platform": "test", "machine": "laptop", "role": role,
+			"publicKeyPem": a.pem, "tenant": "t1", "coordinatorId": coord,
 		})
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/a2a/register", bytes.NewReader(body)))
 		if rec.Code != http.StatusOK {
-			t.Fatalf("set coordinator %s: %d %s", id, rec.Code, rec.Body.String())
+			t.Fatalf("set coordinator %s: %d %s", a.id, rec.Code, rec.Body.String())
 		}
 	}
-	setCoordinator("alice", "lead", "agent")
-	setCoordinator("lead", "boss", "coordinator")
-	setCoordinator("boss", "", "coordinator")
+	setCoordinator(alice, "lead", "agent")
+	setCoordinator(lead, "boss", "coordinator")
+	setCoordinator(boss, "", "coordinator")
 
 	a2aCreateChannel(t, srv, map[string]any{
 		"id": "team", "topic": "general", "visibility": "tenant-visible",
 		"members": []string{"alice"}, "tenant": "t1",
 	})
 
-	// One message in the channel for content assertions.
 	env := a2aEnvelope{Sender: "alice", ChannelID: "team", TS: time.Now().UnixMilli(), Nonce: "n-obs", Body: "standup notes"}
 	env.Signature = alice.sign(env)
 	if rec := a2aPostEnvelope(t, srv, env); rec.Code != 200 {
@@ -348,28 +355,36 @@ func TestA2AObservationRules(t *testing.T) {
 	}
 
 	// Rule 1: member observes.
-	if rec := a2aObserve(t, srv, "alice", "team"); rec.Code != 200 {
+	if rec := a2aObserveAs(t, srv, alice, "team"); rec.Code != 200 {
 		t.Fatalf("member observe: want 200 got %d %s", rec.Code, rec.Body.String())
 	}
 	// Rule 3: ancestor coordinators observe (lead and boss, walking the chain).
-	for _, v := range []string{"lead", "boss"} {
-		rec := a2aObserve(t, srv, v, "team")
+	for _, v := range []a2aTestAgent{lead, boss} {
+		rec := a2aObserveAs(t, srv, v, "team")
 		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "ancestor-coordinator") {
-			t.Fatalf("ancestor %s observe: want 200 ancestor-coordinator, got %d %s", v, rec.Code, rec.Body.String())
+			t.Fatalf("ancestor %s observe: want 200 ancestor-coordinator, got %d %s", v.id, rec.Code, rec.Body.String())
 		}
 	}
 	// Negative: unrelated agent 403.
-	if rec := a2aObserve(t, srv, "outsider", "team"); rec.Code != 403 {
+	if rec := a2aObserveAs(t, srv, outsider, "team"); rec.Code != 403 {
 		t.Fatalf("outsider observe: want 403 got %d", rec.Code)
 	}
 	// Gate 2: cross-tenant coordinator 403 even though it IS a coordinator.
-	if rec := a2aObserve(t, srv, "foreign-boss", "team"); rec.Code != 403 {
+	if rec := a2aObserveAs(t, srv, foreign, "team"); rec.Code != 403 {
 		t.Fatalf("cross-tenant observe: want 403 got %d", rec.Code)
 	}
-	// Gate 4: observation is read-only — the observe surface exposes no send
-	// path, and a coordinator CANNOT forge a descendant's message.
+	// K4 hole closed: claiming viewer=boss WITHOUT boss's signature is 403 —
+	// authorization never runs on an unproven identity.
+	{
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/a2a/observe?viewer=boss&channel=team", nil))
+		if rec.Code != 403 || !strings.Contains(rec.Body.String(), "unproven") {
+			t.Fatalf("unproven viewer: want 403 unproven, got %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	// Gate 4: coordinator cannot forge a descendant's message.
 	forged := a2aEnvelope{Sender: "alice", ChannelID: "team", TS: time.Now().UnixMilli(), Nonce: "n-forge", Body: "malicious as boss"}
-	forged.Signature = boss.sign(forged) // signed by the coordinator, claiming alice
+	forged.Signature = boss.sign(forged)
 	if rec := a2aPostEnvelope(t, srv, forged); rec.Code != 403 {
 		t.Fatalf("coordinator forging descendant: want 403 got %d", rec.Code)
 	}
@@ -380,11 +395,11 @@ func TestA2ACoordinatorChainCycleSafe(t *testing.T) {
 	globalA2APolicy = &a2aPolicyStore{channels: map[string]a2aChannel{}, rules: map[string]a2aFlowRule{}}
 	globalA2AMessages = &a2aMessageStore{messages: map[string][]a2aMessage{}, dmLogs: map[string][]a2aMessage{}}
 
-	// Broken chain: x -> y -> x (cycle). Observer z is a coordinator but NOT in
-	// the cycle — the walk must terminate and deny, never hang or grant.
-	x := newA2ATestAgent(t, "xx")
-	y := newA2ATestAgent(t, "yy")
-	z := newA2ATestAgent(t, "zz")
+	// Broken chain: xx -> yy -> xx (cycle). Observer zz is a coordinator but
+	// NOT in the cycle — the walk must terminate and deny, never hang or grant.
+	xx := newA2ATestAgent(t, "xx")
+	yy := newA2ATestAgent(t, "yy")
+	zz := newA2ATestAgent(t, "zz")
 	reg := func(a a2aTestAgent, coord, role string) {
 		body, _ := json.Marshal(map[string]any{"id": a.id, "role": role, "publicKeyPem": a.pem, "tenant": "t1", "coordinatorId": coord})
 		rec := httptest.NewRecorder()
@@ -393,13 +408,13 @@ func TestA2ACoordinatorChainCycleSafe(t *testing.T) {
 			t.Fatalf("reg %s: %d", a.id, rec.Code)
 		}
 	}
-	reg(x, "yy", "agent")
-	reg(y, "xx", "agent")
-	reg(z, "", "coordinator")
+	reg(xx, "yy", "agent")
+	reg(yy, "xx", "agent")
+	reg(zz, "", "coordinator")
 	a2aCreateChannel(t, srv, map[string]any{"id": "cycle", "topic": "general", "visibility": "tenant-visible", "members": []string{"xx"}, "tenant": "t1"})
 
 	done := make(chan *httptest.ResponseRecorder, 1)
-	go func() { done <- a2aObserve(t, srv, "zz", "cycle") }()
+	go func() { done <- a2aObserveAs(t, srv, zz, "cycle") }()
 	select {
 	case rec := <-done:
 		if rec.Code != 403 {
@@ -426,15 +441,202 @@ func TestA2AInboxDeliversOnlyRecipientDMs(t *testing.T) {
 		t.Fatalf("dm send: %d %s", rec.Code, rec.Body.String())
 	}
 
-	get := func(agent string) *httptest.ResponseRecorder {
+	get := func(agent a2aTestAgent) *httptest.ResponseRecorder {
+		ts := time.Now().UnixMilli()
 		rec := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/a2a/inbox?agent="+agent, nil))
+		url := "/api/a2a/inbox?agent=" + agent.id + "&ts=" + a2aDecimal(ts) +
+			"&sig=" + queryEscape(a2aReadSig(agent, "inbox", agent.id, ts))
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
 		return rec
 	}
-	if rec := get("bob"); rec.Code != 200 || !strings.Contains(rec.Body.String(), "for bob only") {
+	if rec := get(bob); rec.Code != 200 || !strings.Contains(rec.Body.String(), "for bob only") {
 		t.Fatalf("bob inbox: want the DM, got %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := get("carol"); rec.Code != 200 || strings.Contains(rec.Body.String(), "for bob only") {
+	if rec := get(carol); rec.Code != 200 || strings.Contains(rec.Body.String(), "for bob only") {
 		t.Fatalf("carol inbox must not contain bob's DM: %d %s", rec.Code, rec.Body.String())
+	}
+	// Fail closed: an unsigned inbox read is rejected outright.
+	{
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/a2a/inbox?agent=bob", nil))
+		if rec.Code != 403 {
+			t.Fatalf("unsigned inbox read: want 403 got %d", rec.Code)
+		}
+	}
+}
+
+// queryEscape keeps test URLs well-formed when signatures contain +/= bytes.
+func queryEscape(s string) string {
+	return url.QueryEscape(s)
+}
+
+// --- K4: pairing — mutual fingerprint confirmation, expiry, revocation ---
+
+type a2aPairingAPI struct {
+	srv *Server
+	t   *testing.T
+}
+
+func (p a2aPairingAPI) post(path string, body map[string]any) *httptest.ResponseRecorder {
+	raw, _ := json.Marshal(body)
+	rec := httptest.NewRecorder()
+	p.srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw)))
+	return rec
+}
+
+func TestA2APairingMutualFingerprintHappyPath(t *testing.T) {
+	srv := a2aTestServer(t)
+	globalA2APairings = &a2aPairingStore{pairings: map[string]a2aPairing{}}
+	api := a2aPairingAPI{srv: srv, t: t}
+
+	agent := newA2ATestAgent(t, "alice")
+	a2aRegister(t, srv, agent, "t1")
+	device := newA2ATestAgent(t, "phone-ext")
+
+	// start (agent side): code + agent fingerprint for out-of-band echo.
+	start := api.post("/api/a2a/pairing/start", map[string]any{"agent": "alice", "deviceId": "phone-ext"})
+	if start.Code != 200 {
+		t.Fatalf("start: %d %s", start.Code, start.Body.String())
+	}
+	var startOut struct {
+		Data struct {
+			PairingID        string `json:"pairingId"`
+			Code             string `json:"code"`
+			AgentFingerprint string `json:"agentFingerprint"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(start.Body.Bytes(), &startOut)
+
+	// accept (device side): the device echoes the agent fingerprint it saw.
+	acc := api.post("/api/a2a/pairing/accept", map[string]any{
+		"code": startOut.Data.Code, "deviceId": "phone-ext", "deviceKeyPem": device.pem,
+		"agentFingerprint": startOut.Data.AgentFingerprint,
+	})
+	if acc.Code != 200 {
+		t.Fatalf("accept: %d %s", acc.Code, acc.Body.String())
+	}
+	var accOut struct {
+		Data struct {
+			DeviceFingerprint string `json:"deviceFingerprint"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(acc.Body.Bytes(), &accOut)
+
+	// confirm (agent side): the agent echoes the device fingerprint.
+	conf := api.post("/api/a2a/pairing/confirm", map[string]any{
+		"pairingId": startOut.Data.PairingID, "deviceFingerprint": accOut.Data.DeviceFingerprint,
+	})
+	if conf.Code != 200 {
+		t.Fatalf("confirm: %d %s", conf.Code, conf.Body.String())
+	}
+
+	// The paired device key can now sign inbox reads FOR alice.
+	ts := time.Now().UnixMilli()
+	rec := httptest.NewRecorder()
+	url := "/api/a2a/inbox?agent=alice&ts=" + a2aDecimal(ts) +
+		"&sig=" + queryEscape(a2aReadSig(device, "inbox", "alice", ts))
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "paired-device") {
+		t.Fatalf("paired device inbox read: want 200 paired-device, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestA2APairingBareCodeInsufficient(t *testing.T) {
+	srv := a2aTestServer(t)
+	globalA2APairings = &a2aPairingStore{pairings: map[string]a2aPairing{}}
+	api := a2aPairingAPI{srv: srv, t: t}
+
+	agent := newA2ATestAgent(t, "alice")
+	a2aRegister(t, srv, agent, "t1")
+	device := newA2ATestAgent(t, "phone-ext")
+
+	start := api.post("/api/a2a/pairing/start", map[string]any{"agent": "alice", "deviceId": "phone-ext"})
+	var startOut struct {
+		Data struct {
+			PairingID string `json:"pairingId"`
+			Code      string `json:"code"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(start.Body.Bytes(), &startOut)
+
+	// Knowing the CODE is not enough: a wrong fingerprint echo is a MITM
+	// tripwire — 403 and the attempt is BURNED (single-use).
+	acc := api.post("/api/a2a/pairing/accept", map[string]any{
+		"code": startOut.Data.Code, "deviceId": "phone-ext", "deviceKeyPem": device.pem,
+		"agentFingerprint": "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+	})
+	if acc.Code != 403 || !strings.Contains(acc.Body.String(), "MITM") {
+		t.Fatalf("wrong fingerprint echo: want 403 MITM, got %d %s", acc.Code, acc.Body.String())
+	}
+	// The burned code cannot be retried even with the right fingerprint now.
+	acc2 := api.post("/api/a2a/pairing/accept", map[string]any{
+		"code": startOut.Data.Code, "deviceId": "phone-ext", "deviceKeyPem": device.pem,
+		"agentFingerprint": "any",
+	})
+	if acc2.Code != 404 {
+		t.Fatalf("burned code retry: want 404, got %d %s", acc2.Code, acc2.Body.String())
+	}
+}
+
+func TestA2APairingExpiredAndRevoked(t *testing.T) {
+	srv := a2aTestServer(t)
+	globalA2APairings = &a2aPairingStore{pairings: map[string]a2aPairing{}}
+	api := a2aPairingAPI{srv: srv, t: t}
+
+	agent := newA2ATestAgent(t, "alice")
+	a2aRegister(t, srv, agent, "t1")
+	device := newA2ATestAgent(t, "phone-ext")
+
+	// Expiry: an old pending attempt is dead on arrival.
+	start := api.post("/api/a2a/pairing/start", map[string]any{"agent": "alice", "deviceId": "phone-ext"})
+	var startOut struct {
+		Data struct {
+			PairingID        string `json:"pairingId"`
+			Code             string `json:"code"`
+			AgentFingerprint string `json:"agentFingerprint"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(start.Body.Bytes(), &startOut)
+	globalA2APairings.mu.Lock()
+	pr := globalA2APairings.pairings[startOut.Data.PairingID]
+	pr.ExpiresAt = time.Now().Add(-time.Minute).UnixMilli()
+	globalA2APairings.pairings[pr.ID] = pr
+	globalA2APairings.mu.Unlock()
+	acc := api.post("/api/a2a/pairing/accept", map[string]any{
+		"code": startOut.Data.Code, "deviceId": "phone-ext", "deviceKeyPem": device.pem,
+		"agentFingerprint": startOut.Data.AgentFingerprint,
+	})
+	if acc.Code != 404 {
+		t.Fatalf("expired attempt: want 404, got %d %s", acc.Code, acc.Body.String())
+	}
+
+	// Revocation: a PAIRED device loses authority immediately.
+	start2 := api.post("/api/a2a/pairing/start", map[string]any{"agent": "alice", "deviceId": "phone-ext"})
+	_ = json.Unmarshal(start2.Body.Bytes(), &startOut)
+	acc2 := api.post("/api/a2a/pairing/accept", map[string]any{
+		"code": startOut.Data.Code, "deviceId": "phone-ext", "deviceKeyPem": device.pem,
+		"agentFingerprint": startOut.Data.AgentFingerprint,
+	})
+	var accOut struct {
+		Data struct {
+			DeviceFingerprint string `json:"deviceFingerprint"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(acc2.Body.Bytes(), &accOut)
+	if conf := api.post("/api/a2a/pairing/confirm", map[string]any{
+		"pairingId": startOut.Data.PairingID, "deviceFingerprint": accOut.Data.DeviceFingerprint,
+	}); conf.Code != 200 {
+		t.Fatalf("confirm: %d %s", conf.Code, conf.Body.String())
+	}
+	if rev := api.post("/api/a2a/pairing/revoke", map[string]any{"pairingId": startOut.Data.PairingID, "by": "alice"}); rev.Code != 200 {
+		t.Fatalf("revoke: %d %s", rev.Code, rev.Body.String())
+	}
+	ts := time.Now().UnixMilli()
+	rec := httptest.NewRecorder()
+	url := "/api/a2a/inbox?agent=alice&ts=" + a2aDecimal(ts) +
+		"&sig=" + queryEscape(a2aReadSig(device, "inbox", "alice", ts))
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
+	if rec.Code != 403 {
+		t.Fatalf("revoked device read: want 403, got %d %s", rec.Code, rec.Body.String())
 	}
 }
