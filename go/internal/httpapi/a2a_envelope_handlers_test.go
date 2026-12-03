@@ -290,3 +290,151 @@ func TestA2AChannelMembershipEnforced(t *testing.T) {
 		t.Fatalf("want 403 membership, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+// --- K3: hierarchical observation (Gate 2/4 negative tests, A2A_INTEROP.md §3) ---
+
+func a2aObserve(t *testing.T, srv *Server, viewer, channel string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	url := "/api/a2a/observe?viewer=" + viewer + "&channel=" + channel
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
+	return rec
+}
+
+func TestA2AObservationRules(t *testing.T) {
+	srv := a2aTestServer(t)
+	globalA2APolicy = &a2aPolicyStore{channels: map[string]a2aChannel{}, rules: map[string]a2aFlowRule{}}
+	globalA2AMessages = &a2aMessageStore{messages: map[string][]a2aMessage{}, dmLogs: map[string][]a2aMessage{}}
+
+	// Topology: boss (coordinator, tenant t1) -> lead (coordinator, t1) -> alice (agent, t1).
+	// outsider (agent, t1) is unrelated. foreignBoss (coordinator, t2).
+	boss := newA2ATestAgent(t, "boss")
+	lead := newA2ATestAgent(t, "lead")
+	alice := newA2ATestAgent(t, "alice")
+	outsider := newA2ATestAgent(t, "outsider")
+	foreign := newA2ATestAgent(t, "foreign-boss")
+	a2aRegister(t, srv, boss, "t1")
+	a2aRegister(t, srv, lead, "t1")
+	a2aRegister(t, srv, alice, "t1")
+	a2aRegister(t, srv, outsider, "t1")
+	a2aRegister(t, srv, foreign, "t2")
+	// Set coordinator chains: alice -> lead -> boss.
+	setCoordinator := func(id, coord, role string) {
+		body, _ := json.Marshal(map[string]any{
+			"id": id, "platform": "test", "machine": "laptop", "role": role,
+			"publicKeyPem": map[string]a2aTestAgent{"boss": boss, "lead": lead, "alice": alice, "outsider": outsider, "foreign-boss": foreign}[id].pem,
+			"tenant":       "t1", "coordinatorId": coord,
+		})
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/a2a/register", bytes.NewReader(body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("set coordinator %s: %d %s", id, rec.Code, rec.Body.String())
+		}
+	}
+	setCoordinator("alice", "lead", "agent")
+	setCoordinator("lead", "boss", "coordinator")
+	setCoordinator("boss", "", "coordinator")
+
+	a2aCreateChannel(t, srv, map[string]any{
+		"id": "team", "topic": "general", "visibility": "tenant-visible",
+		"members": []string{"alice"}, "tenant": "t1",
+	})
+
+	// One message in the channel for content assertions.
+	env := a2aEnvelope{Sender: "alice", ChannelID: "team", TS: time.Now().UnixMilli(), Nonce: "n-obs", Body: "standup notes"}
+	env.Signature = alice.sign(env)
+	if rec := a2aPostEnvelope(t, srv, env); rec.Code != 200 {
+		t.Fatalf("seed message: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Rule 1: member observes.
+	if rec := a2aObserve(t, srv, "alice", "team"); rec.Code != 200 {
+		t.Fatalf("member observe: want 200 got %d %s", rec.Code, rec.Body.String())
+	}
+	// Rule 3: ancestor coordinators observe (lead and boss, walking the chain).
+	for _, v := range []string{"lead", "boss"} {
+		rec := a2aObserve(t, srv, v, "team")
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "ancestor-coordinator") {
+			t.Fatalf("ancestor %s observe: want 200 ancestor-coordinator, got %d %s", v, rec.Code, rec.Body.String())
+		}
+	}
+	// Negative: unrelated agent 403.
+	if rec := a2aObserve(t, srv, "outsider", "team"); rec.Code != 403 {
+		t.Fatalf("outsider observe: want 403 got %d", rec.Code)
+	}
+	// Gate 2: cross-tenant coordinator 403 even though it IS a coordinator.
+	if rec := a2aObserve(t, srv, "foreign-boss", "team"); rec.Code != 403 {
+		t.Fatalf("cross-tenant observe: want 403 got %d", rec.Code)
+	}
+	// Gate 4: observation is read-only — the observe surface exposes no send
+	// path, and a coordinator CANNOT forge a descendant's message.
+	forged := a2aEnvelope{Sender: "alice", ChannelID: "team", TS: time.Now().UnixMilli(), Nonce: "n-forge", Body: "malicious as boss"}
+	forged.Signature = boss.sign(forged) // signed by the coordinator, claiming alice
+	if rec := a2aPostEnvelope(t, srv, forged); rec.Code != 403 {
+		t.Fatalf("coordinator forging descendant: want 403 got %d", rec.Code)
+	}
+}
+
+func TestA2ACoordinatorChainCycleSafe(t *testing.T) {
+	srv := a2aTestServer(t)
+	globalA2APolicy = &a2aPolicyStore{channels: map[string]a2aChannel{}, rules: map[string]a2aFlowRule{}}
+	globalA2AMessages = &a2aMessageStore{messages: map[string][]a2aMessage{}, dmLogs: map[string][]a2aMessage{}}
+
+	// Broken chain: x -> y -> x (cycle). Observer z is a coordinator but NOT in
+	// the cycle — the walk must terminate and deny, never hang or grant.
+	x := newA2ATestAgent(t, "xx")
+	y := newA2ATestAgent(t, "yy")
+	z := newA2ATestAgent(t, "zz")
+	reg := func(a a2aTestAgent, coord, role string) {
+		body, _ := json.Marshal(map[string]any{"id": a.id, "role": role, "publicKeyPem": a.pem, "tenant": "t1", "coordinatorId": coord})
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/a2a/register", bytes.NewReader(body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("reg %s: %d", a.id, rec.Code)
+		}
+	}
+	reg(x, "yy", "agent")
+	reg(y, "xx", "agent")
+	reg(z, "", "coordinator")
+	a2aCreateChannel(t, srv, map[string]any{"id": "cycle", "topic": "general", "visibility": "tenant-visible", "members": []string{"xx"}, "tenant": "t1"})
+
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- a2aObserve(t, srv, "zz", "cycle") }()
+	select {
+	case rec := <-done:
+		if rec.Code != 403 {
+			t.Fatalf("cycle-chain observe: want 403 got %d", rec.Code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("canObserve hung on a coordinatorId cycle")
+	}
+}
+
+func TestA2AInboxDeliversOnlyRecipientDMs(t *testing.T) {
+	srv := a2aTestServer(t)
+	globalA2APolicy = &a2aPolicyStore{channels: map[string]a2aChannel{}, rules: map[string]a2aFlowRule{}}
+	globalA2AMessages = &a2aMessageStore{messages: map[string][]a2aMessage{}, dmLogs: map[string][]a2aMessage{}}
+
+	alice, bob, carol := newA2ATestAgent(t, "alice"), newA2ATestAgent(t, "bob"), newA2ATestAgent(t, "carol")
+	a2aRegister(t, srv, alice, "t1")
+	a2aRegister(t, srv, bob, "t1")
+	a2aRegister(t, srv, carol, "t1")
+
+	env := a2aEnvelope{Sender: "alice", To: "bob", TS: time.Now().UnixMilli(), Nonce: "n-dm", Body: "for bob only"}
+	env.Signature = alice.sign(env)
+	if rec := a2aPostEnvelope(t, srv, env); rec.Code != 200 {
+		t.Fatalf("dm send: %d %s", rec.Code, rec.Body.String())
+	}
+
+	get := func(agent string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/a2a/inbox?agent="+agent, nil))
+		return rec
+	}
+	if rec := get("bob"); rec.Code != 200 || !strings.Contains(rec.Body.String(), "for bob only") {
+		t.Fatalf("bob inbox: want the DM, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := get("carol"); rec.Code != 200 || strings.Contains(rec.Body.String(), "for bob only") {
+		t.Fatalf("carol inbox must not contain bob's DM: %d %s", rec.Code, rec.Body.String())
+	}
+}

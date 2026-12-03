@@ -457,10 +457,12 @@ func (s *Server) handleA2AEnvelope(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// Persist only after every check passed (§2.2: no side effects before).
+	s.a2aRecordAccepted(received, channel, hasCh)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data":    received,
-		"note":    "accepted; fan-out to recipients is K3",
+		"note":    "accepted; observable via /api/a2a/observe (channels) or /api/a2a/inbox (direct)",
 	})
 }
