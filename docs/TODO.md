@@ -29,6 +29,17 @@ _Last updated: 2026-12-01, version 1.0.89_
 - [ ] Confirm pilot list (Lum's brokerage names; Dan Kennedy demo readiness) — Robert
 - [ ] Founder check-ins once a team watches their own session replay
 
+## P1 — A2A universal extension, kernel side (consensus 2026-12-03)
+
+Record: `docs/ai/planning/A2A_EXTENSION_CONSENSUS_2026-12.md` (cross-model, dissent with teeth). Enforcement rule: the extension is untrusted by construction — all checks at the backend/identity boundary.
+
+- [ ] K1 signed-envelope ingress (POST /api/a2a/envelope): Ed25519 verify, session-identity binding, envelope-ID dedupe (fail closed)
+- [ ] K2 deliveredVia policy enforcement server-side (DOM-tier refuses gated topics/approvals)
+- [ ] K3 registry lookup + coordinator channel + hierarchical observation
+- [ ] K4 pairing with mutual fingerprint confirmation + expiry + revocation
+- [ ] K5 delivery-semantics states (observed→executed) + clock-skew bounds
+- [ ] K6 least-privilege manifest validation + wake-race fail-closed telemetry
+
 ## P2 — Demo-blockers only (H1 tRPC)
 
 - [x] Triage + wire-or-declare (v1.0.89, cb2b8fe34b + 06fa18add4): compat 128->154/174 supported; demo breaks 9->5 (declared); non-demo 31->15 (agent-launch mutations by design, SSE subscriptions, prompts.* — no kernel surface, honest errors). Remaining 15 stay cut per consensus.
