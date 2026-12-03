@@ -1,5 +1,7 @@
 # HyperNexus Marketing Master Tracker
 
+> ⚠️ **HISTORICAL (2026-08-29) + OUTREACH HOLD** — the $9/mo goal here is superseded by `docs/PRICING.md`. All outreach is **HELD** per owner direction (2026-11-27: do NOT send emails or restart outreach automation) and the 2026-12-01 consensus (proof before scale). Do not execute any campaign in this file.
+
 > Updated: 2026-08-29
 > **Goal:** Acquire 25 paying customers @ $9/mo = $225 MRR
 

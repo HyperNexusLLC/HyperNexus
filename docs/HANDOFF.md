@@ -1,5 +1,7 @@
 # Handoff — Session R20
 
+> ⚠️ **NOT THE ACTIVE HANDOFF (2026-12-01)** — this is an old Session R20 record. The live handoff log is **`HANDOFF.md` at the repository root**, which successor models must read at session start.
+
 ## Completed This Session
 
 ### Account System

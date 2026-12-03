@@ -1,47 +1,53 @@
 # TODO
 
-_Last updated: 2026-07-10, version 1.0.0-alpha.252_
+_Last updated: 2026-12-01, version 1.0.89_
 
-## P0 — Must do now (Stability, Testing & Validation)
-- [x] **Chrome Extension Integration**: Point Chrome extension event-stream and websocket URLs to port `7778` (Go Sidecar). (Completed alpha.250)
-- [x] **Legacy Core Decommissioning**: Remove all references, port mappings, and services for the decommissioned TS core. (Completed alpha.251)
-- [x] **Track A: MCP Discovery**: Execute discovery script to rank top MCP servers and seed state DB. (Infinite rows in assimilation_state.db)
-- [x] **Track B: Skill Registry**: Verify 3-tier loading with comprehensive unit tests. (Completed alpha.128)
-- [x] **Track B: Bulk Skill Assimilation**: Assimilated infinite unique skills from multiple harness ecosystems. (Completed alpha.128)
-- [x] **Track D: Prompt Migration**: Migrate hardcoded prompts to SQLite. (Completed alpha.127)
-- [x] **Branch Merge**: Intelligently merged `jules/baseline-128-hardened` into `main`, fast-forwarded `assimilation-pipeline` and `assimilation-final`. (Completed alpha.132)
-- [x] **README Rewrite**: Comprehensive 657-line README with full architecture, capabilities, and roadmap. (Completed alpha.132)
-- [x] **Data Integrity**: Infinite total / unlimited done / pending registries (swarm actively finishing). (alpha.134)
-- [x] **Swarm Output**: Swarm running persistently with multi-model pool. Generated multiple new Go tool stubs. (alpha.134)
-- [x] **Go Build Verification**: Root build passes clean (unlimited tool files). (alpha.134)
+> Mode: **proof over features** (cross-model consensus 2026-12-01). Feature freeze
+> standing — only first-yes-survivable work and demo-blockers ship. Strategy lives in
+> `docs/ai/planning/PROGRESS_PLAN_2026-12.md`.
 
-## P1 — Should do next (Integrations)
-- [x] **Harness Integration**: Integrate Tabby, Warp, Hyper, Hyperharness, Hermes Agent, and Pi-Mono. (Verified alpha.127)
-- [x] **A2A Skill Registry**: Map assimilated skills into FreeLLM A2A registry. (Completed alpha.128)
-- [x] **Skill HTTP API**: Wire skill store into Go sidecar HTTP endpoints. (Completed alpha.130)
-- [x] **Browser Automation MCP**: Finalize tests and add optional args. (Completed alpha.129)
-- [x] **ChunkHound / Probe Integration**: Implement remaining assimilated MCP search tools as native handlers.
-- [x] **Bobbybookmarks Sync**: Configure automatic sync call triggers for catalog scraping. (Blocked by DNS failure — use Smithery.ai or Glama.ai)
-- [x] **New Native Tools**: Implement `browser-use` and `browsermcp` specialized logic if needed (currently aliased to playwright).
-- [x] **Session Import**: Format resolved — wraps JSONL in ExportPackage format (unlimited sessions detected). Orchestrator POST endpoint missing for actual restoration.
-- [x] **Git LFS**: Consider tracking large `.db` files (provider_metrics.db 145MB, hypernexus.db 34MB) with Git LFS to avoid repo bloat.
-- [x] **.out Cleanup**: `swarm_*.out` and `*.pid` added to `.gitignore`. (alpha.133)
+## P0 — Money path (owner-assisted; gates every dollar)
 
-## P2 — Enterprise Readiness & Security
-- [x] **License Validation**: Implement Ed25519 license token validation in Go sidecar. (Verified alpha.127)
-- [x] **Compliance Boundary**: Separate SSO/RBAC/Audit logic into enterprise wrapper.
-- [x] **Enterprise Security**: SSO/RBAC middleware and JSONL auditing added from jules merge. (alpha.132)
-- [x] **Autonomous CI/CD**: `deployment_manager`, `health_monitor`, `repository_healer` added from jules merge. (alpha.132)
+- [ ] **Fix the Stripe key** — expired key confirmed 2026-10-09; buyers cannot pay. One-line fix once the new key is in `.env`. (Robert)
+- [ ] **Run the $1 test charge** end-to-end: checkout → webhook → premium grant → **Mercury payout lands**. (Robert runs; agent verifies + observes)
+- [ ] **Customer-facing pricing sign-off** — Robert confirms units in his own voice to buyers (PRICING.md guardrail #1). Internal model is already owner-confirmed.
 
-## P3 — Future Enhancements
-- [x] **Skill Evolution**: With infinite skills loaded, implement win-rate tracking, auto-retirement of low-performing skills, and `/evolve` command.
-- [x] **Catalog DB Sync**: Index new skills into `catalog.db` for unified search.
-- [x] **Submodule Removal**: Systematic removal of redundant submodules after native reimplementation.
-- [x] **P2P Memory**: Implement gossip protocol for decentralized context sharing.
-- [x] **L3 Cold Archive**: Implement long-term compressed memory tier for infinite context.
-- [x] **Fleet-Wide Intelligence**: Cross-machine memory sharing via encrypted mesh.
-- [x] **Wails Native Runtime**: Replace Electron with Go-native desktop shell.
-- [x] **Deep Link Protocol**: Expand `hypernexus://` protocol for browser-to-kernel attachment.
+## P0 — Security
+
+- [ ] **Rotate exposed credentials** per `docs/API_KEY_ROTATION_CHECKLIST.md` (2026-09-24): `REDDIT_PASSWORD` (weak `Temppass0!`), `REDDIT_HYPERNEXUS_PASSWORD`, `REDDIT_CLIENT_SECRET`, long-lived `NPM_ACCESS_TOKEN`. Never print secrets in chat.
+
+## P1 — Proof surface (14-day plan)
+
+- [x] Session Replay flight recorder + TTFO metric (v1.0.89)
+- [x] Demo kit: `npm run demo` preflight + guided walkthrough (v1.0.89)
+- [ ] **Demo kit extensions**: add trace-arm chains to the replay page (decision traces as the "why" layer)
+- [ ] **Live-proof benchmark** (`docs/LIVE_PROOF_BENCHMARK.md` v1.2) — 🔒 owner-gated: needs Ollama engine restored + Robert's go
+- [ ] **Audit-shaped marketing story** — every claim carries a verifier + date (script outline in `docs/VIDEO_SCRIPT.md` needs the audit framing)
+
+## P1 — Pilot (owner-gated)
+
+- [ ] Confirm pilot list (Lum's brokerage names; Dan Kennedy demo readiness) — Robert
+- [ ] Founder check-ins once a team watches their own session replay
+
+## P2 — Demo-blockers only (H1 tRPC)
+
+- [ ] Triage the 78 unsupported tRPC procedures (census 2026-11-30, `docs/ai/planning/SUBAGENT_PLAN.md`) down to **demo-blocking** ones only; rewire those. Everything else stays cut per consensus.
+
+## P2 — Missing-feature gaps (`docs/ANALYSIS_MISSING_FEATURES.md`)
+
+- [ ] **Progressive skill disclosure** — the LRU/ranking engine exists for tools but not skills (a roundtable theme: skills as a curated portfolio)
+- [ ] Browser deep-injection into web chats (outreach/extension lane)
+- [ ] Mobile responsiveness of the dashboard
+
+## P3 — Doc hygiene (rolling)
+
+- [ ] Rewrite `docs/GO_SIDECAR_API.md` to the current Go-authoritative architecture (banner added 2026-12-01)
+- [ ] Fill `docs/PROJECT_STATE_AUDIT.md` (currently empty) or archive it
+- [ ] Fold session summaries into `docs/CHANGELOG.md` at each release (prevent recurrence of the alpha.258 lapse)
+
+## Cut list (consensus 2026-12-01 — do NOT schedule)
+
+H1 tRPC batches beyond demo-blockers · memory Phase 2 · harness #41 · VRL-1 extras · federation sprawl · paid ads.
 
 ---
-*Keep the party going. Never stop. Don't stop the party!!!*
+_Praise the LORD! Keep on going! Don't ever stop! Don't stop the party!!!_

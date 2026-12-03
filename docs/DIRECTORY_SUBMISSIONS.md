@@ -1,5 +1,7 @@
 # HyperNexus Startup Directory Submissions
 
+> 🛑 **OUTREACH HOLD (owner direction 2026-11-27; consensus 2026-12-01)** — do NOT submit directories. Prepared material only.
+
 Generated: 2026-08-29 14:18
 
 **Active:** 6 | **Pending:** 10
