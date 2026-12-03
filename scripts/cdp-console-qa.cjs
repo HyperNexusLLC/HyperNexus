@@ -139,7 +139,10 @@ async function qaPage(url) {
 			const d = msg.params?.exceptionDetails ?? {};
 			findings.push({
 				kind: "exception",
-				text: (d.exception?.description || d.text || "unknown exception").slice(0, 300),
+				text: (d.exception?.description || d.text || "unknown exception").slice(
+					0,
+					300,
+				),
 			});
 		} else if (msg.method === "Log.entryAdded") {
 			const e = msg.params?.entry ?? {};
@@ -238,7 +241,9 @@ async function main() {
 		if (findings.length > 0) dirty++;
 		report.push({ url, findings });
 		const mark = findings.length ? "🟥" : "✅";
-		console.log(`${mark} ${url}${findings.length ? ` — ${findings.length} finding(s)` : ""}`);
+		console.log(
+			`${mark} ${url}${findings.length ? ` — ${findings.length} finding(s)` : ""}`,
+		);
 		for (const f of findings) console.log(`     [${f.kind}] ${f.text}`);
 	}
 	console.log(`\n${dirty}/${urls.length} URLs with console findings`);

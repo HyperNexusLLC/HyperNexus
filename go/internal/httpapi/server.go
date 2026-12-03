@@ -1464,6 +1464,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/mcp/servers/export-client-config", s.handleMCPExportClientConfig)
 	s.mux.HandleFunc("/api/mcp/servers/sync-client-config", s.handleMCPSyncClientConfig)
 	s.mux.HandleFunc("/api/mcp/tools", s.handleMCPTools)
+	// Alias: the registry view of the tool inventory (tool-karma and other
+	// consumers fetch this; it previously 404'd — same data as /api/mcp/tools).
+	s.mux.HandleFunc("/api/mcp/tools/registry", s.handleMCPTools)
 	s.mux.HandleFunc("/api/mcp/tools/search", s.handleMCPSearchTools)
 	s.mux.HandleFunc("/api/mcp/tools/predict", s.handleMCPPredictTools)
 	s.mux.HandleFunc("/api/mcp/tools/predict-conversational", s.handleMCPPredictConversational)
@@ -4064,10 +4067,11 @@ func (s *Server) handleMCPTraffic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"success": false,
-		"error":   "MCP traffic history is unavailable: upstream MCP router is unavailable and no local traffic history is persisted.",
-		"data":    []map[string]any{},
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success":  true,
+		"degraded": "no local MCP traffic recorded and the upstream MCP router is unavailable — showing a truthful empty history, not a failure",
+		"error":    "MCP traffic history is unavailable: upstream MCP router is unavailable and no local traffic history is persisted.",
+		"data":     []map[string]any{},
 		"bridge": map[string]any{
 			"fallback":  "go-local-mcp",
 			"procedure": "mcp.traffic",
