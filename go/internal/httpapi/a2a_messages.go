@@ -164,9 +164,22 @@ func (s *Server) handleA2AObserve(w http.ResponseWriter, r *http.Request) {
 	viewerID := strings.TrimSpace(strings.ToLower(r.URL.Query().Get("viewer")))
 	channelID := strings.TrimSpace(strings.ToLower(r.URL.Query().Get("channel")))
 	if viewerID == "" || channelID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "want ?viewer=<agent-id>&channel=<channel-id>"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "want ?viewer=<agent-id>&channel=<channel-id>&ts=<millis>&sig=<base64>"})
 		return
 	}
+	// The viewer identity is SELF-DECLARED unless proven (K4): a caller that
+	// claims viewer=boss without boss's (or a paired device's) signature is
+	// rejected before any authorization lookup runs.
+	ts := int64(0)
+	_, _ = fmtSscanf(strings.TrimSpace(r.URL.Query().Get("ts")), &ts)
+	authorized, how := s.a2aDeviceAuthorizedFor(viewerID, strings.TrimSpace(r.URL.Query().Get("sig")), ts, "observe")
+	if !authorized {
+		globalA2APolicy.ensureLoaded(s.cfg.WorkspaceRoot)
+		globalA2APolicy.auditReject(viewerID, channelID, "observe rejected: "+how)
+		writeJSON(w, http.StatusForbidden, map[string]any{"success": false, "error": "viewer identity unproven: " + how, "gate": "k4-pairing"})
+		return
+	}
+	_ = how
 	globalA2AStore.ensureLoaded(s.cfg.WorkspaceRoot)
 	globalA2APolicy.ensureLoaded(s.cfg.WorkspaceRoot)
 	globalA2AMessages.ensureLoaded(s.cfg.WorkspaceRoot)
@@ -233,7 +246,17 @@ func (s *Server) handleA2AInbox(w http.ResponseWriter, r *http.Request) {
 	}
 	agentID := strings.TrimSpace(strings.ToLower(r.URL.Query().Get("agent")))
 	if agentID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "want ?agent=<agent-id>"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "want ?agent=<agent-id>&ts=<millis>&sig=<base64>"})
+		return
+	}
+	// K4 enforcement (closes the K3 deferral): cross-machine inbox reads
+	// require proof of identity — the agent's own signature or a paired
+	// device's. Unpaired/expired/revoked => fail closed.
+	ts := int64(0)
+	_, _ = fmtSscanf(strings.TrimSpace(r.URL.Query().Get("ts")), &ts)
+	authorized, how := s.a2aDeviceAuthorizedFor(agentID, strings.TrimSpace(r.URL.Query().Get("sig")), ts, "inbox")
+	if !authorized {
+		writeJSON(w, http.StatusForbidden, map[string]any{"success": false, "error": "identity unproven: " + how, "gate": "k4-pairing"})
 		return
 	}
 	globalA2AStore.ensureLoaded(s.cfg.WorkspaceRoot)
@@ -252,7 +275,7 @@ func (s *Server) handleA2AInbox(w http.ResponseWriter, r *http.Request) {
 		"success": true,
 		"data":    log,
 		"count":   len(log),
-		"note":    "identity proof for cross-machine inbox reads lands in K4 (pairing)",
+		"via":     how,
 	})
 }
 
