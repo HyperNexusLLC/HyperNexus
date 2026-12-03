@@ -39,6 +39,13 @@ interface Activation {
 	capped: boolean;
 }
 
+interface TraceChain {
+	session: string;
+	count: number;
+	first: number;
+	last: number;
+}
+
 const KINDS = [
 	{ id: "", label: "All events" },
 	{ id: "tool_call", label: "🔧 Tool calls" },
@@ -76,12 +83,19 @@ export default function SessionReplayPage() {
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	const [tracesLive, setTracesLive] = useState<boolean | null>(null);
+	const [traceChains, setTraceChains] = useState<TraceChain[]>([]);
 
 	useEffect(() => {
 		// Soft demo enhancement: is the trace arm (:7781) up? Non-blocking, never
 		// fatal — the demo works without it, so this is advisory only.
-		fetch("http://127.0.0.1:7781/api/traces", { signal: AbortSignal.timeout(3000) })
-			.then((r) => setTracesLive(r.ok))
+		fetch("http://127.0.0.1:7781/api/traces", {
+			signal: AbortSignal.timeout(3000),
+		})
+			.then((r) => r.json())
+			.then((j) => {
+				setTracesLive(true);
+				setTraceChains(j?.data?.chains ?? []);
+			})
 			.catch(() => setTracesLive(false));
 	}, []);
 
@@ -225,32 +239,41 @@ export default function SessionReplayPage() {
 				title="The demo is the proof: a prospect watches their own captured session get replayed. Run 'npm run demo' for the CLI preflight; this card mirrors its guided narrative."
 				data-testid="replay-guided-demo"
 			>
-				<h2 className="text-sm font-semibold text-emerald-200">🎯 Guided demo — 3-minute founder walkthrough</h2>
+				<h2 className="text-sm font-semibold text-emerald-200">
+					🎯 Guided demo — 3-minute founder walkthrough
+				</h2>
 				<ol className="space-y-1.5 text-xs text-zinc-300 list-decimal list-inside">
 					<li title="Everything on this page is replayed from persisted activity — the pitch is that nothing is simulated.">
-						Open this page and point at the live proof: {(activation?.observationCount ?? 0).toLocaleString()} tool
+						Open this page and point at the live proof:{" "}
+						{(activation?.observationCount ?? 0).toLocaleString()} tool
 						observations across {activation?.distinctTools ?? 0} distinct tools.
 					</li>
 					<li title="Our onboarding metric: from a user's first prompt to their first captured action.">
-						Point at time-to-first-observation — "this is our onboarding metric."
+						Point at time-to-first-observation — "this is our onboarding
+						metric."
 					</li>
 					<li title="The flight-recorder moment: prompt → tools → files → success, in one click.">
-						Filter to 👤 User prompts, open one, then show its 🔧 Tool calls and the files they touched.
+						Filter to 👤 User prompts, open one, then show its 🔧 Tool calls and
+						the files they touched.
 					</li>
 					<li title="Honesty is the product: truthful empty states, errors as errors, capped scans labeled.">
-						Close with the honest state: "the empty state tells you what to do, errors say error — nothing
-						here is reassuring fiction."
+						Close with the honest state: "the empty state tells you what to do,
+						errors say error — nothing here is reassuring fiction."
 					</li>
 				</ol>
 				<p className="text-[11px] text-zinc-400">
-					CLI preflight: <code className="text-emerald-300">npm run demo</code> — verifies readiness and
-					prints this script. Trace arm (decision traces):{" "}
+					CLI preflight: <code className="text-emerald-300">npm run demo</code>{" "}
+					— verifies readiness and prints this script. Trace arm (decision
+					traces):{" "}
 					{tracesLive === null ? (
 						<span className="text-zinc-500">checking…</span>
 					) : tracesLive ? (
 						<span className="text-emerald-300">live on :7781</span>
 					) : (
-						<span className="text-zinc-500" title="Optional enhancement — start with: node scripts/trace-arm.cjs">
+						<span
+							className="text-zinc-500"
+							title="Optional enhancement — start with: node scripts/trace-arm.cjs"
+						>
 							offline (optional)
 						</span>
 					)}
@@ -283,6 +306,41 @@ export default function SessionReplayPage() {
 				<span className="text-xs text-zinc-500 ml-auto">
 					showing {events.length} of {total.toLocaleString()}
 				</span>
+			</div>
+
+			{/* Decision traces — the "why" layer: intent → actions → effects per session */}
+			<div
+				className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-2"
+				title="Causal chains from the trace arm: a session's prompts (intent), tool observations (actions) and effects, linked chronologically. Optional enhancement — the demo works without it."
+				data-testid="replay-traces"
+			>
+				<h2 className="text-sm font-semibold text-zinc-200">🔗 Decision traces</h2>
+				{tracesLive === false ? (
+					<p className="text-xs text-zinc-500">
+						Trace arm offline (optional) — start it with{" "}
+						<code className="text-cyan-300">node scripts/trace-arm.cjs</code> to see per-session
+						causal chains here.
+					</p>
+				) : traceChains.length === 0 ? (
+					<p className="text-xs text-zinc-500">
+						Trace arm online but no chains yet — chains appear as sessions record prompts and
+						observations.
+					</p>
+				) : (
+					<div className="space-y-1">
+						{traceChains.slice(0, 6).map((c) => (
+							<div
+								key={c.session}
+								title={`Chain ${c.session}: ${c.count} events from ${relTime(c.first)} to ${relTime(c.last)}. Full chain: GET http://127.0.0.1:7781/api/traces/${c.session}`}
+								className="flex items-center gap-2 text-xs text-zinc-300 border border-zinc-800 rounded px-2 py-1"
+							>
+								<span className="truncate max-w-[16rem]">{c.session}</span>
+								<span className="text-zinc-500">{c.count} events</span>
+								<span className="text-zinc-500 ml-auto">last {relTime(c.last)}</span>
+							</div>
+						))}
+					</div>
+				)}
 			</div>
 
 			{/* Timeline */}
