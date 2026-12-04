@@ -1,0 +1,17 @@
+{
+  "go-kernel": {
+    "type": "port",
+    "port": 7778,
+    "health_url": "http://127.0.0.1:7778/health",
+    "critical": true,
+    "restart_delay": 5
+  },
+  "dashboard": {
+    "type": "port",
+    "port": 7779,
+    "health_url": "http://127.0.0.1:7779/dashboard",
+    "critical": true,
+    "restart_cmd": ["cmd", "/c", "scripts\\restart-dashboard.bat"],
+    "restart_delay": 12
+  }
+}

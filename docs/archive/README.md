@@ -43,6 +43,10 @@ files, listed here so they are findable:
 - **Review-bot regime evolution** (pre-PR loop, the hard-freeze then
   human-boss-gate readjustment): root `MEMORY.md` "Review Bot Discipline".
 
+## Raw exports archived here
+
+- `freebuff-chat-2026-10-28T15-46-04.866Z.md` (12,839L raw Freebuff chat export, 2026-10-28) — moved out of the project root during the consolidation audit. Raw export data, kept intact.
+
 ## What stays out of the archive
 
 - `docs/` working docs (127 files pre-archive) are live references — the
