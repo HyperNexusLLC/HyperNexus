@@ -96,7 +96,7 @@ graph TD
                             <li><strong>CLI (Entry)</strong>: Launches Core server and orchestrates processes.</li>
                             <li><strong>Core (Port 3001)</strong>: MCP Server handling agents, tools, and DBs.</li>
                             <li><strong>Web (Port 3000)</strong>: Next.js app for visualization and control.</li>
-                            <li><strong>Runtime Data</strong>: Stored in <code>.tormentnexus/</code> (indexes, logs, config).</li>
+                            <li><strong>Runtime Data</strong>: Stored in <code>.nexus/</code> or an existing legacy state directory (indexes, logs, config).</li>
                             <li><strong>Sandboxes</strong>: Docker containers for safe code execution.</li>
                         </ul>
                     </div>

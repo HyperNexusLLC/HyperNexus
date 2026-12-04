@@ -1,5 +1,7 @@
 # HyperNexus Session Summary - 2026-06-04
 
+> ⚠️ **HISTORICAL (2026-06-04 session record)** — kept for reference.
+
 ## Primary Objective: Fix Tool Count Mismatch Bug
 **Status:** ✅ COMPLETED
 

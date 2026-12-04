@@ -10,6 +10,10 @@ permissions:
   contents: write
   packages: write
 
+env:
+  GO_VERSION: "1.25"
+  NODE_VERSION: "22"
+
 jobs:
   build:
     name: Build Binaries
@@ -33,8 +37,9 @@ jobs:
             goarch: amd64
             suffix: windows-amd64
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
         with:
           go-version: "1.25"
       - name: Build binary
@@ -42,12 +47,11 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: |
+          VERSION=$(cat VERSION)
           cd go
-          EXT=""
-          if [ "$GOOS" = "windows" ]; then EXT=".exe"; fi
-          go build -buildvcs=false -ldflags="-s -w" \
-            -o ../hypernexus-${{ matrix.suffix }}${EXT} \
-            ./cmd/hypernexus
+          go build -buildvcs=false -ldflags="-s -w -X gitlab.com/HyperNexusLLC/HyperNexus/internal/buildinfo.Version=$VERSION" \
+            -o ../hypernexus${{ matrix.ext }} ./cmd/nexus
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -59,8 +63,72 @@ jobs:
     needs: [build]
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Download Windows binary
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install dependencies
+        run: |
+          cd extensions/vscode-hypernexus
+          npm ci
+
+      - name: Compile TypeScript
+        run: |
+          cd extensions/vscode-hypernexus
+          npm run compile
+
+      - name: Package HyperNexus extension
+        run: |
+          cd extensions/vscode-hypernexus
+          npx vsce package --allow-missing-releases
+
+      - name: Create TormentNexus extension
+        run: |
+          cd extensions/vscode-nexus
+          npm ci
+          npm run compile
+          npm pkg set 'displayName=TormentNexus - Universal AI Control Plane'
+          npx vsce package --allow-missing-releases
+
+      - name: Upload HyperNexus extension
+        uses: actions/upload-artifact@v4
+        with:
+          name: vscode-hypernexus
+          path: extensions/vscode-hypernexus/*.vsix
+
+      - name: Upload TormentNexus extension
+        uses: actions/upload-artifact@v4
+        with:
+          name: vscode-nexus
+          path: extensions/vscode-nexus/*.vsix
+
+  # ============================================================
+  # BUILD INSTALLERS
+  # ============================================================
+  build-installers:
+    name: Build Installers
+    needs: build-binaries
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-amd64
+          - os: macos-latest
+            platform: darwin-amd64
+          - os: macos-latest
+            platform: darwin-arm64
+          - os: ubuntu-latest
+            platform: linux-amd64
+          - os: ubuntu-latest
+            platform: linux-arm64
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download binary
         uses: actions/download-artifact@v4
         with:
           name: hypernexus-windows-amd64
@@ -92,13 +160,59 @@ jobs:
           name: windows-installer
           path: installer/hypernexus-setup.exe
 
+  # ============================================================
+  # PUBLISH VS CODE EXTENSIONS
+  # ============================================================
+  publish-extensions:
+    name: Publish Extensions
+    needs: build-extensions
+    if: github.event.inputs.publish_extensions == 'true' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Download HyperNexus extension
+        uses: actions/download-artifact@v4
+        with:
+          name: vscode-hypernexus
+          path: ./extensions
+
+      - name: Download TormentNexus extension
+        uses: actions/download-artifact@v4
+        with:
+          name: vscode-nexus
+          path: ./extensions
+
+      - name: Publish to VS Code Marketplace
+        env:
+          VSCE_TOKEN: ${{ secrets.VSCE_TOKEN }}
+        run: |
+          npx vsce publish --pat $VSCE_TOKEN -i extensions/vscode-hypernexus/*.vsix || true
+          npx vsce publish --pat $VSCE_TOKEN -i extensions/vscode-nexus/*.vsix || true
+
+      - name: Publish to Open VSX
+        env:
+          OVSX_TOKEN: ${{ secrets.OVSX_TOKEN }}
+        run: |
+          npx ovsx publish --pat $OVSX_TOKEN -i extensions/vscode-hypernexus/*.vsix || true
+          npx ovsx publish --pat $OVSX_TOKEN -i extensions/vscode-nexus/*.vsix || true
+
+  # ============================================================
+  # CREATE RELEASE
+  # ============================================================
   create-release:
     name: Create GitHub Release
     needs: [build, build-windows-installer]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Download all binaries
+      - uses: actions/checkout@v5
+
+      - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
           path: binaries
@@ -126,11 +240,43 @@ jobs:
             2>/dev/null || true
           ls -la release/
       - name: Create Release
+
+
+          # Copy extensions
+          cp artifacts/vscode-hypernexus/*.vsix release/
+          cp artifacts/vscode-nexus/*.vsix release/
+
+          # Copy installers
+          cp artifacts/installer-*/* release/ 2>/dev/null || true
+
+          # Generate checksums
+          cd release && sha256sum * > checksums.txt
+
+      - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: release/*
           generate_release_notes: true
           draft: false
           prerelease: false
+
+  # ============================================================
+  # DEPLOY TO SERVER
+  # ============================================================
+  deploy:
+    name: Deploy
+    needs: create-release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: ./artifacts
+
+      - name: Deploy to releases server
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

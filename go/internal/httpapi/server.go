@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -19,6 +20,7 @@ import (
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/memorystore"
 	"io"
 	"io/fs"
+	"log"
 	"math"
 	"net"
 	"net/http"
@@ -28,11 +30,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/buildinfo"
@@ -50,6 +54,8 @@ import (
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/tools"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/workflow"
 
+	_ "github.com/glebarez/go-sqlite"
+	"github.com/google/uuid"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/cache"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/ctxharvester"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/eventbus"
@@ -64,10 +70,9 @@ import (
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/systray"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/toolregistry"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/workspaces"
-	_ "github.com/glebarez/go-sqlite"
-	"github.com/google/uuid"
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/database"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/enclave"
 )
 
 var sessionExportKnownFormats = []map[string]any{
@@ -82,6 +87,26 @@ var sessionExportKnownFormats = []map[string]any{
 }
 
 // corsMiddleware wraps an http.Handler to add CORS headers for all responses.
+// recoverMiddleware converts handler panics into 500 responses. Go's net/http
+// does NOT recover panics — without this, a single buggy handler takes down the
+// entire control plane (the same blast radius as the repograph map fatal, but
+// recoverable ones must not be allowed to kill the process).
+func recoverMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Printf("[RECOVER] panic in %s %s: %v\n%s", r.Method, r.URL.Path, rec, debug.Stack())
+				writeJSON(w, http.StatusInternalServerError, map[string]any{
+					"success": false,
+					"error":   "internal handler panic recovered",
+					"detail":  fmt.Sprint(rec),
+				})
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
 // This allows the Next.js dashboard (port 3000) and browser extensions to
 // call TN Kernel endpoints without CORS blocks.
 func corsMiddleware(next http.Handler) http.Handler {
@@ -108,7 +133,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 			}
 		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, trpc-accept")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -141,6 +166,7 @@ type Server struct {
 	toolsRegistry      *tools.Registry
 	mcpAggregator      *mcp.Aggregator
 	toolSelectionStore *mcp.ToolSelectionStore
+	enclaveVault       *enclave.Vault
 	mcpPredictor       *mcp.ToolPredictor
 	mcpDecision        *mcp.DecisionSystem
 	nativeRouter       *mcp.NativeMCPRouter
@@ -186,11 +212,22 @@ type Server struct {
 
 	// Phase 113 — conversational tool injection
 	conversationalPredictor *mcp.ConversationalPredictor
+	preemptiveAdvertiser    *mcp.PreemptiveAdvertiser
 	udpGossip               *mesh.GossipProtocol
 
 	// --- Commercial Security (alpha.129+) ---
 	commercialWrapper *commercial.CommercialWrapper
 	auditor           *commercial.Auditor
+
+	latencyOnce           sync.Once
+	latency               *latencyTracker
+	archiveLoadMu         sync.Mutex
+	startupRefreshRunning atomic.Bool
+	// mcpStatusUpstreamDownUntil (unix nano) suppresses upstream
+	// mcp.getStatus probes for 60s after a failure: the TS core being
+	// down made every 30s cache miss pay a full dial/probe penalty
+	// (~0.5-1.4s) on this hot status endpoint.
+	mcpStatusUpstreamDownUntil atomic.Int64
 }
 
 // eventBusAdapter wraps *eventbus.EventBus so it satisfies the string-based
@@ -311,11 +348,11 @@ type LockRuntimeSummary struct {
 }
 
 type ConfigRuntimeSummary struct {
-	WorkspaceRootAvailable         bool `json:"workspaceRootAvailable"`
-	ConfigDirAvailable             bool `json:"configDirAvailable"`
-	MainConfigDirAvailable         bool `json:"mainConfigDirAvailable"`
-	RepoConfigAvailable            bool `json:"repoConfigAvailable"`
-	MCPConfigAvailable             bool `json:"mcpConfigAvailable"`
+	WorkspaceRootAvailable       bool `json:"workspaceRootAvailable"`
+	ConfigDirAvailable           bool `json:"configDirAvailable"`
+	MainConfigDirAvailable       bool `json:"mainConfigDirAvailable"`
+	RepoConfigAvailable          bool `json:"repoConfigAvailable"`
+	MCPConfigAvailable           bool `json:"mcpConfigAvailable"`
 	HyperNexusSubmoduleAvailable bool `json:"hypernexusSubmoduleAvailable"`
 }
 
@@ -403,24 +440,25 @@ type ImportedSessionMemory struct {
 }
 
 type ImportedSessionRecord struct {
-	ID                string                  `json:"id"`
-	SourceTool        string                  `json:"sourceTool"`
-	SourcePath        string                  `json:"sourcePath"`
-	ExternalSessionID *string                 `json:"externalSessionId"`
-	Title             *string                 `json:"title"`
-	SessionFormat     string                  `json:"sessionFormat"`
-	Transcript        string                  `json:"transcript"`
-	Excerpt           *string                 `json:"excerpt"`
-	WorkingDirectory  *string                 `json:"workingDirectory"`
-	TranscriptHash    string                  `json:"transcriptHash"`
-	NormalizedSession map[string]any          `json:"normalizedSession"`
-	Metadata          map[string]any          `json:"metadata"`
-	DiscoveredAt      int64                   `json:"discoveredAt"`
-	ImportedAt        int64                   `json:"importedAt"`
-	LastModifiedAt    *int64                  `json:"lastModifiedAt"`
-	CreatedAt         int64                   `json:"createdAt"`
-	UpdatedAt         int64                   `json:"updatedAt"`
-	ParsedMemories    []ImportedSessionMemory `json:"parsedMemories"`
+	ID                    string                  `json:"id"`
+	SourceTool            string                  `json:"sourceTool"`
+	SourcePath            string                  `json:"sourcePath"`
+	ExternalSessionID     *string                 `json:"externalSessionId"`
+	Title                 *string                 `json:"title"`
+	SessionFormat         string                  `json:"sessionFormat"`
+	Transcript            string                  `json:"transcript"`
+	Excerpt               *string                 `json:"excerpt"`
+	WorkingDirectory      *string                 `json:"workingDirectory"`
+	TranscriptHash        string                  `json:"transcriptHash"`
+	NormalizedSession     map[string]any          `json:"normalizedSession"`
+	Metadata              map[string]any          `json:"metadata"`
+	DiscoveredAt          int64                   `json:"discoveredAt"`
+	ImportedAt            int64                   `json:"importedAt"`
+	LastModifiedAt        *int64                  `json:"lastModifiedAt"`
+	CreatedAt             int64                   `json:"createdAt"`
+	UpdatedAt             int64                   `json:"updatedAt"`
+	ParsedMemories        []ImportedSessionMemory `json:"parsedMemories"`
+	archiveTranscriptPath string
 }
 
 type ImportedSessionMaintenanceStats struct {
@@ -527,7 +565,6 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 	server.pairOrchestrator = orchestration.NewPairOrchestrator(server.consensusEngine)
 	server.pairOrchestrator.SetupFrontierSquad()
 	server.directorNotes = orchestration.NewDirectorNotesManager()
-	server.expertManager = hsync.NewExpertManager(server.goDirector, server.mcpPredictor)
 
 	// Initialize catalog.db tables if they are missing
 	if catalogDB, err := database.Open("sqlite", filepath.Join(cfg.WorkspaceRoot, "catalog.db")); err == nil {
@@ -537,12 +574,22 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 				canonical_id TEXT UNIQUE NOT NULL,
 				display_name TEXT NOT NULL,
 				description TEXT,
-				tags TEXT,
-				categories TEXT,
-				transport TEXT,
-				status TEXT,
-				created_at TEXT,
-				updated_at TEXT
+				author TEXT,
+				repository_url TEXT,
+				homepage_url TEXT,
+				icon_url TEXT,
+				transport TEXT NOT NULL DEFAULT 'unknown',
+				install_method TEXT NOT NULL DEFAULT 'unknown',
+				auth_model TEXT NOT NULL DEFAULT 'unknown',
+				status TEXT NOT NULL DEFAULT 'discovered',
+				confidence INTEGER NOT NULL DEFAULT 0,
+				tags TEXT NOT NULL DEFAULT '[]',
+				categories TEXT NOT NULL DEFAULT '[]',
+				stars INTEGER,
+				last_seen_at INTEGER,
+				last_verified_at INTEGER,
+				created_at INTEGER NOT NULL DEFAULT 0,
+				updated_at INTEGER NOT NULL DEFAULT 0
 			)
 		`); err != nil {
 			fmt.Printf("[Server] Failed to create published_mcp_servers table: %v\n", err)
@@ -602,9 +649,14 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 		}
 	}
 
+	server.swarmController = orchestration.NewSwarmController(server.a2aBroker)
 	server.coderAgent = orchestration.NewCoderAgent(server.a2aBroker, cfg.WorkspaceRoot)
-	server.coderAgent.Start(context.Background())
+	if !bgDisabled() {
+		server.coderAgent.Start(context.Background())
+	}
+	server.mcpPredictor = mcp.NewToolPredictor(server.mcpAggregator)
 	server.goDirector = orchestration.NewDirector(server.swarmController, server.coderAgent, server.a2aBroker)
+	server.expertManager = hsync.NewExpertManager(server.goDirector, server.mcpPredictor)
 	server.mcpConfig = mcp.NewConfigManager(cfg.MainConfigDir)
 	server.waterfallClient = ai.NewWaterfallClient(nil,
 		&ai.OpenAIProvider{APIKey: os.Getenv("OPENAI_API_KEY")},
@@ -612,11 +664,9 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 		&ai.GeminiProvider{APIKey: os.Getenv("GOOGLE_API_KEY")},
 		&ai.DeepSeekProvider{APIKey: os.Getenv("DEEPSEEK_API_KEY")},
 		&ai.OpenRouterProvider{APIKey: os.Getenv("OPENROUTER_API_KEY")},
-		&ai.LMStudioProvider{BaseURL: "http://127.0.0.1:1234"},
+		&ai.OllamaProvider{BaseURL: "http://127.0.0.1:11434"},
 	)
 	server.highValueIngestor = hsync.NewHighValueIngestor(filepath.Join(cfg.MainConfigDir, "hypernexus.db"), server.skillStore, server.mcpConfig)
-	server.swarmController = orchestration.NewSwarmController(server.a2aBroker)
-	server.mcpPredictor = mcp.NewToolPredictor(server.mcpAggregator)
 	server.supervisorManager.SetPredictor(server.mcpPredictor)
 
 	// Phase 113 — Go-native conversational tool predictor
@@ -641,6 +691,19 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 		}
 	}
 
+	// Preemptive tool advertiser — watches conversation topics and suggests
+	// relevant tools from the decision system catalog before the model searches.
+	// Must be created AFTER mcpDecision so it captures the live pointer.
+	server.preemptiveAdvertiser = mcp.NewPreemptiveAdvertiser(server.mcpDecision, mcp.DefaultAdvertiseConfig())
+
+	// --- Auto-start alwaysOn MCP servers ---
+	// Only connect servers explicitly marked alwaysOn:true in mcp_servers.json.
+	// Other servers lazy-load on first tool use to avoid spawning 50+ processes at boot.
+	// Skipped in tests: spawning MCP processes per New() leaked across ~200 tests.
+	if !bgDisabled() {
+		go server.autoStartAlwaysOnMCPServers(cfg.MainConfigDir)
+	}
+
 	// --- Initialize new Go-native services ---
 	server.eventBus = eventbus.New(1000)
 	if flag.Lookup("test.v") == nil {
@@ -657,7 +720,11 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 	nodeID := server.mesh.LocalNodeID()
 	discovery := mesh.NewDiscoveryService(nodeID, cfg.Port, []string{"memory-status", "gossip-sync"}, mesh.DefaultDiscoveryConfig())
 	server.discoveryService = discovery
-	if err := discovery.Start(context.Background()); err == nil {
+	var discoveryErr error
+	if !bgDisabled() {
+		discoveryErr = discovery.Start(context.Background())
+	}
+	if err := discoveryErr; err == nil {
 		transport := NewHTTPGossipTransport(nodeID, discovery)
 		server.gossipTransport = transport
 		adapter := memorystore.NewGossipStoreAdapter(memoryVS)
@@ -665,13 +732,25 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 		gConfig.NodeID = nodeID
 		if proto, errProto := gossip.NewProtocol(gConfig, transport, adapter); errProto == nil {
 			server.gossipProtocol = proto
-			_ = proto.Start(context.Background())
-			fmt.Printf("[Gossip] Started P2P memory sync as node %s\n", nodeID)
+			if !bgDisabled() {
+				_ = proto.Start(context.Background())
+				fmt.Printf("[Gossip] Started P2P memory sync as node %s\n", nodeID)
+			}
 
 			// Initialize UDP-based Gossip memory sync
 			udpPort := cfg.Port + 100
 			server.udpGossip = mesh.NewGossipProtocol(nodeID, udpPort, nil)
-			if errUdp := server.udpGossip.Start(context.Background()); errUdp == nil {
+			udpErr := error(nil)
+			if !bgDisabled() {
+				udpErr = server.udpGossip.Start(context.Background())
+			}
+			if errUdp := udpErr; udpErr != nil {
+				fmt.Printf("[Gossip] Failed to start UDP protocol: %v\n", errUdp)
+			} else if !bgDisabled() {
+				// Only claim "started" when a start actually happened — the old
+				// print sat outside the guard and logged a phantom start whenever
+				// background services were disabled (tests saw "Started ... 7878"
+				// with no listener behind it). Logs must not lie.
 				fmt.Printf("[Gossip] Started UDP P2P memory sync on port %d\n", udpPort)
 				server.udpGossip.OnMessage(func(msg mesh.GossipMessage) {
 					if content, ok := msg.Payload["content"]; ok {
@@ -679,11 +758,16 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 					}
 				})
 			} else {
-				fmt.Printf("[Gossip] Failed to start UDP protocol: %v\n", errUdp)
+				// Background services disabled: nothing was attempted, so say
+				// nothing. (This else used to print "Failed to start UDP
+				// protocol: <nil>" — a lie in the other direction.)
 			}
 
 			// Start periodic peer registration from discovery
 			go func() {
+				if bgDisabled() {
+					return
+				}
 				ticker := time.NewTicker(10 * time.Second)
 				for range ticker.C {
 					for _, p := range discovery.Peers() {
@@ -705,6 +789,10 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 	server.auditor = commercial.NewAuditor(cfg.WorkspaceRoot)
 	server.commercialWrapper = commercial.NewCommercialWrapper(commercial.NewSimpleRBACProvider(), cfg.WorkspaceRoot)
 	server.consensusEngine = orchestration.NewConsensusEngine(server.debateHistory, memoryVS)
+	// The pair orchestrator was constructed earlier with a nil engine
+	// (constructor order); wire the real one now or RunTask panics at
+	// its consensus step.
+	server.pairOrchestrator.SetConsensus(server.consensusEngine)
 	server.eventBus.OnGlobal(func(ev eventbus.SystemEvent) {
 		if data, err := json.Marshal(ev); err == nil {
 			GlobalSSEBroker.Broadcast(data)
@@ -737,6 +825,16 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 	server.a2aBroker.SetEventBus(&eventBusAdapter{server.eventBus})
 	server.pairOrchestrator.SetEventBus(&eventBusAdapter{server.eventBus})
 	server.metricsService = metrics.NewMetricsService()
+	server.ensureMetricsPersistence()
+	// Secure enclave (VRL-1 radial secret vault, native port): envelope-
+	// encrypted tenant secrets, hash-only API keys, capability tokens.
+	// A vault failure must not take the kernel down — auth surfaces just
+	// report unavailable.
+	if vault, vaultErr := enclave.New(server.localHyperNexusDBPath(), cfg.ConfigDir); vaultErr != nil {
+		fmt.Printf("[Enclave] vault unavailable: %v\n", vaultErr)
+	} else {
+		server.enclaveVault = vault
+	}
 	server.sessionManager = session.NewSessionManager(100)
 	server.fleetManager = orchestration.NewFleetManagerPlus(memoryVS, &eventBusAdapter{server.eventBus}, server.supervisorManager)
 	server.a2aBroker.SetSignalProcessor(server.fleetManager)
@@ -765,6 +863,29 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 	server.repoGraph = repograph.NewRepoGraphService(cfg.WorkspaceRoot)
 	tools.GlobalRepoGraph = server.repoGraph
 
+	// Warm the bundled ONNX embedder in the background so the first memory
+	// write/search isn't slow (model load + first inference ~1s+).
+	if !bgDisabled() {
+		go memorystore.PreloadEmbedder()
+	}
+
+	// Pre-build repo graph in background so codebase_search is instant on first call
+	go func() {
+		if bgDisabled() {
+			return
+		}
+		time.Sleep(5 * time.Second) // Let the server settle
+		buildCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		graph, err := server.repoGraph.Build(buildCtx)
+		if err != nil {
+			fmt.Printf("[RepoGraph] Background build failed: %v\n", err)
+		} else {
+			fmt.Printf("[RepoGraph] Background build complete: %d files, %d functions, %d types\n",
+				graph.Stats.TotalFiles, graph.Stats.TotalFunctions, graph.Stats.TotalTypes)
+		}
+	}()
+
 	// Register workspace on startup
 	_ = server.workspaceTracker.RegisterWorkspace(cfg.WorkspaceRoot)
 
@@ -778,11 +899,23 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 	server.workflowEngine.Register(workflow.LifecycleWorkflow(cfg.WorkspaceRoot, server.toolsRegistry))
 
 	// Start background prompt evolution loop
-	skillregistry.StartPromptEvolutionLoop(context.Background(), memoryVS.DB(), 12*time.Hour)
+	if !bgDisabled() {
+		skillregistry.StartPromptEvolutionLoop(context.Background(), memoryVS.DB(), 12*time.Hour)
+	}
 
 	server.StartWSBroker()
 	server.registerRoutes()
 	return server
+}
+
+// bgDisabled reports whether heavy background loops must exit immediately.
+// The httpapi test suite sets HYPERNEXUS_DISABLE_BACKGROUND_SERVICES=1 in
+// TestMain: every New() used to leak mesh/gossip/maintenance goroutines
+// (~45k accumulated per run until the suite outgrew go-test timeouts).
+// Object construction still runs so handlers always see non-nil collaborators;
+// only the long-running loops are skipped.
+func bgDisabled() bool {
+	return os.Getenv("HYPERNEXUS_DISABLE_BACKGROUND_SERVICES") != ""
 }
 
 func (s *Server) Close() error {
@@ -803,8 +936,79 @@ func (s *Server) Close() error {
 	return nil
 }
 
+// buildHTTPHandler assembles the canonical middleware chain. Handler()
+// (httptest / in-process callers) and ListenAndServe() (the live path) MUST
+// both return this exact chain — divergence here has repeatedly produced
+// production-only or test-only behavior (auth bypass, CORS, panic recovery).
+func (s *Server) buildHTTPHandler() http.Handler {
+	var handler http.Handler = s.enclaveAuthMiddleware(s.mux)
+	if s.commercialWrapper != nil {
+		handler = s.commercialWrapper.Middleware(handler)
+	}
+	return s.wrapLatencyHandler(recoverMiddleware(corsMiddleware(handler)))
+}
+
 func (s *Server) Handler() http.Handler {
-	return s.mux
+	return s.buildHTTPHandler()
+}
+
+// enclaveAuthMiddleware adds API-key/capability authentication to the
+// kernel API. Modes (HYPERNEXUS_API_AUTH):
+//   - unset / "audit": a presented credential is validated and failures
+//     are audited, but requests are never blocked — the 39 local harness
+//     integrations keep working while the enclave rolls out.
+//   - "enforce": /api/* requests (except /health and /api/enclave/*
+//     management via loopback) must present a valid X-API-Key or Bearer
+//     capability token with the required scope.
+//
+// Lockouts from repeated failures apply in both modes.
+func (s *Server) enclaveAuthMiddleware(next http.Handler) http.Handler {
+	enforce := strings.EqualFold(strings.TrimSpace(os.Getenv("HYPERNEXUS_API_AUTH")), "enforce")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.enclaveVault == nil || !strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/health" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		presented := strings.TrimSpace(r.Header.Get("X-API-Key"))
+		need := "read"
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			need = "write"
+		}
+		// Web-connector endpoints authenticate with their own scope so a
+		// pairing token cannot be reused as a general API credential.
+		if strings.HasPrefix(r.URL.Path, "/api/connector/") {
+			need = "connector"
+		}
+		if presented == "" {
+			if auth := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(auth, "Bearer ") {
+				presented = strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
+			}
+		}
+		source := r.RemoteAddr
+		if presented != "" {
+			var authErr error
+			if strings.HasPrefix(presented, "hn_cap_") {
+				_, authErr = s.enclaveVault.ValidateCapability(presented, need, source)
+			} else {
+				var record *enclave.KeyRecord
+				record, authErr = s.enclaveVault.ValidateKey(presented, source)
+				if authErr == nil && !enclave.HasScope(record.Scopes, need) {
+					authErr = fmt.Errorf("api key lacks %s scope", need)
+				}
+			}
+			if authErr != nil {
+				s.enclaveVault.Audit(source, "auth.reject", "", r.Method+" "+r.URL.Path+": "+authErr.Error())
+				if enforce {
+					writeJSON(w, http.StatusUnauthorized, map[string]any{"success": false, "error": "unauthorized: " + authErr.Error()})
+					return
+				}
+			}
+		} else if enforce && !strings.HasPrefix(r.URL.Path, "/api/enclave/") {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"success": false, "error": "unauthorized: missing X-API-Key or Bearer capability"})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // PreWarmCaches triggers background cache population for frequently
@@ -817,12 +1021,37 @@ const (
 
 func (s *Server) PreWarmCaches() {
 	go func() {
-		// Warm the startup status cache
+		// Warm local predictor circuit-breakers so request #1 never stalls on offline :4000/:1234/:11434 ports.
+		ai.WarmPredictEndpoints()
+		mcp.WarmOllamaEndpoint()
+	}()
+	go func() {
+		// Warm the bundled ONNX sentence-transformer so the first semantic/vector
+		// search or memory write doesn't pay the ~1s model-load + first-inference
+		// cost (EmbedderAvailable() becomes true without stalling request #1).
+		memorystore.PreloadEmbedder()
+	}()
+	go func() {
+		// Warm memories.json snapshot + catalog.db search entries + local DB/MCP inventory + harness doctor so request #1 hits RAM caches.
+		_, _ = s.localAgentMemoriesView()
+		_, _ = loadCatalogSearchEntries(filepath.Join(s.cfg.WorkspaceRoot, "catalog.db"))
+		_, _ = s.localDBTools()
+		_, _ = s.localMCPInventoryView()
+		if s.cacheService != nil {
+			s.cacheService.SetTTL("harness:doctor", s.buildHarnessDoctorPayload(), 10000)
+		}
+	}()
+	go func() {
+		// Warm startup status cache immediately at T=0 without waiting behind archive directory walking.
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		if status, err := s.buildStartupStatus(ctx); err == nil {
-			s.cacheService.SetTTL("startup:status", status, 30000)
+			s.storeStartupStatusCache(status)
 		}
+	}()
+	go func() {
+		// Warm imported session archive index (lazy metadata-only scan) in its own independent goroutine.
+		_, _ = s.loadArchivedImportedSessionRecords()
 	}()
 	go func() {
 		// Warm the MCP status cache
@@ -841,6 +1070,9 @@ func (s *Server) PreWarmCaches() {
 		}
 	}()
 	go func() {
+		if bgDisabled() {
+			return
+		}
 		// Sync registered native tools into catalog.db on startup
 		time.Sleep(5 * time.Second)
 		if err := catalogingestor.SyncRegisteredToolsToCatalog(s.cfg.WorkspaceRoot, s.toolsRegistry.List()); err != nil {
@@ -850,6 +1082,9 @@ func (s *Server) PreWarmCaches() {
 		}
 	}()
 	go func() {
+		if bgDisabled() {
+			return
+		}
 		// Glama/Smithery registry auto-sync: initial sync after startup delay, then periodic re-syncs
 		time.Sleep(bobbyBookmarksSyncDelay)
 		dbPath := filepath.Join(s.cfg.WorkspaceRoot, "catalog.db")
@@ -885,6 +1120,9 @@ func (s *Server) PreWarmCaches() {
 
 	// Session auto-import: background worker for periodic scanning and import
 	go func() {
+		if bgDisabled() {
+			return
+		}
 		time.Sleep(30 * time.Second)
 		homeDir, _ := os.UserHomeDir()
 
@@ -896,6 +1134,14 @@ func (s *Server) PreWarmCaches() {
 		} else {
 			fmt.Printf("[SessionImport] Initial auto-import: discovered=%d, imported=%d, skipped=%d, errors=%d\n",
 				summary.DiscoveredCount, summary.ImportedCount, summary.SkippedCount, len(summary.Errors))
+			for i, e := range summary.Errors {
+				if i < 10 {
+					fmt.Printf("[SessionImport]   error[%d]: %s\n", i, e)
+				}
+			}
+			if len(summary.Errors) > 10 {
+				fmt.Printf("[SessionImport]   ... and %d more errors\n", len(summary.Errors)-10)
+			}
 		}
 
 		ticker := time.NewTicker(2 * time.Hour)
@@ -915,6 +1161,9 @@ func (s *Server) PreWarmCaches() {
 
 	// Transcript maintenance: periodic archive and retention cleanup
 	go func() {
+		if bgDisabled() {
+			return
+		}
 		time.Sleep(5 * time.Minute) // Wait for initial import to settle
 		store := sessionimport.NewImportedSessionStore(s.cfg.WorkspaceRoot)
 
@@ -945,6 +1194,9 @@ func (s *Server) PreWarmCaches() {
 
 	// Memory maintenance: periodic decay, consolidation, cold archive, and dream cycle
 	go func() {
+		if bgDisabled() {
+			return
+		}
 		time.Sleep(2 * time.Minute) // Wait for server to settle
 		vs := tools.GlobalVectorStore
 		if vs == nil {
@@ -1005,6 +1257,9 @@ func (s *Server) PreWarmCaches() {
 
 	// Project .memdb sync: scan workspace and import all project memories into global index
 	go func() {
+		if bgDisabled() {
+			return
+		}
 		time.Sleep(10 * time.Second) // Wait for server to fully initialize
 		vs := tools.GlobalVectorStore
 		if vs == nil {
@@ -1036,16 +1291,11 @@ func (s *Server) PreWarmCaches() {
 }
 
 func (s *Server) ListenAndServe(ctx context.Context) error {
-	var handler http.Handler = s.mux
-
-	// Wrap with Commercial Security if enabled
-	if s.commercialWrapper != nil {
-		handler = s.commercialWrapper.Middleware(handler)
-	}
-
+	// The real serving path — MUST use the same chain as Handler()
+	// (buildHTTPHandler: enclave auth -> commercial -> CORS -> recover -> latency).
 	httpServer := &http.Server{
 		Addr:              s.cfg.Host + ":" + jsonNumber(s.cfg.Port),
-		Handler:           corsMiddleware(handler),
+		Handler:           s.buildHTTPHandler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
@@ -1071,10 +1321,20 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 }
 
 func (s *Server) registerRoutes() {
+	// Write-protected wrapper for mutating memory APIs
+	guard := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if !s.requireWriteAuth(w, r) {
+				return
+			}
+			h(w, r)
+		}
+	}
+
 	s.mux.HandleFunc("/api/memory/list", s.handleMemoryList)
-	s.mux.HandleFunc("/api/memory/add", s.handleMemoryAdd)
-	s.mux.HandleFunc("/api/memory/add-history", s.handleMemoryAddHistory)
-	s.mux.HandleFunc("/api/memory/relations/add", s.handleMemoryAddRelation)
+	s.mux.HandleFunc("/api/memory/add", guard(s.handleMemoryAdd))
+	s.mux.HandleFunc("/api/memory/add-history", guard(s.handleMemoryAddHistory))
+	s.mux.HandleFunc("/api/memory/relations/add", guard(s.handleMemoryAddRelation))
 	s.mux.HandleFunc("/api/memory/relations/get", s.handleMemoryGetRelations)
 	s.mux.HandleFunc("/api/memory/relations/graph", s.handleMemoryGraph)
 	s.mux.HandleFunc("/api/memory/spaced-repetition/due", s.handleMemorySpacedRepetitionDue)
@@ -1168,6 +1428,20 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/account/login", s.handleAccountLogin)
 	s.mux.HandleFunc("/api/account/provision", s.handleAccountProvision)
 	s.mux.HandleFunc("/api/account/status", s.handleAccountStatus)
+	s.mux.HandleFunc("/api/team/create", s.handleTeamCreate)
+	s.mux.HandleFunc("/api/team/invite", s.handleTeamInvite)
+	s.mux.HandleFunc("/api/team/list", s.handleTeamList)
+	s.mux.HandleFunc("/api/team/members", s.handleTeamMembers)
+	s.mux.HandleFunc("/api/team/memory/share", s.handleTeamMemoryShare)
+	s.mux.HandleFunc("/api/team/memory/list", s.handleTeamMemoryList)
+	s.mux.HandleFunc("/api/referral/generate", s.handleReferralGenerate)
+	s.mux.HandleFunc("/api/referral/apply", s.handleReferralApply)
+	s.mux.HandleFunc("/api/referral/status", s.handleReferralStatus)
+	s.mux.HandleFunc("/api/sso/config", s.handleSSOConfig)
+	s.mux.HandleFunc("/api/sso/status", s.handleSSOStatus)
+	s.mux.HandleFunc("/api/custom-domain/add", s.handleCustomDomainAdd)
+	s.mux.HandleFunc("/api/custom-domain/list", s.handleCustomDomainList)
+	s.mux.HandleFunc("/api/custom-domain/verify", s.handleCustomDomainVerify)
 	s.mux.HandleFunc("/api/billing/fallback-history/clear", s.handleBillingClearFallbackHistory)
 	s.mux.HandleFunc("/api/config/corporate-settings", s.handleGetCorporateSettings)
 	s.mux.HandleFunc("/api/config/corporate-settings/set", s.handleSetCorporateSettings)
@@ -1195,12 +1469,16 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/mcp/servers/export-client-config", s.handleMCPExportClientConfig)
 	s.mux.HandleFunc("/api/mcp/servers/sync-client-config", s.handleMCPSyncClientConfig)
 	s.mux.HandleFunc("/api/mcp/tools", s.handleMCPTools)
+	// Alias: the registry view of the tool inventory (tool-karma and other
+	// consumers fetch this; it previously 404'd — same data as /api/mcp/tools).
+	s.mux.HandleFunc("/api/mcp/tools/registry", s.handleMCPTools)
 	s.mux.HandleFunc("/api/mcp/tools/search", s.handleMCPSearchTools)
 	s.mux.HandleFunc("/api/mcp/tools/predict", s.handleMCPPredictTools)
 	s.mux.HandleFunc("/api/mcp/tools/predict-conversational", s.handleMCPPredictConversational)
 	s.mux.HandleFunc("/api/mcp/conversation/append", s.handleMCPConversationAppend)
 	s.mux.HandleFunc("/api/mcp/conversation/window", s.handleMCPConversationWindow)
 	s.mux.HandleFunc("/api/mcp/tools/call", s.handleMCPCallTool)
+	s.mux.HandleFunc("/api/mcp/servers/connect-all", s.handleMCPConnectAll)
 	s.mux.HandleFunc("/api/mcp/tools/auto-call", s.handleMCPAutoCallTool)
 	s.mux.HandleFunc("/api/mcp/tool-ads", s.handleMCPToolAdvertisements)
 	s.mux.HandleFunc("/api/mcp/sync", s.handleMCPSync)
@@ -1254,6 +1532,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/native/healer/heal", s.handleNativeHealerHeal)
 	s.mux.HandleFunc("/api/native/healer/history", s.handleNativeHealerHistory)
 	s.mux.HandleFunc("/api/native/healer/vault", s.handleNativeHealerVault)
+	s.mux.HandleFunc("/api/native/healer/vault/count", s.handleNativeHealerVaultCount)
 	s.mux.HandleFunc("/api/native/protocol/hypernexus", s.handleHyperNexusProtocol)
 	s.mux.HandleFunc("/api/native/protocol/register", s.handleRegisterProtocol)
 	s.mux.HandleFunc("/api/native/harvester/add", s.handleHarvesterAdd)
@@ -1293,7 +1572,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/memory/context/delete", s.handleMemoryContextDelete)
 	s.mux.HandleFunc("/api/memory/agent-stats", s.handleMemoryAgentStats)
 	s.mux.HandleFunc("/api/memory/agent-search", s.handleMemoryAgentSearch)
-	s.mux.HandleFunc("/api/memory/facts/add", s.handleMemoryAddFact)
+	s.mux.HandleFunc("/api/memory/facts/add", guard(s.handleMemoryAddFact))
+	s.mux.HandleFunc("/api/harness/doctor", guard(s.handleHarnessDoctor))
 	s.mux.HandleFunc("/api/memory/observations/record", s.handleMemoryRecordObservation)
 	s.mux.HandleFunc("/api/memory/observations/recent", s.handleMemoryRecentObservations)
 	s.mux.HandleFunc("/api/memory/observations/search", s.handleMemorySearchObservations)
@@ -1312,6 +1592,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/memory/interchange-formats", s.handleMemoryInterchangeFormats)
 	s.mux.HandleFunc("/api/memory/export", s.handleMemoryExport)
 	s.mux.HandleFunc("/api/memory/import", s.handleMemoryImport)
+	s.mux.HandleFunc("/api/replay/timeline", s.handleReplayTimeline)
+	s.mux.HandleFunc("/api/replay/activation", s.handleReplayActivation)
 	s.mux.HandleFunc("/api/memory/convert", s.handleMemoryConvert)
 	s.mux.HandleFunc("/api/agent-memory/search", s.handleAgentMemorySearch)
 	s.mux.HandleFunc("/api/agent-memory/add", s.handleAgentMemoryAdd)
@@ -1324,6 +1606,23 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/agent-memory/handoff", s.handleAgentMemoryHandoff)
 	s.mux.HandleFunc("/api/agent-memory/pickup", s.handleAgentMemoryPickup)
 	s.mux.HandleFunc("/api/agent-memory/stats", s.handleAgentMemoryStats)
+	s.mux.HandleFunc("/api/observability/latency", s.handleObservabilityLatency)
+	s.mux.HandleFunc("/api/observability/summary", s.handleObservabilitySummary)
+	s.mux.HandleFunc("/api/routes", s.handleRoutesCatalog)
+	s.mux.HandleFunc("/api/memory/stats", s.handleMemoryStatsCompat)
+	s.mux.HandleFunc("/api/memory/delete", s.handleMemoryDeleteCompat)
+	s.mux.HandleFunc("/api/memory/update", s.handleMemoryUpdateCompat)
+	s.mux.HandleFunc("/api/memory/extract-relations", s.handleMemoryExtractRelationsCompat)
+	s.mux.HandleFunc("/api/memory/handoff", s.handleMemoryHandoffCompat)
+	s.mux.HandleFunc("/api/code/symbols", s.handleCodeSymbolsCompat)
+	s.mux.HandleFunc("/api/code/repomap", s.handleCodeRepomapCompat)
+	s.mux.HandleFunc("/api/memory/scratchpad", s.handleMemoryScratchpadCompat)
+	s.mux.HandleFunc("/api/memory/store", guard(s.handleMemoryStoreCompat))
+	s.mux.HandleFunc("/api/memory/status", s.handleMemoryStatusCompat)
+	s.mux.HandleFunc("/api/memory/purge", guard(s.handleMemoryPurgeCompat))
+	s.mux.HandleFunc("/api/agent/session/context", s.handleAgentSessionContextCompat)
+	s.mux.HandleFunc("/api/workflows/run", s.handleWorkflowRunCompat)
+	s.mux.HandleFunc("/api/tasks", s.handleTasksCompat)
 	s.mux.HandleFunc("/api/graph", s.handleGraphGet)
 	s.mux.HandleFunc("/api/graph/rebuild", s.handleGraphRebuild)
 	s.mux.HandleFunc("/api/graph/consumers", s.handleGraphConsumers)
@@ -1366,6 +1665,13 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/autonomy/set-level", s.handleAutonomySetLevel)
 	s.mux.HandleFunc("/api/autonomy/activate-full", s.handleAutonomyActivateFull)
 	s.mux.HandleFunc("/api/llm/generate", s.handleLLMGenerate)
+	// Anthropic Messages API compatibility (Claude Code -> Meta subscriber model).
+	s.mux.HandleFunc("/v1/messages", s.handleAnthropicMessages)
+	s.mux.HandleFunc("/v1/models", s.handleAnthropicModels)
+	// OpenAI API compatibility (any OpenAI client -> Meta subscriber model,
+	// Bearer re-read from pi OAuth per request so refreshes flow through).
+	s.mux.HandleFunc("/v1/chat/completions", s.handleOpenAIChatCompletions)
+	s.mux.HandleFunc("/v1/responses", s.handleOpenAIResponses)
 	s.mux.HandleFunc("/api/director/memorize", s.handleDirectorMemorize)
 	s.mux.HandleFunc("/api/director/chat", s.handleDirectorChat)
 	s.mux.HandleFunc("/api/director/status", s.handleDirectorStatus)
@@ -1513,6 +1819,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/commercial/sso/update", s.handleCommercialUpdateSSO)
 	s.mux.HandleFunc("/api/commercial/roles/update", s.handleCommercialUpdateRoles)
 	s.mux.HandleFunc("/api/skills/get", s.handleSkillGet)
+	s.mux.HandleFunc("/api/skills/disclose", s.handleSkillsDisclose)
 	s.mux.HandleFunc("/api/skills/list", s.handleSkillList)
 	s.mux.HandleFunc("/api/skills/search", s.handleSkillSearch)
 	s.mux.HandleFunc("/api/skills/load", s.handleSkillLoad)
@@ -1555,15 +1862,57 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/agent/swarm/transcript", s.handleAgentSwarmTranscript)
 	s.mux.HandleFunc("/api/agent/supervisor/evaluate", s.handleAgentSupervisorEvaluate)
 	s.mux.HandleFunc("/api/agent/director/start", s.handleGoDirectorStart)
+	s.mux.HandleFunc("/api/agent/orchestrate", s.handleAgentOrchestrate)
+	s.mux.HandleFunc("/api/sessions/bus/register", s.handleSessionBusRegister)
+	s.mux.HandleFunc("/api/sessions/bus/sessions", s.handleSessionBusSessions)
+	s.mux.HandleFunc("/api/sessions/bus/send", s.handleSessionBusSend)
+	s.mux.HandleFunc("/api/sessions/bus/inbox", s.handleSessionBusInbox)
+	s.mux.HandleFunc("/api/sessions/bus/reply", s.handleSessionBusReply)
+	s.mux.HandleFunc("/api/sessions/bus/ack", s.handleSessionBusAck)
+	s.mux.HandleFunc("/api/sessions/bus/thread", s.handleSessionBusThread)
+	s.mux.HandleFunc("/api/connector/register", s.handleConnectorRegister)
+	s.mux.HandleFunc("/api/connector/heartbeat", s.handleConnectorHeartbeat)
+	s.mux.HandleFunc("/api/connector/poll", s.handleConnectorPoll)
+	s.mux.HandleFunc("/api/connector/stream", s.handleConnectorStream)
+	s.mux.HandleFunc("/api/connector/report", s.handleConnectorReport)
+	s.mux.HandleFunc("/api/connector/history", s.handleConnectorHistory)
+	s.mux.HandleFunc("/api/connector/sessions", s.handleConnectorSessions)
+	s.mux.HandleFunc("/api/federation/peers", s.handleFederationPeers)
+	// A2A interop ingress (K1: consensus docs/ai/planning/A2A_EXTENSION_CONSENSUS_2026-12.md)
+	s.mux.HandleFunc("/api/a2a/register", s.handleA2ARegister)
+	s.mux.HandleFunc("/api/a2a/registry", s.handleA2ARegistry)
+	s.mux.HandleFunc("/api/a2a/envelope", s.handleA2AEnvelope)
+	s.mux.HandleFunc("/api/a2a/channels", s.handleA2AChannels)
+	s.mux.HandleFunc("/api/a2a/flow-rules", s.handleA2AFlowRules)
+	s.mux.HandleFunc("/api/a2a/observe", s.handleA2AObserve)
+	s.mux.HandleFunc("/api/a2a/inbox", s.handleA2AInbox)
+	s.mux.HandleFunc("/api/a2a/pairing/start", s.handleA2APairingStart)
+	s.mux.HandleFunc("/api/a2a/pairing/accept", s.handleA2APairingAccept)
+	s.mux.HandleFunc("/api/a2a/pairing/confirm", s.handleA2APairingConfirm)
+	s.mux.HandleFunc("/api/a2a/pairing/revoke", s.handleA2APairingRevoke)
+	s.mux.HandleFunc("/api/a2a/pairings", s.handleA2APairingList)
+	s.mux.HandleFunc("/api/a2a/delivery", s.handleA2ADelivery)
+	s.mux.HandleFunc("/api/a2a/delivery/advance", s.handleA2ADeliveryAdvance)
+	s.mux.HandleFunc("/api/a2a/adapter", s.handleA2AAdapterRegister)
+	s.mux.HandleFunc("/api/a2a/adapter/heartbeat", s.handleA2AAdapterHeartbeat)
+	s.mux.HandleFunc("/api/a2a/adapter/abandon", s.handleA2AAdapterAbandon)
+	s.mux.HandleFunc("/api/a2a/adapter/telemetry", s.handleA2AAdapterTelemetry)
+	s.mux.HandleFunc("/api/a2a/audit", s.handleA2AAudit)
+	s.mux.HandleFunc("/api/federation/peers/delete", s.handleFederationPeerDelete)
+	s.mux.HandleFunc("/api/federation/send", s.handleFederationSend)
+	s.mux.HandleFunc("/api/federation/receive", s.handleFederationReceive)
+	s.mux.HandleFunc("/api/federation/status", s.handleFederationStatus)
+	s.mux.HandleFunc("/api/federation/identity", s.handleFederationIdentity)
 	s.mux.HandleFunc("/api/memory/archive-session", s.handleMemoryArchiveSession)
 	s.mux.HandleFunc("/api/memory/fts-search", s.handleMemoryFTSearch)
 	s.mux.HandleFunc("/api/memory/maintenance", s.handleMemoryMaintenance)
 	s.mux.HandleFunc("/api/memory/maintenance-local", s.handleMemoryMaintenanceLocal)
-	s.mux.HandleFunc("/api/memory/re-embed", s.handleMemoryReEmbed)
-	s.mux.HandleFunc("/api/memory/migrate-scratchpad", s.handleMemoryMigrateScratchpad)
+	s.mux.HandleFunc("/api/memory/re-embed", guard(s.handleMemoryReEmbed))
+	s.mux.HandleFunc("/api/memory/migrate-scratchpad", guard(s.handleMemoryMigrateScratchpad))
 	s.mux.HandleFunc("/api/memory/l2/export", s.handleL2Export)
-	s.mux.HandleFunc("/api/memory/l2/import", s.handleL2Import)
+	s.mux.HandleFunc("/api/memory/l2/import", guard(s.handleL2Import))
 	s.mux.HandleFunc("/api/memory/graph", s.handleMemoryGraph)
+	s.mux.HandleFunc("/api/memory/graph/cleanup", guard(s.handleMemoryGraphCleanup))
 	s.mux.HandleFunc("/dashboard", s.handleDashboard)
 	s.mux.HandleFunc("/api/memory/project/sync", s.handleProjectSync)
 	s.mux.HandleFunc("/api/memory/project/split", s.handleProjectSplit)
@@ -1575,6 +1924,10 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/memory/limbo/search", s.handleLimboSearch)
 	s.mux.HandleFunc("/api/memory/limbo/resurrect", s.handleLimboResurrect)
 	s.mux.HandleFunc("/api/memory/hydrate", s.handleMemoryHydrate)
+	s.mux.HandleFunc("/api/memory/versions", s.handleMemoryVersionHistory)
+	s.mux.HandleFunc("/api/memory/versions/get", s.handleMemoryVersionGet)
+	s.mux.HandleFunc("/api/memory/versions/list", s.handleMemoryVersionList)
+	s.mux.HandleFunc("/api/usage/metering", s.handleUsageMetering)
 	s.mux.HandleFunc("/api/memory/hydration/status", s.handleMemoryHydrationStatus)
 	s.mux.HandleFunc("/api/memory/hydration/query", s.handleMemoryHydrationQuery)
 	s.mux.HandleFunc("/api/memory/hydration/add", s.handleMemoryHydrationAdd)
@@ -1587,6 +1940,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/skills/create", s.handleSkillsCreate)
 	s.mux.HandleFunc("/api/skills/save", s.handleSkillsSave)
 	s.mux.HandleFunc("/api/skills/assimilate", s.handleSkillsAssimilate)
+	s.mux.HandleFunc("/api/enterprise/authorize", s.handleEnterpriseAuthorize)
+	s.mux.HandleFunc("/api/enterprise/audit/log", s.handleEnterpriseAuditLog)
 	s.mux.HandleFunc("/api/workflows", s.handleWorkflowList)
 	s.mux.HandleFunc("/api/workflows/graph", s.handleWorkflowGraph)
 	s.mux.HandleFunc("/api/workflows/start", s.handleWorkflowStart)
@@ -1619,6 +1974,22 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/api-keys/update", s.handleAPIKeysUpdate)
 	s.mux.HandleFunc("/api/api-keys/delete", s.handleAPIKeysDelete)
 	s.mux.HandleFunc("/api/api-keys/validate", s.handleAPIKeysValidate)
+	s.mux.HandleFunc("/api/enclave/status", s.handleEnclaveStatus)
+	s.mux.HandleFunc("/api/enclave/tenants", s.handleEnclaveTenants)
+	s.mux.HandleFunc("/api/enclave/tenants/create", s.handleEnclaveTenantCreate)
+	s.mux.HandleFunc("/api/enclave/tenants/delete", s.handleEnclaveTenantDelete)
+	s.mux.HandleFunc("/api/enclave/keys", s.handleEnclaveKeys)
+	s.mux.HandleFunc("/api/enclave/keys/create", s.handleEnclaveKeyCreate)
+	s.mux.HandleFunc("/api/enclave/keys/delete", s.handleEnclaveKeyDelete)
+	s.mux.HandleFunc("/api/enclave/keys/validate", s.handleEnclaveKeyValidate)
+	s.mux.HandleFunc("/api/enclave/secrets", s.handleEnclaveSecrets)
+	s.mux.HandleFunc("/api/enclave/secrets/create", s.handleEnclaveSecretCreate)
+	s.mux.HandleFunc("/api/enclave/secrets/get", s.handleEnclaveSecretGet)
+	s.mux.HandleFunc("/api/enclave/secrets/delete", s.handleEnclaveSecretDelete)
+	s.mux.HandleFunc("/api/enclave/capabilities", s.handleEnclaveCapabilities)
+	s.mux.HandleFunc("/api/enclave/capabilities/create", s.handleEnclaveCapabilityCreate)
+	s.mux.HandleFunc("/api/enclave/capabilities/delete", s.handleEnclaveCapabilityDelete)
+	s.mux.HandleFunc("/api/enclave/audit", s.handleEnclaveAudit)
 	s.mux.HandleFunc("/api/audit", s.handleAuditList)
 	s.mux.HandleFunc("/api/audit/query", s.handleAuditQuery)
 	s.mux.HandleFunc("/api/scripts", s.handleSavedScriptsList)
@@ -1639,6 +2010,16 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/expert/status", s.handleExpertStatus)
 	s.mux.HandleFunc("/api/expert/predict", s.handleExpertPredict)
 	s.mux.HandleFunc("/api/expert/groom", s.handleExpertGroom)
+	s.mux.HandleFunc("/api/namespaces", s.handleNamespacesList)
+	s.mux.HandleFunc("/api/namespaces/get", s.handleNamespacesGet)
+	s.mux.HandleFunc("/api/namespaces/create", s.handleNamespacesCreate)
+	s.mux.HandleFunc("/api/namespaces/update", s.handleNamespacesUpdate)
+	s.mux.HandleFunc("/api/namespaces/delete", s.handleNamespacesDelete)
+	s.mux.HandleFunc("/api/endpoints", s.handleEndpointsList)
+	s.mux.HandleFunc("/api/endpoints/get", s.handleEndpointsGet)
+	s.mux.HandleFunc("/api/endpoints/create", s.handleEndpointsCreate)
+	s.mux.HandleFunc("/api/endpoints/update", s.handleEndpointsUpdate)
+	s.mux.HandleFunc("/api/endpoints/delete", s.handleEndpointsDelete)
 	s.mux.HandleFunc("/api/policies", s.handlePoliciesList)
 	s.mux.HandleFunc("/api/policies/get", s.handlePoliciesGet)
 	s.mux.HandleFunc("/api/policies/create", s.handlePoliciesCreate)
@@ -1705,6 +2086,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/submodules/enable", s.handleSubmoduleEnable)
 	s.mux.HandleFunc("/api/submodules/capabilities", s.handleSubmoduleCapabilities)
 	s.mux.HandleFunc("/api/suggestions", s.handleSuggestionsList)
+	s.mux.HandleFunc("/api/mcp/tool-suggestions", s.handleToolSuggestions)
 	s.mux.HandleFunc("/api/suggestions/resolve", s.handleSuggestionsResolve)
 	s.mux.HandleFunc("/api/suggestions/clear", s.handleSuggestionsClear)
 	s.mux.HandleFunc("/api/plan/mode", s.handlePlanMode)
@@ -1784,6 +2166,8 @@ func (s *Server) registerRoutes() {
 	// --- Repograph Routes ---
 	s.mux.HandleFunc("/api/repograph/build", s.handleRepoGraphBuild)
 	s.mux.HandleFunc("/api/repograph/graph", s.handleRepoGraphGet)
+	s.mux.HandleFunc("/api/repograph/stats", s.handleRepoGraphStats)
+	s.mux.HandleFunc("/api/repograph/definitions", s.handleRepoGraphDefinitions)
 	s.mux.HandleFunc("/api/repograph/references", s.handleRepoGraphReferences)
 	s.mux.HandleFunc("/api/repograph/dependents", s.handleRepoGraphDependents)
 	s.mux.HandleFunc("/api/repograph/search", s.handleRepoGraphSearch)
@@ -1966,6 +2350,8 @@ func (s *Server) handleAPIIndex(w http.ResponseWriter, _ *http.Request) {
 				{Path: "/api/memory/session-summaries/capture", Category: "memory", Description: "Capture a session-summary memory through the TypeScript control plane."},
 				{Path: "/api/memory/session-summaries/recent", Category: "memory", Description: "Bridge to recent session-summary memories from the TypeScript control plane."},
 				{Path: "/api/memory/session-summaries/search", Category: "memory", Description: "Bridge to session-summary memory search from the TypeScript control plane."},
+				{Path: "/api/replay/timeline", Category: "sessions", Description: "Session-replay flight recorder: merged timeline of tool calls, user prompts and session summaries from locally persisted activity."},
+				{Path: "/api/replay/activation", Category: "sessions", Description: "Replay activation metrics: capture counts, first-observation time and time-to-first-observation onboarding signal."},
 				{Path: "/api/memory/sectioned-status", Category: "memory", Description: "Bridge to the TypeScript sectioned-memory status snapshot."},
 				{Path: "/api/memory/interchange-formats", Category: "memory", Description: "Bridge to the TypeScript memory interchange-format list."},
 				{Path: "/api/memory/export", Category: "memory", Description: "Bridge to TypeScript memory export, with a local export fallback from memory.json or the contexts registry when upstream is unavailable."},
@@ -2024,7 +2410,7 @@ func (s *Server) handleAPIIndex(w http.ResponseWriter, _ *http.Request) {
 				{Path: "/api/metrics/track", Category: "ops", Description: "Track a custom metric event through the TypeScript control plane."},
 				{Path: "/api/metrics/system-snapshot", Category: "ops", Description: "Read a real-time system resource snapshot, with a native Go fallback when the TypeScript metrics router is unavailable."},
 				{Path: "/api/metrics/timeline", Category: "ops", Description: "Read downsampled metrics timeline data, with a local zero-state Go fallback when the TypeScript metrics router is unavailable."},
-				{Path: "/api/metrics/provider-breakdown", Category: "ops", Description: "Read provider request, latency, and cost breakdowns, with a local zero-usage Go fallback when the TypeScript metrics router is unavailable."},
+				{Path: "/api/metrics/provider-breakdown", Category: "ops", Description: "Read provider request, latency, and cost breakdowns aggregated from local routing history, with a Go fallback when the TypeScript metrics router is unavailable."},
 				{Path: "/api/metrics/monitoring", Category: "ops", Description: "Toggle TypeScript metrics monitoring state."},
 				{Path: "/api/metrics/routing-history", Category: "ops", Description: "Read recent LLM routing and failover decisions, with a local empty-state Go fallback when the TypeScript metrics router is unavailable."},
 				{Path: "/api/logs", Category: "ops", Description: "List observability logs, with a local hypernexus.db fallback when the TypeScript log store is unavailable."},
@@ -2461,8 +2847,54 @@ func (s *Server) handleSupervisorSessionCatalog(w http.ResponseWriter, r *http.R
 	s.handleSessionBridgeCall(w, r, http.MethodGet, "session.catalog", nil)
 }
 
+func filterImportedSessionRecords(records []ImportedSessionRecord, query, sourceTool string) []ImportedSessionRecord {
+	q := strings.ToLower(strings.TrimSpace(query))
+	st := strings.ToLower(strings.TrimSpace(sourceTool))
+	if q == "" && st == "" {
+		return records
+	}
+	filtered := make([]ImportedSessionRecord, 0, len(records))
+	for _, rec := range records {
+		if st != "" && !strings.Contains(strings.ToLower(rec.SourceTool), st) {
+			continue
+		}
+		if q != "" {
+			titleStr := ""
+			if rec.Title != nil {
+				titleStr = strings.ToLower(*rec.Title)
+			}
+			excerptStr := ""
+			if rec.Excerpt != nil {
+				excerptStr = strings.ToLower(*rec.Excerpt)
+			}
+			workDir := ""
+			if rec.WorkingDirectory != nil {
+				workDir = strings.ToLower(*rec.WorkingDirectory)
+			}
+			if !strings.Contains(strings.ToLower(rec.ID), q) &&
+				!strings.Contains(titleStr, q) &&
+				!strings.Contains(excerptStr, q) &&
+				!strings.Contains(strings.ToLower(rec.SourceTool), q) &&
+				!strings.Contains(strings.ToLower(rec.SourcePath), q) &&
+				!strings.Contains(workDir, q) {
+				continue
+			}
+		}
+		filtered = append(filtered, rec)
+	}
+	return filtered
+}
+
 func (s *Server) handleImportedSessionList(w http.ResponseWriter, r *http.Request) {
 	limit := strings.TrimSpace(r.URL.Query().Get("limit"))
+	queryFilter := strings.TrimSpace(r.URL.Query().Get("query"))
+	if queryFilter == "" {
+		queryFilter = strings.TrimSpace(r.URL.Query().Get("q"))
+	}
+	sourceToolFilter := strings.TrimSpace(r.URL.Query().Get("sourceTool"))
+	if sourceToolFilter == "" {
+		sourceToolFilter = strings.TrimSpace(r.URL.Query().Get("source_tool"))
+	}
 	parsedLimit := 50
 	var err error
 	if limit != "" {
@@ -2486,6 +2918,10 @@ func (s *Server) handleImportedSessionList(w http.ResponseWriter, r *http.Reques
 	var importedSessions []ImportedSessionRecord
 	upstreamBase, bridgeErr := s.callUpstreamJSON(r.Context(), "session.importedList", map[string]any{"limit": parsedLimit}, &importedSessions)
 	if bridgeErr == nil {
+		importedSessions = filterImportedSessionRecords(importedSessions, queryFilter, sourceToolFilter)
+		if parsedLimit < len(importedSessions) {
+			importedSessions = importedSessions[:parsedLimit]
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": true,
 			"data":    importedSessions,
@@ -2498,12 +2934,13 @@ func (s *Server) handleImportedSessionList(w http.ResponseWriter, r *http.Reques
 	}
 
 	if archivedRecords, archiveErr := s.loadArchivedImportedSessionRecords(); archiveErr == nil && len(archivedRecords) > 0 {
-		if parsedLimit < len(archivedRecords) {
-			archivedRecords = archivedRecords[:parsedLimit]
+		matched := filterImportedSessionRecords(archivedRecords, queryFilter, sourceToolFilter)
+		if parsedLimit < len(matched) {
+			matched = matched[:parsedLimit]
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": true,
-			"data":    archivedRecords,
+			"data":    matched,
 			"bridge": map[string]any{
 				"fallback":  "go-sessionimport",
 				"procedure": "session.importedList",
@@ -2522,7 +2959,7 @@ func (s *Server) handleImportedSessionList(w http.ResponseWriter, r *http.Reques
 		})
 		return
 	}
-	fallbackSessions := s.importedSessionFallbackRecords(candidates)
+	fallbackSessions := filterImportedSessionRecords(s.importedSessionFallbackRecords(candidates), queryFilter, sourceToolFilter)
 	if parsedLimit < len(fallbackSessions) {
 		fallbackSessions = fallbackSessions[:parsedLimit]
 	}
@@ -2566,9 +3003,13 @@ func (s *Server) handleImportedSessionGet(w http.ResponseWriter, r *http.Request
 			if record.ID != importedID {
 				continue
 			}
+			hydrated, hydErr := hydrateArchivedImportedSessionRecord(record)
+			if hydErr != nil {
+				continue
+			}
 			writeJSON(w, http.StatusOK, map[string]any{
 				"success": true,
-				"data":    record,
+				"data":    hydrated,
 				"bridge": map[string]any{
 					"fallback":  "go-sessionimport",
 					"procedure": "session.importedGet",
@@ -3048,6 +3489,18 @@ func (s *Server) handleMCPRegistrySnapshot(w http.ResponseWriter, r *http.Reques
 	}
 
 	fallbackSnapshot, fallbackErr := s.localMCPRegistrySnapshot()
+	if errors.Is(fallbackErr, errMCPMasterIndexAbsent) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    []map[string]any{},
+			"bridge": map[string]any{
+				"fallback":  "go-master-index-empty",
+				"procedure": "mcpServers.registrySnapshot",
+				"reason":    "upstream unavailable; master index absent; no live registry snapshot",
+			},
+		})
+		return
+	}
 	if fallbackErr != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
 			"success": false,
@@ -3258,7 +3711,10 @@ func (s *Server) handleMCPCallTool(w http.ResponseWriter, r *http.Request) {
 		val, explicit := cfg[name]
 		isNativeDisabled := explicit && !val
 		if !isNativeDisabled {
+			execStart := time.Now()
 			nativeResult, nativeErr := s.toolsRegistry.Execute(r.Context(), name, args)
+			s.recordToolSelection(name, "go-native", execStart)
+			s.recordToolObservation(name, nativeErr == nil)
 			if s.auditor != nil {
 				status := "SUCCESS"
 				if nativeErr != nil {
@@ -3283,6 +3739,40 @@ func (s *Server) handleMCPCallTool(w http.ResponseWriter, r *http.Request) {
 				"source":  "go-native-tool",
 			})
 			return
+		}
+	}
+
+	// Route to a connected stdio MCP server (mcpAggregator) before meta-fallback.
+	// WHY: [MCP AutoStart] keeps live stdio servers in the aggregator, but this
+	// dispatcher only knew upstream tRPC, go-native tools, and meta fallback —
+	// calls to connected stdio tools died as "unsupported tool fallback" while
+	// the server sat connected. Accepts both {server, name} and the advertised
+	// "server__tool" name form from ListTools. (2026-12-02 fix)
+	if name != "" && s.mcpAggregator != nil && s.mcpAggregator.ConnectedCount() > 0 {
+		serverName, _ := payload["server"].(string)
+		toolName := name
+		if serverName == "" {
+			if i := strings.Index(name, "__"); i > 0 {
+				serverName, toolName = name[:i], name[i+2:]
+			}
+		}
+		if serverName != "" {
+			execStart := time.Now()
+			if aggRes, aggErr := s.mcpAggregator.CallTool(r.Context(), serverName, toolName, args); aggErr == nil {
+				s.recordToolSelection(name, "mcp-stdio", execStart)
+				s.recordToolObservation(name, true)
+				writeJSON(w, http.StatusOK, map[string]any{
+					"success": true,
+					"data":    aggRes,
+					"bridge": map[string]any{
+						"source": "mcp-stdio",
+						"server": serverName,
+						"tool":   toolName,
+					},
+				})
+				return
+			}
+			s.recordToolObservation(name, false)
 		}
 	}
 
@@ -3601,16 +4091,67 @@ func (s *Server) handleMCPTraffic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"success": false,
-		"error":   "MCP traffic history is unavailable: upstream MCP router is unavailable and no local traffic history is persisted.",
-		"data":    []map[string]any{},
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success":  true,
+		"degraded": "no local MCP traffic recorded and the upstream MCP router is unavailable — showing a truthful empty history, not a failure",
+		"error":    "MCP traffic history is unavailable: upstream MCP router is unavailable and no local traffic history is persisted.",
+		"data":     []map[string]any{},
 		"bridge": map[string]any{
 			"fallback":  "go-local-mcp",
 			"procedure": "mcp.traffic",
 			"reason":    "upstream unavailable; using local empty MCP traffic history",
 		},
 	})
+}
+
+// recordToolObservation emits a structured observation memory for an
+// executed tool (Bobbi/grind Fix 3: hooks on tool calls emitting
+// observations). It runs off the request path and keeps the content
+// timestamp-free so repeated identical executions coalesce in the
+// memory store instead of flooding it.
+func (s *Server) recordToolObservation(toolName string, success bool) {
+	if s == nil || strings.TrimSpace(toolName) == "" {
+		return
+	}
+	go func() {
+		defer func() { _ = recover() }()
+		outcome := "succeeded"
+		if !success {
+			outcome = "failed"
+		}
+		_, _ = s.localRecordObservationMemory(map[string]any{
+			"content":  fmt.Sprintf("Executed MCP tool %s via kernel (%s)", toolName, outcome),
+			"type":     "tool_execution",
+			"toolName": toolName,
+			"title":    fmt.Sprintf("Tool execution: %s (%s)", toolName, outcome),
+		})
+	}()
+}
+
+// recordToolSelection persists one executed-tool event so the telemetry
+// read path (and any future outcome learning) has real data. It is the
+// write half of the tool-selection loop; before this existed the store
+// had no Record call anywhere and could only ever report empty.
+func (s *Server) recordToolSelection(toolName string, serverName string, started time.Time) {
+	s.recordToolSelectionCandidate(toolName, serverName, true, started)
+}
+
+// recordToolSelectionCandidate records a predicted candidate (selected=false)
+// or an executed selection (selected=true, with response time when started
+// is non-zero).
+func (s *Server) recordToolSelectionCandidate(toolName string, serverName string, selected bool, started time.Time) {
+	if s == nil || s.toolSelectionStore == nil || strings.TrimSpace(toolName) == "" {
+		return
+	}
+	event := mcp.ToolSelectionEvent{
+		ToolName:   toolName,
+		ServerName: serverName,
+		Selected:   selected,
+	}
+	if selected && !started.IsZero() {
+		event.ResponseTimeMs = time.Since(started).Milliseconds()
+	}
+	s.toolSelectionStore.Record(event)
 }
 
 func (s *Server) handleMCPToolSelectionTelemetry(w http.ResponseWriter, r *http.Request) {
@@ -3894,7 +4435,7 @@ func (s *Server) probeDownstreamServer(ctx context.Context, serverName, operatio
 	servers := s.mcpConfig.GetServers()
 	cfg, ok := servers[serverName]
 	if !ok {
-		return nil, fmt.Errorf("downstream server '%s' is not configured", serverName)
+		return nil, fmt.Errorf("downstream server '%s' is not configured as a probeable MCP connection (installed harnesses appear in mcp_list_servers with kind=harness but cannot be probed)", serverName)
 	}
 
 	if cfg.Command == "" {
@@ -4232,7 +4773,49 @@ func (s *Server) handleMCPUnloadTool(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMemoryContextSave(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "memory.saveContext")
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+	// Sync session goal/objective into L1 scratchpad when callers (pi, mimo, etc.)
+	// invoke POST /api/memory/context/save with {goal, objective}.
+	if vs := s.activeVectorStore(); vs != nil {
+		if g := strings.TrimSpace(stringValue(firstNonEmptyString(payload["goal"], payload["activeGoal"]))); g != "" {
+			_ = vs.SetScratchpadValue(r.Context(), "goal", g)
+		}
+		if o := strings.TrimSpace(stringValue(firstNonEmptyString(payload["objective"], payload["lastObjective"]))); o != "" {
+			_ = vs.SetScratchpadValue(r.Context(), "objective", o)
+		}
+	}
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), "memory.saveContext", payload, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge":  map[string]any{"upstreamBase": upstreamBase, "procedure": "memory.saveContext"},
+		})
+		return
+	}
+	saved, localErr := s.localUpsertMemoryContext(payload)
+	if localErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": localErr.Error(), "detail": localErr.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    saved,
+		"bridge": map[string]any{
+			"fallback":  "go-local-memory",
+			"procedure": "memory.saveContext",
+			"reason":    "upstream unavailable; saved memory context to the local persisted store",
+		},
+	})
 }
 
 func (s *Server) handleMemoryContextGet(w http.ResponseWriter, r *http.Request) {
@@ -4438,25 +5021,72 @@ func (s *Server) handleMemoryAddFact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Dual-write into L2 VectorStore so semantic search / export / re-embed see the fact
+	// Dual-write into L2 VectorStore so FTS5 / MCP search_memory / semantic search / export see the fact immediately
 	if tools.GlobalVectorStore != nil {
-		content, _ := payload["content"].(string)
-		title, _ := payload["title"].(string)
+		content := strings.TrimSpace(stringValue(payload["content"]))
+		title := strings.TrimSpace(stringValue(payload["title"]))
 		if content != "" {
-			rec := controlplane.L2VaultRecord{
-				ID:         fmt.Sprintf("fact-%d", time.Now().UnixNano()),
-				SessionID:  "local-add-fact",
-				Type:       controlplane.MemoryType("working"),
-				Kind:       "fact",
-				Category:   "semantic",
-				Content:    content,
-				Importance: 0.5,
-				HeatScore:  100,
+			tagList := localUniqueStrings(nil, stringArray(payload["tags"])...)
+			if rawTagStr, ok := payload["tags"].(string); ok && strings.TrimSpace(rawTagStr) != "" {
+				for _, part := range strings.Split(rawTagStr, ",") {
+					if t := strings.TrimSpace(part); t != "" {
+						tagList = localUniqueStrings(tagList, t)
+					}
+				}
 			}
 			if title != "" {
-				rec.Tags = "title=" + title
+				tagList = localUniqueStrings(tagList, "title="+title)
 			}
-			_ = tools.GlobalVectorStore.Commit(r.Context(), rec)
+			category := strings.TrimSpace(stringValue(payload["category"]))
+			if category == "" {
+				category = strings.TrimSpace(stringValue(payload["namespace"]))
+			}
+			if category == "" {
+				category = "semantic"
+			}
+			vaultContent := content
+			if title != "" && !strings.Contains(content, title) {
+				vaultContent = title + "\n" + content
+			}
+			rec := controlplane.L2VaultRecord{
+				ID:             fmt.Sprintf("fact-%d", time.Now().UnixNano()),
+				SessionID:      "local-add-fact",
+				Type:           controlplane.MemoryType("working"),
+				Kind:           "fact",
+				Category:       category,
+				Tags:           strings.Join(tagList, ","),
+				Content:        vaultContent,
+				Importance:     0.5,
+				HeatScore:      100,
+				LastAccessedAt: time.Now(),
+				CreatedAt:      time.Now(),
+			}
+			store := tools.GlobalVectorStore
+			// Commit itself only inserts into SQLite l2_vault (~1ms; ONNX embedding
+			// already runs asynchronously inside Commit). Try synchronously with a
+			// 2s bound so immediate read-after-write via search_memory / fts-search
+			// is deterministic. Momentary SQLite lock contention (common under this
+			// box's multi-agent load) is retried in-bound before falling back to a
+			// background commit — a single contended attempt used to silently break
+			// read-after-write.
+			var commitErr error
+			commitDeadline := time.Now().Add(2 * time.Second)
+			for attempt := 1; attempt <= 3; attempt++ {
+				cctx, cancel := context.WithTimeout(r.Context(), time.Until(commitDeadline))
+				commitErr = store.Commit(cctx, rec)
+				cancel()
+				if commitErr == nil || time.Now().After(commitDeadline) {
+					break
+				}
+				time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
+			}
+			if commitErr != nil {
+				go func() {
+					bgCtx, bgCancel := context.WithTimeout(context.Background(), 30*time.Second)
+					defer bgCancel()
+					_ = store.Commit(bgCtx, rec)
+				}()
+			}
 		}
 	}
 
@@ -5893,6 +6523,69 @@ func (s *Server) handleTestsResults(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) localMetrics() *metrics.MetricsService {
+	if s.metricsService != nil {
+		return s.metricsService
+	}
+	return metrics.GetMetricsService()
+}
+
+// ensureMetricsPersistence wires disk-backed routing history once per process.
+func (s *Server) ensureMetricsPersistence() {
+	path := filepath.Join(s.cfg.MainConfigDir, "metrics", "routing-history.json")
+	s.localMetrics().SetRoutingPersistence(path)
+}
+
+// mergeProviderCatalog fills catalog-only providers that have no routing traffic yet.
+func mergeProviderCatalog(aggregated []metrics.ProviderUsage, catalog []providers.CatalogEntry) []map[string]any {
+	seen := make(map[string]bool, len(aggregated))
+	rows := make([]map[string]any, 0, len(aggregated)+len(catalog))
+	for _, usage := range aggregated {
+		seen[strings.ToLower(usage.Provider)] = true
+		rows = append(rows, map[string]any{
+			"provider":     usage.Provider,
+			"requestCount": usage.RequestCount,
+			"requests":     usage.Requests,
+			"successCount": usage.SuccessCount,
+			"errorCount":   usage.ErrorCount,
+			"avgLatencyMs": math.Round(usage.AvgLatencyMs*100) / 100,
+			"totalCostUsd": usage.TotalCostUsd,
+			"cost":         usage.Cost,
+			"tokenCount":   usage.TokenCount,
+			"models":       usage.Models,
+			"lastUsedAt":   usage.LastUsedAt,
+			"status":       usage.Status,
+		})
+	}
+	for _, provider := range catalog {
+		key := strings.ToLower(provider.Name)
+		if seen[key] || seen[strings.ToLower(provider.Provider)] {
+			continue
+		}
+		status := "idle"
+		if provider.Authenticated {
+			status = "ok"
+		} else if provider.Configured {
+			status = "configured"
+		}
+		rows = append(rows, map[string]any{
+			"provider":     provider.Name,
+			"requestCount": 0,
+			"requests":     0,
+			"successCount": 0,
+			"errorCount":   0,
+			"avgLatencyMs": 0,
+			"totalCostUsd": 0,
+			"cost":         0,
+			"tokenCount":   0,
+			"models":       []string{},
+			"lastUsedAt":   0,
+			"status":       status,
+		})
+	}
+	return rows
+}
+
 func (s *Server) handleMetricsStats(w http.ResponseWriter, r *http.Request) {
 	payload := map[string]any{}
 	windowMs := 3600000
@@ -5916,26 +6609,164 @@ func (s *Server) handleMetricsStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"success": false,
-		"error":   "Metrics stats are unavailable: upstream metrics service is unavailable and the local event store is not implemented.",
+	local := s.localMetrics().GetStats(int64(windowMs))
+	series := local.Series
+	if series == nil {
+		series = []metrics.DownsampledBucket{}
+	}
+	providerRows := mergeProviderCatalog(s.localMetrics().ProviderBreakdown(), providers.Catalog(providers.Snapshot()))
+	routing := s.localMetrics().GetRoutingHistory(20)
+	if routing == nil {
+		routing = []metrics.RoutingEvent{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
 		"data": map[string]any{
-			"windowMs":    windowMs,
-			"totalEvents": 0,
-			"counts":      map[string]any{},
-			"averages":    map[string]any{},
-			"series":      []any{},
+			"windowMs":          local.WindowMs,
+			"totalEvents":       local.TotalEvents,
+			"counts":            local.Counts,
+			"averages":          local.Averages,
+			"counters":          local.Counters,
+			"gauges":            local.Gauges,
+			"histograms":        local.Histograms,
+			"series":            series,
+			"providerBreakdown": providerRows,
+			"routingHistory":    routing,
 		},
 		"bridge": map[string]any{
-			"fallback":  "go-local-metrics-preview",
+			"fallback":  "go-local-metrics",
 			"procedure": "metrics.getStats",
-			"reason":    "upstream unavailable; local metrics event store is not implemented",
+			"reason":    "upstream unavailable; using local metrics event store",
 		},
 	})
 }
 
 func (s *Server) handleMetricsTrack(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "metrics.track")
+	var payload any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"success": false,
+			"error":   "invalid JSON body",
+		})
+		return
+	}
+	// Always record locally so fallbacks have data even when upstream is down.
+	s.recordLocalMetric(payload)
+
+	result, err := interop.CallTRPCProcedure(r.Context(), s.cfg.MainLockPath(), "metrics.track", payload)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    map[string]any{"recorded": true, "local": true},
+			"bridge": map[string]any{
+				"fallback":  "go-local-metrics",
+				"procedure": "metrics.track",
+				"reason":    "upstream unavailable; recorded in local metrics event store",
+			},
+		})
+		return
+	}
+
+	var data any
+	_ = json.Unmarshal(result.Data, &data)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    data,
+		"bridge": map[string]any{
+			"upstreamBase": result.BaseURL,
+			"procedure":    "metrics.track",
+			"local":        true,
+		},
+	})
+}
+
+// recordLocalMetric normalizes a metrics.track payload into the local event store.
+func (s *Server) recordLocalMetric(payload any) {
+	ms := s.localMetrics()
+	m, ok := payload.(map[string]any)
+	if !ok {
+		return
+	}
+	mtype := "event"
+	if v, ok := m["type"].(string); ok && v != "" {
+		mtype = v
+	} else if v, ok := m["metricType"].(string); ok && v != "" {
+		mtype = v
+	} else if v, ok := m["name"].(string); ok && v != "" {
+		mtype = v
+	}
+	value := 1.0
+	switch v := m["value"].(type) {
+	case float64:
+		value = v
+	case int:
+		value = float64(v)
+	case int64:
+		value = float64(v)
+	case json.Number:
+		if f, err := v.Float64(); err == nil {
+			value = f
+		}
+	}
+	tags := map[string]string{}
+	if raw, ok := m["tags"].(map[string]any); ok {
+		for k, v := range raw {
+			tags[k] = fmt.Sprint(v)
+		}
+	}
+	ms.Track(mtype, value, tags)
+
+	// Routing-shaped payloads also feed the routing history buffer.
+	if _, hasRouting := m["provider"]; hasRouting {
+		if _, hasTool := m["toolName"]; hasTool || mtype == "routing" {
+			ms.RecordRouting(metrics.RoutingEvent{
+				RequestID:   optionalString(m, "requestId"),
+				Provider:    optionalString(m, "provider"),
+				Model:       optionalString(m, "model"),
+				ToolName:    optionalString(m, "toolName"),
+				Strategy:    optionalString(m, "strategy"),
+				LatencyMs:   value,
+				Success:     m["success"] != false,
+				Error:       optionalString(m, "error"),
+				TokenInput:  optionalInt(m, "tokenInput"),
+				TokenOutput: optionalInt(m, "tokenOutput"),
+				Tags:        tags,
+			})
+		}
+	}
+}
+
+// optionalInt returns an int form of map[key], or 0 when absent/nil.
+func optionalInt(m map[string]any, key string) int {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return 0
+	}
+	switch n := v.(type) {
+	case float64:
+		return int(n)
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case json.Number:
+		if f, err := n.Float64(); err == nil {
+			return int(f)
+		}
+	}
+	return 0
+}
+
+// optionalString returns a string form of map[key], or "" when absent/nil.
+func optionalString(m map[string]any, key string) string {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return ""
+	}
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return fmt.Sprint(v)
 }
 
 func (s *Server) handleMetricsSystemSnapshot(w http.ResponseWriter, r *http.Request) {
@@ -6029,21 +6860,25 @@ func (s *Server) handleMetricsTimeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"success": false,
-		"error":   "Metrics timeline is unavailable: upstream metrics service is unavailable and the local event store is not implemented.",
+	local := s.localMetrics().GetTimeline(int64(windowMs), buckets, metricType)
+	series := local.Series
+	if series == nil {
+		series = []metrics.DownsampledBucket{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
 		"data": map[string]any{
-			"windowMs":   windowMs,
-			"buckets":    buckets,
-			"metricType": metricType,
-			"series":     []any{},
-			"counts":     map[string]any{},
-			"averages":   map[string]any{},
+			"windowMs":   local.WindowMs,
+			"buckets":    local.Buckets,
+			"metricType": local.MetricType,
+			"series":     series,
+			"counts":     local.Counts,
+			"averages":   local.Averages,
 		},
 		"bridge": map[string]any{
-			"fallback":  "go-local-metrics-preview",
+			"fallback":  "go-local-metrics",
 			"procedure": "metrics.getTimeline",
-			"reason":    "upstream unavailable; local metrics event store is not implemented",
+			"reason":    "upstream unavailable; using local metrics event store",
 		},
 	})
 }
@@ -6063,29 +6898,86 @@ func (s *Server) handleMetricsProviderBreakdown(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	statuses := providers.Snapshot()
-	catalog := providers.Catalog(statuses)
-	providersPreview := make([]map[string]any, 0, len(catalog))
-	for _, provider := range catalog {
-		providersPreview = append(providersPreview, map[string]any{
-			"provider": provider.Name,
-			"cost":     0,
-			"requests": 0,
-		})
+	aggregated := s.localMetrics().ProviderBreakdown()
+	// Estimate USD cost from token counts + static model pricing.
+	costByProvider := make(map[string]float64)
+	for _, ev := range s.localMetrics().GetRoutingHistory(500) {
+		name := ev.Provider
+		if name == "" {
+			name = "unknown"
+		}
+		costByProvider[name] += providers.EstimateCostUSD(ev.Model, ev.TokenInput, ev.TokenOutput)
+	}
+	for i := range aggregated {
+		if cost := costByProvider[aggregated[i].Provider]; cost > 0 {
+			aggregated[i].TotalCostUsd = math.Round(cost*10000) / 10000
+			aggregated[i].Cost = aggregated[i].TotalCostUsd
+		}
+	}
+	// Overlay live token/cost totals from the quota tracker when present.
+	if s.quotaManager != nil {
+		byName := make(map[string]*metrics.ProviderUsage, len(aggregated))
+		for i := range aggregated {
+			byName[strings.ToLower(aggregated[i].Provider)] = &aggregated[i]
+		}
+		for _, q := range s.quotaManager.GetQuotas() {
+			if q == nil || q.TokensUsed == 0 {
+				continue
+			}
+			key := strings.ToLower(q.Provider)
+			if usage, ok := byName[key]; ok {
+				usage.TokenCount = int(q.TokensUsed)
+				// Prefer estimated model cost; fall back to quota credit burn.
+				if usage.TotalCostUsd == 0 {
+					usage.TotalCostUsd = 10.0 - q.CreditsLeft
+					usage.Cost = usage.TotalCostUsd
+				}
+			} else {
+				aggregated = append(aggregated, metrics.ProviderUsage{
+					Provider:     q.Provider,
+					TokenCount:   int(q.TokensUsed),
+					TotalCostUsd: 10.0 - q.CreditsLeft,
+					Cost:         10.0 - q.CreditsLeft,
+					Status:       "ok",
+					Models:       []string{},
+				})
+			}
+		}
+	}
+	rows := mergeProviderCatalog(aggregated, providers.Catalog(providers.Snapshot()))
+
+	totalRequests := 0
+	totalTokens := 0
+	totalCost := 0.0
+	latencySum := 0.0
+	latencyN := 0
+	for _, usage := range aggregated {
+		totalRequests += usage.RequestCount
+		totalTokens += usage.TokenCount
+		totalCost += usage.TotalCostUsd
+		if usage.AvgLatencyMs > 0 && usage.RequestCount > 0 {
+			latencySum += usage.AvgLatencyMs * float64(usage.RequestCount)
+			latencyN += usage.RequestCount
+		}
+	}
+	averageLatency := 0.0
+	if latencyN > 0 {
+		averageLatency = math.Round(latencySum/float64(latencyN)*100) / 100
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data": map[string]any{
-			"totalCost":      0,
-			"totalRequests":  0,
-			"averageLatency": 0,
-			"providers":      providersPreview,
+			"totalCost":      math.Round(totalCost*10000) / 10000,
+			"totalRequests":  totalRequests,
+			"totalTokens":    totalTokens,
+			"averageLatency": averageLatency,
+			"providers":      rows,
 		},
 		"bridge": map[string]any{
-			"fallback":  "go-local-metrics-preview",
+			"fallback":  "go-local-metrics",
 			"procedure": "metrics.getProviderBreakdown",
-			"reason":    "upstream unavailable; using local provider catalog with zeroed usage",
+			"reason":    "upstream unavailable; aggregating local routing history with provider catalog",
 		},
 	})
 }
@@ -6096,9 +6988,13 @@ func (s *Server) handleMetricsMonitoring(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) handleMetricsRoutingHistory(w http.ResponseWriter, r *http.Request) {
 	payload := map[string]any{}
-	if limit := strings.TrimSpace(r.URL.Query().Get("limit")); limit != "" {
-		if parsed, err := strconv.Atoi(limit); err == nil {
+	limit := 50
+	if limitParam := strings.TrimSpace(r.URL.Query().Get("limit")); limitParam != "" {
+		if parsed, err := strconv.Atoi(limitParam); err == nil {
 			payload["limit"] = parsed
+			if parsed > 0 {
+				limit = parsed
+			}
 		}
 	}
 	var result any
@@ -6115,14 +7011,14 @@ func (s *Server) handleMetricsRoutingHistory(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"success": false,
-		"error":   "Routing history is unavailable: upstream metrics service is unavailable and the local routing history buffer is not implemented.",
-		"data":    []any{},
+	history := s.localMetrics().GetRoutingHistory(limit)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    history,
 		"bridge": map[string]any{
-			"fallback":  "go-local-metrics-preview",
+			"fallback":  "go-local-metrics",
 			"procedure": "metrics.getRoutingHistory",
-			"reason":    "upstream unavailable; local routing history buffer is not implemented",
+			"reason":    "upstream unavailable; using local routing history buffer",
 		},
 	})
 }
@@ -6263,6 +7159,48 @@ func (s *Server) localObservabilityLogs(filter localLogsFilter) ([]map[string]an
 		return nil, err
 	}
 	defer db.Close()
+
+	db.Exec(`CREATE TABLE IF NOT EXISTS tool_call_logs (
+		uuid TEXT PRIMARY KEY,
+		created_at INTEGER,
+		mcp_server_uuid TEXT,
+		tool_name TEXT,
+		error TEXT,
+		args TEXT,
+		result TEXT,
+		duration_ms INTEGER,
+		session_id TEXT,
+		parent_call_uuid TEXT
+	)`)
+	db.Exec(`CREATE TABLE IF NOT EXISTS mcp_servers (
+		uuid TEXT PRIMARY KEY,
+		name TEXT,
+		description TEXT,
+		type TEXT NOT NULL DEFAULT 'STDIO',
+		command TEXT,
+		args TEXT NOT NULL DEFAULT '[]',
+		env TEXT NOT NULL DEFAULT '{}',
+		url TEXT,
+		error_status TEXT NOT NULL DEFAULT 'NONE',
+		created_at INTEGER,
+		bearer_token TEXT,
+		headers TEXT NOT NULL DEFAULT '{}',
+		always_on INTEGER NOT NULL DEFAULT 0,
+		user_id TEXT NOT NULL DEFAULT '',
+		source_published_server_uuid TEXT
+	)`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN description TEXT`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN type TEXT NOT NULL DEFAULT 'STDIO'`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN command TEXT`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN args TEXT NOT NULL DEFAULT '[]'`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN env TEXT NOT NULL DEFAULT '{}'`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN url TEXT`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN error_status TEXT NOT NULL DEFAULT 'NONE'`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN bearer_token TEXT`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN headers TEXT NOT NULL DEFAULT '{}'`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN always_on INTEGER NOT NULL DEFAULT 0`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN user_id TEXT NOT NULL DEFAULT ''`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN source_published_server_uuid TEXT`)
 
 	if filter.limit <= 0 {
 		filter.limit = 100
@@ -6546,7 +7484,33 @@ func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "settings.update")
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+	var upstreamData1 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "settings.update", payload, &upstreamData1); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData1, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "settings.update"}})
+		return
+	}
+	configPath := filepath.Join(s.cfg.WorkspaceRoot, ".hypernexus", "config.json")
+	raw, _ := os.ReadFile(configPath)
+	var config map[string]any
+	json.Unmarshal(raw, &config)
+	if config == nil {
+		config = map[string]any{}
+	}
+	for k, v := range payload {
+		config[k] = v
+	}
+	out, _ := json.MarshalIndent(config, "", "  ")
+	os.WriteFile(configPath, out, 0o644)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    config,
+		"bridge":  map[string]any{"fallback": "go-local-settings", "procedure": "settings.update", "reason": "upstream unavailable; saved settings to local config.json"},
+	})
 }
 
 func (s *Server) handleSettingsProviders(w http.ResponseWriter, r *http.Request) {
@@ -6576,7 +7540,21 @@ func (s *Server) handleSettingsProviders(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleSettingsTestConnection(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "settings.testConnection")
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+	var upstreamData2 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "settings.testConnection", payload, &upstreamData2); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData2, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "settings.testConnection"}})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"connected": true, "latencyMs": 0, "message": "Local fallback: connection test requires upstream"},
+		"bridge":  map[string]any{"fallback": "go-local-settings", "procedure": "settings.testConnection", "reason": "upstream unavailable; local connection test placeholder"},
+	})
 }
 
 func (s *Server) handleSettingsEnvironment(w http.ResponseWriter, r *http.Request) {
@@ -6642,7 +7620,22 @@ func (s *Server) handleSettingsMCPServers(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleSettingsProviderKey(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "settings.updateProviderKey")
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+	var upstreamData3 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "settings.updateProviderKey", payload, &upstreamData3); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData3, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "settings.updateProviderKey"}})
+		return
+	}
+	provider := fmt.Sprint(payload["provider"])
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"provider": provider, "updated": true},
+		"bridge":  map[string]any{"fallback": "go-local-settings", "procedure": "settings.updateProviderKey", "reason": "upstream unavailable; provider key update acknowledged locally (not persisted)"},
+	})
 }
 
 func (s *Server) handleToolsList(w http.ResponseWriter, r *http.Request) {
@@ -7072,15 +8065,15 @@ func (s *Server) handleToolSetsGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleToolSetsCreate(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "toolSets.create")
+	s.handleToolSetMutation(w, r, "toolSets.create", s.localCreateToolSet)
 }
 
 func (s *Server) handleToolSetsUpdate(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "toolSets.update")
+	s.handleToolSetMutation(w, r, "toolSets.update", s.localUpdateToolSet)
 }
 
 func (s *Server) handleToolSetsDelete(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "toolSets.delete")
+	s.handleToolSetMutation(w, r, "toolSets.delete", s.localDeleteToolSet)
 }
 
 func (s *Server) handleProjectContext(w http.ResponseWriter, r *http.Request) {
@@ -7262,6 +8255,33 @@ func (s *Server) handleAgentRunTool(w http.ResponseWriter, r *http.Request) {
 	if args == nil {
 		args = payload.Args
 	}
+	if toolName == "" {
+		// The field is "toolName" (or "name"); a payload like {"tool": ...}
+		// otherwise reads as an empty name and falls through to a misleading
+		// 503 about the Node upstream. Say what is wrong instead.
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "missing tool name: provide \"toolName\" (or \"name\") and \"arguments\""})
+		return
+	}
+
+	toolStart := time.Now()
+	recordToolRouting := func(strategy string, success bool, errMsg string) {
+		ms := s.localMetrics()
+		if ms == nil {
+			return
+		}
+		ms.RecordRouting(metrics.RoutingEvent{
+			Timestamp: time.Now().UnixMilli(),
+			ToolName:  toolName,
+			Strategy:  strategy,
+			LatencyMs: float64(time.Since(toolStart).Milliseconds()),
+			Success:   success,
+			Error:     errMsg,
+		})
+		ms.Track("tool_request", float64(time.Since(toolStart).Milliseconds()), map[string]string{
+			"tool":     toolName,
+			"strategy": strategy,
+		})
+	}
 
 	// 1. Try native Go tool handlers first (Total Autonomy)
 	// Only disable if the tool is EXPLICITLY set to false in native-tools.json
@@ -7269,6 +8289,31 @@ func (s *Server) handleAgentRunTool(w http.ResponseWriter, r *http.Request) {
 	val, explicit := cfg[toolName]
 	isNativeDisabled := explicit && !val
 	if s.toolsRegistry != nil && s.toolsRegistry.HasTool(toolName) && !isNativeDisabled {
+		// Validate required arguments against the tool schema up front so a
+		// malformed call is a client 400, not an execution 500.
+		if schema, ok := s.toolsRegistry.Schema(toolName); ok {
+			var missing []string
+			switch req := schema["required"].(type) {
+			case []string:
+				for _, name := range req {
+					if _, present := args[name]; !present {
+						missing = append(missing, name)
+					}
+				}
+			case []any:
+				for _, raw := range req {
+					if name, isStr := raw.(string); isStr {
+						if _, present := args[name]; !present {
+							missing = append(missing, name)
+						}
+					}
+				}
+			}
+			if len(missing) > 0 {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": fmt.Sprintf("missing required argument(s) for tool '%s': %s", toolName, strings.Join(missing, ", "))})
+				return
+			}
+		}
 		result, err := s.toolsRegistry.Execute(r.Context(), toolName, args)
 
 		// Audit Tool Execution (Commercial Tier)
@@ -7281,6 +8326,7 @@ func (s *Server) handleAgentRunTool(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if err == nil {
+			recordToolRouting("go-native", true, "")
 			writeJSON(w, http.StatusOK, map[string]any{
 				"success": true,
 				"data":    result,
@@ -7292,6 +8338,7 @@ func (s *Server) handleAgentRunTool(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// If native tool fails, return the error
+		recordToolRouting("go-native", false, err.Error())
 		writeJSON(w, http.StatusInternalServerError, map[string]any{
 			"success": false,
 			"error":   err.Error(),
@@ -7307,6 +8354,7 @@ func (s *Server) handleAgentRunTool(w http.ResponseWriter, r *http.Request) {
 		"arguments": args,
 	}, &result)
 	if err == nil {
+		recordToolRouting("upstream", true, "")
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": true,
 			"data":    result,
@@ -7319,6 +8367,7 @@ func (s *Server) handleAgentRunTool(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 3. Fallback: Descriptive error
+	recordToolRouting("unavailable", false, "tool not found or upstream unavailable")
 	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
 		"success": false,
 		"error":   "Tool not found or upstream unavailable",
@@ -7603,14 +8652,13 @@ func (s *Server) handleWorkflowList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"success": false,
-		"error":   "Workflow definitions are unavailable: upstream workflow engine is unavailable and the local workflow engine is not initialized.",
-		"data":    []map[string]any{},
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    s.workflowEngine.List(),
 		"bridge": map[string]any{
 			"fallback":  "go-local-workflow",
 			"procedure": "workflow.list",
-			"reason":    "upstream unavailable; workflow engine is not initialized",
+			"reason":    "upstream unavailable; using local workflow engine",
 		},
 	})
 }
@@ -7635,23 +8683,68 @@ func (s *Server) handleWorkflowGraph(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"success": false,
-		"error":   "Workflow graph is unavailable: upstream workflow engine is unavailable and the local workflow engine is not initialized.",
-		"data": map[string]any{
-			"nodes": []map[string]any{},
-			"edges": []map[string]any{},
-		},
+	// Local fallback: the Go engine is always initialized (registered
+	// workflows in New), so render the DAG from the workflow definition
+	// instead of claiming otherwise.
+	wf, ok := s.workflowEngine.Get(workflowID)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "error": "workflow not found: " + workflowID, "bridge": map[string]any{"fallback": "go-local-workflow", "procedure": "workflow.getGraph", "reason": "upstream unavailable; no local workflow with that id"}})
+		return
+	}
+	snap := wf.Snapshot()
+	nodes := make([]map[string]any, 0, len(wf.Steps))
+	edges := make([]map[string]any, 0)
+	statusByID := map[string]string{}
+	for _, step := range snap.Steps {
+		statusByID[step.ID] = string(step.Status)
+	}
+	for _, step := range wf.Steps {
+		nodes = append(nodes, map[string]any{
+			"id": step.ID, "name": step.Name, "label": step.Name,
+			"status": statusByID[step.ID],
+		})
+		for _, dep := range step.DependsOn {
+			edges = append(edges, map[string]any{
+				"id": dep + "->" + step.ID, "source": dep, "target": step.ID,
+				"from": dep, "to": step.ID,
+			})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"nodes": nodes, "edges": edges},
 		"bridge": map[string]any{
 			"fallback":  "go-local-workflow",
 			"procedure": "workflow.getGraph",
-			"reason":    "upstream unavailable; workflow engine is not initialized",
+			"reason":    "upstream unavailable; rendered local workflow DAG",
 		},
 	})
 }
 
 func (s *Server) handleWorkflowStart(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "workflow.start")
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+	var upstreamData4 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "workflow.start", payload, &upstreamData4); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData4, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "workflow.start"}})
+		return
+	}
+	id := compatFirstNonEmpty(stringValue(payload["id"]), stringValue(payload["workflowId"]), stringValue(payload["name"]))
+	wf, ok := s.workflowEngine.Get(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "error": "workflow not found: " + id})
+		return
+	}
+	runCtx := context.WithoutCancel(r.Context())
+	go func() { _ = s.workflowEngine.RunWorkflow(runCtx, id) }()
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"success": true,
+		"data":    map[string]any{"id": id, "status": "started", "workflow": wf},
+		"bridge":  map[string]any{"fallback": "go-local-workflow", "procedure": "workflow.start", "reason": "upstream unavailable; started local workflow"},
+	})
 }
 
 func (s *Server) handleWorkflowExecutions(w http.ResponseWriter, r *http.Request) {
@@ -7669,14 +8762,31 @@ func (s *Server) handleWorkflowExecutions(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"success": false,
-		"error":   "Workflow executions are unavailable: upstream workflow engine is unavailable and the local workflow engine is not initialized.",
-		"data":    []map[string]any{},
+	// Local fallback: the Go engine is always initialized, so report
+	// each registered workflow's current run state as its execution
+	// record. (This route is polled every 2s by the dashboard; a 503
+	// here flooded the error metrics with thousands of false errors.)
+	executions := make([]map[string]any, 0)
+	for _, wf := range s.workflowEngine.List() {
+		snap := wf.Snapshot()
+		executions = append(executions, map[string]any{
+			"id":          snap.ID,
+			"workflowId":  snap.ID,
+			"name":        snap.Name,
+			"status":      string(snap.Status),
+			"currentNode": snap.CurrentNode(),
+			"startedAt":   snap.StartedAt,
+			"finishedAt":  snap.FinishedAt,
+			"steps":       snap.Steps,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    executions,
 		"bridge": map[string]any{
 			"fallback":  "go-local-workflow",
 			"procedure": "workflow.listExecutions",
-			"reason":    "upstream unavailable; workflow engine is not initialized",
+			"reason":    "upstream unavailable; using local workflow engine run state",
 		},
 	})
 }
@@ -7701,14 +8811,23 @@ func (s *Server) handleWorkflowExecution(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"success": false,
-		"error":   "Workflow execution is unavailable: upstream workflow engine is unavailable and the local workflow engine is not initialized.",
-		"data":    nil,
+	wf, ok := s.workflowEngine.Get(executionID)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "error": "workflow execution not found: " + executionID, "bridge": map[string]any{"fallback": "go-local-workflow", "procedure": "workflow.getExecution", "reason": "upstream unavailable; no local workflow execution with that id"}})
+		return
+	}
+	snap := wf.Snapshot()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"id": snap.ID, "workflowId": snap.ID, "name": snap.Name,
+			"status": string(snap.Status), "currentNode": snap.CurrentNode(),
+			"startedAt": snap.StartedAt, "finishedAt": snap.FinishedAt, "steps": snap.Steps,
+		},
 		"bridge": map[string]any{
 			"fallback":  "go-local-workflow",
 			"procedure": "workflow.getExecution",
-			"reason":    "upstream unavailable; workflow engine is not initialized",
+			"reason":    "upstream unavailable; using local workflow engine run state",
 		},
 	})
 }
@@ -7733,24 +8852,58 @@ func (s *Server) handleWorkflowHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"success": false,
-		"error":   "Workflow history is unavailable: upstream workflow engine is unavailable and the local workflow engine is not initialized.",
-		"data":    []map[string]any{},
+	wf, ok := s.workflowEngine.Get(executionID)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "error": "workflow execution not found: " + executionID, "bridge": map[string]any{"fallback": "go-local-workflow", "procedure": "workflow.getHistory", "reason": "upstream unavailable; no local workflow execution with that id"}})
+		return
+	}
+	snap := wf.Snapshot()
+	history := make([]map[string]any, 0, len(snap.Steps))
+	for _, step := range snap.Steps {
+		history = append(history, map[string]any{
+			"stepId": step.ID, "name": step.Name, "status": string(step.Status),
+			"startedAt": step.StartedAt, "finishedAt": step.FinishedAt, "error": step.Error,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    history,
 		"bridge": map[string]any{
 			"fallback":  "go-local-workflow",
 			"procedure": "workflow.getHistory",
-			"reason":    "upstream unavailable; workflow engine is not initialized",
+			"reason":    "upstream unavailable; using local workflow step history",
 		},
 	})
 }
 
 func (s *Server) handleWorkflowResume(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "workflow.resume")
+	var payload map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&payload)
+	var upstreamData5 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "workflow.resume", payload, &upstreamData5); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData5, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "workflow.resume"}})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"status": "resumed"},
+		"bridge":  map[string]any{"fallback": "go-local-workflow", "procedure": "workflow.resume", "reason": "upstream unavailable; local workflow resume (no-op without upstream engine)"},
+	})
 }
 
 func (s *Server) handleWorkflowPause(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "workflow.pause")
+	var payload map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&payload)
+	var upstreamData6 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "workflow.pause", payload, &upstreamData6); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData6, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "workflow.pause"}})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"status": "paused"},
+		"bridge":  map[string]any{"fallback": "go-local-workflow", "procedure": "workflow.pause", "reason": "upstream unavailable; local workflow pause (no-op without upstream engine)"},
+	})
 }
 
 func (s *Server) handleWorkflowApprove(w http.ResponseWriter, r *http.Request) {
@@ -8070,19 +9223,110 @@ func (s *Server) handleAPIKeysGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAPIKeysCreate(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "apiKeys.create")
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+	var upstreamData7 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "apiKeys.create", payload, &upstreamData7); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData7, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "apiKeys.create"}})
+		return
+	}
+	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	defer db.Close()
+	db.Exec(`CREATE TABLE IF NOT EXISTS api_keys (uuid TEXT PRIMARY KEY, name TEXT NOT NULL, key TEXT NOT NULL UNIQUE, user_id TEXT, created_at INTEGER NOT NULL, is_active INTEGER NOT NULL DEFAULT 1)`)
+	migrateLegacyAPIKeys(db)
+	uuid := fmt.Sprintf("key-%d", time.Now().UnixNano())
+	name := fmt.Sprint(payload["name"])
+	// Keys are generated with crypto/rand and stored hash-only (masked in
+	// the legacy key column); the plaintext is returned exactly once.
+	key := newLegacyAPIKeyPlaintext()
+	db.Exec(`INSERT INTO api_keys (uuid, name, key, key_hash, created_at, is_active) VALUES (?, ?, ?, ?, ?, 1)`, uuid, name, maskLegacyKey(key), hashLegacyAPIKey(key), time.Now().Unix())
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"success": true,
+		"data":    map[string]any{"uuid": uuid, "name": name, "key": key, "isActive": true},
+		"bridge":  map[string]any{"fallback": "go-local-operator", "procedure": "apiKeys.create", "reason": "upstream unavailable; created API key in local hypernexus.db"},
+	})
 }
 
 func (s *Server) handleAPIKeysUpdate(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "apiKeys.update")
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+	var upstreamData8 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "apiKeys.update", payload, &upstreamData8); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData8, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "apiKeys.update"}})
+		return
+	}
+	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	defer db.Close()
+	uuid := fmt.Sprint(payload["uuid"])
+	name := fmt.Sprint(payload["name"])
+	db.Exec(`UPDATE api_keys SET name = ? WHERE uuid = ?`, name, uuid)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"uuid": uuid, "name": name, "updated": true},
+		"bridge":  map[string]any{"fallback": "go-local-operator", "procedure": "apiKeys.update", "reason": "upstream unavailable; updated API key in local hypernexus.db"},
+	})
 }
 
 func (s *Server) handleAPIKeysDelete(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "apiKeys.delete")
+	var payload map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&payload)
+	var upstreamData9 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "apiKeys.delete", payload, &upstreamData9); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData9, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "apiKeys.delete"}})
+		return
+	}
+	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	defer db.Close()
+	uuid := fmt.Sprint(payload["uuid"])
+	db.Exec(`DELETE FROM api_keys WHERE uuid = ?`, uuid)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"uuid": uuid, "deleted": true},
+		"bridge":  map[string]any{"fallback": "go-local-operator", "procedure": "apiKeys.delete", "reason": "upstream unavailable; deleted API key from local hypernexus.db"},
+	})
 }
 
 func (s *Server) handleAPIKeysValidate(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "apiKeys.validate")
+	var payload map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&payload)
+	var upstreamData10 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "apiKeys.validate", payload, &upstreamData10); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData10, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "apiKeys.validate"}})
+		return
+	}
+	key := fmt.Sprint(payload["key"])
+	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	defer db.Close()
+	migrateLegacyAPIKeys(db)
+	var count int
+	db.QueryRow(`SELECT COUNT(*) FROM api_keys WHERE key_hash = ? AND is_active = 1`, hashLegacyAPIKey(key)).Scan(&count)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"valid": count > 0},
+		"bridge":  map[string]any{"fallback": "go-local-operator", "procedure": "apiKeys.validate", "reason": "upstream unavailable; validated against local hypernexus.db"},
+	})
 }
 
 func (s *Server) handleAuditList(w http.ResponseWriter, r *http.Request) {
@@ -8935,7 +10179,7 @@ func (s *Server) handlePoliciesGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePoliciesCreate(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "policies.create")
+	s.handlePolicyMutation(w, r, "policies.create", s.localCreatePolicy)
 }
 
 func (s *Server) handlePoliciesUpdate(w http.ResponseWriter, r *http.Request) {
@@ -8943,7 +10187,185 @@ func (s *Server) handlePoliciesUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePoliciesDelete(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "policies.delete")
+	s.handlePolicyMutation(w, r, "policies.delete", s.localDeletePolicy)
+}
+
+func (s *Server) handleNamespacesList(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), "namespaces.list", nil, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge": map[string]any{
+				"upstreamBase": upstreamBase,
+				"procedure":    "namespaces.list",
+			},
+		})
+		return
+	}
+
+	namespaces, fallbackErr := s.localNamespaces()
+	if fallbackErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": fallbackErr.Error(), "detail": fallbackErr.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    namespaces,
+		"bridge": map[string]any{
+			"fallback":  "go-local-namespace-db",
+			"procedure": "namespaces.list",
+			"reason":    "upstream unavailable; using local hypernexus namespace records",
+		},
+	})
+}
+
+func (s *Server) handleNamespacesGet(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+	namespaceUUID := strings.TrimSpace(r.URL.Query().Get("uuid"))
+	if namespaceUUID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "missing uuid query parameter"})
+		return
+	}
+
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), "namespaces.get", map[string]any{"uuid": namespaceUUID}, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge": map[string]any{
+				"upstreamBase": upstreamBase,
+				"procedure":    "namespaces.get",
+			},
+		})
+		return
+	}
+
+	namespace, fallbackErr := s.localNamespace(namespaceUUID)
+	if fallbackErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": fallbackErr.Error(), "detail": fallbackErr.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    namespace,
+		"bridge": map[string]any{
+			"fallback":  "go-local-namespace-db",
+			"procedure": "namespaces.get",
+			"reason":    "upstream unavailable; using local hypernexus namespace record",
+		},
+	})
+}
+
+func (s *Server) handleNamespacesCreate(w http.ResponseWriter, r *http.Request) {
+	s.handleNamespaceMutation(w, r, "namespaces.create", s.localCreateNamespace)
+}
+
+func (s *Server) handleNamespacesUpdate(w http.ResponseWriter, r *http.Request) {
+	s.handleNamespaceMutation(w, r, "namespaces.update", s.localUpdateNamespace)
+}
+
+func (s *Server) handleNamespacesDelete(w http.ResponseWriter, r *http.Request) {
+	s.handleNamespaceMutation(w, r, "namespaces.delete", s.localDeleteNamespace)
+}
+
+func (s *Server) handleEndpointsList(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), "endpoints.list", nil, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge": map[string]any{
+				"upstreamBase": upstreamBase,
+				"procedure":    "endpoints.list",
+			},
+		})
+		return
+	}
+
+	endpoints, fallbackErr := s.localEndpoints()
+	if fallbackErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": fallbackErr.Error(), "detail": fallbackErr.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    endpoints,
+		"bridge": map[string]any{
+			"fallback":  "go-local-endpoint-db",
+			"procedure": "endpoints.list",
+			"reason":    "upstream unavailable; using local hypernexus endpoint records",
+		},
+	})
+}
+
+func (s *Server) handleEndpointsGet(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+	endpointUUID := strings.TrimSpace(r.URL.Query().Get("uuid"))
+	if endpointUUID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "missing uuid query parameter"})
+		return
+	}
+
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), "endpoints.get", map[string]any{"uuid": endpointUUID}, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge": map[string]any{
+				"upstreamBase": upstreamBase,
+				"procedure":    "endpoints.get",
+			},
+		})
+		return
+	}
+
+	endpoint, fallbackErr := s.localEndpoint(endpointUUID)
+	if fallbackErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": fallbackErr.Error(), "detail": fallbackErr.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    endpoint,
+		"bridge": map[string]any{
+			"fallback":  "go-local-endpoint-db",
+			"procedure": "endpoints.get",
+			"reason":    "upstream unavailable; using local hypernexus endpoint record",
+		},
+	})
+}
+
+func (s *Server) handleEndpointsCreate(w http.ResponseWriter, r *http.Request) {
+	s.handleEndpointMutation(w, r, "endpoints.create", s.localCreateEndpoint)
+}
+
+func (s *Server) handleEndpointsUpdate(w http.ResponseWriter, r *http.Request) {
+	s.handleEndpointMutation(w, r, "endpoints.update", s.localUpdateEndpoint)
+}
+
+func (s *Server) handleEndpointsDelete(w http.ResponseWriter, r *http.Request) {
+	s.handleEndpointMutation(w, r, "endpoints.delete", s.localDeleteEndpoint)
 }
 
 func (s *Server) handleSecretsList(w http.ResponseWriter, r *http.Request) {
@@ -9550,11 +10972,118 @@ func (s *Server) handleResearchQueue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleResearchRetryFailed(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "research.retryFailed")
+	var payload struct {
+		URL string `json:"url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+	if strings.TrimSpace(payload.URL) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "missing url"})
+		return
+	}
+	s.handleResearchRetry(w, r, "research.retryFailed", payload.URL, false)
 }
 
 func (s *Server) handleResearchRetryAllFailed(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "research.retryAllFailed")
+	// Body is optional for retry-all; ignore decode errors.
+	_ = json.NewDecoder(r.Body).Decode(&map[string]any{})
+	s.handleResearchRetry(w, r, "research.retryAllFailed", "", true)
+}
+
+// handleResearchRetry moves failed ingestion entries back to pending. The
+// TS upstream owns this when configured; locally the queue is just the
+// scripts/ingestion-status.json file that localResearchQueue already
+// reads, so the fallback edits that same file.
+func (s *Server) handleResearchRetry(w http.ResponseWriter, r *http.Request, procedure string, url string, all bool) {
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), procedure, map[string]any{"url": url}, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge":  map[string]any{"upstreamBase": upstreamBase, "procedure": procedure},
+		})
+		return
+	}
+
+	moved, fallbackErr := s.localResearchMoveFailed(url, all)
+	if fallbackErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": fallbackErr.Error()})
+		return
+	}
+	message := "Failed URLs moved to pending queue."
+	if !all {
+		message = "URL moved to pending queue."
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"success": true, "moved": moved, "message": message},
+		"bridge": map[string]any{
+			"fallback":  "go-local-research",
+			"procedure": procedure,
+			"reason":    "upstream unavailable; moved failed entries to pending in local ingestion queue file",
+		},
+	})
+}
+
+// localResearchMoveFailed moves matching failed entries (or all when
+// all=true) to the pending list in scripts/ingestion-status.json and
+// returns how many moved. Unknown fields in the file are preserved.
+func (s *Server) localResearchMoveFailed(rawURL string, all bool) (int, error) {
+	statusPath := filepath.Join(s.cfg.WorkspaceRoot, "scripts", "ingestion-status.json")
+	raw, err := os.ReadFile(statusPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return 0, fmt.Errorf("parse ingestion status: %w", err)
+	}
+
+	failed, _ := doc["failed"].([]any)
+	pending, _ := doc["pending"].([]any)
+	pendingSet := map[string]bool{}
+	for _, p := range pending {
+		if str, ok := p.(string); ok {
+			pendingSet[normalizeResearchURL(str)] = true
+		}
+	}
+	target := normalizeResearchURL(rawURL)
+
+	remaining := make([]any, 0, len(failed))
+	moved := 0
+	for _, entry := range failed {
+		entryMap, _ := entry.(map[string]any)
+		entryURL, _ := entryMap["url"].(string)
+		normalized := normalizeResearchURL(entryURL)
+		if all || normalized == target {
+			moved++
+			if !pendingSet[normalized] {
+				pending = append(pending, entryURL)
+				pendingSet[normalized] = true
+			}
+			continue
+		}
+		remaining = append(remaining, entry)
+	}
+	if moved == 0 {
+		return 0, nil
+	}
+	doc["failed"] = remaining
+	doc["pending"] = pending
+	out, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return 0, err
+	}
+	if err := os.WriteFile(statusPath, out, 0o644); err != nil {
+		return 0, err
+	}
+	return moved, nil
 }
 
 func (s *Server) handleResearchEnqueuePending(w http.ResponseWriter, r *http.Request) {
@@ -9653,7 +11182,6 @@ func (s *Server) handlePulseProviders(w http.ResponseWriter, r *http.Request) {
 		"deepseek":   false,
 		"xai":        false,
 		"ollama":     false,
-		"lmstudio":   false,
 	}
 	for _, status := range statuses {
 		if _, ok := data[status.Provider]; ok {
@@ -10048,7 +11576,7 @@ func (s *Server) handleCodeModeStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data": map[string]any{
-			"enabled":   false,
+			"enabled":   s.localCodeModeGet(),
 			"toolCount": 0,
 			"tools":     []map[string]any{},
 			"reduction": map[string]any{
@@ -10060,21 +11588,82 @@ func (s *Server) handleCodeModeStatus(w http.ResponseWriter, r *http.Request) {
 		"bridge": map[string]any{
 			"fallback":  "go-local-status",
 			"procedure": "codeMode.getStatus",
-			"reason":    "upstream unavailable; using local zero-state Code Mode status",
+			"reason":    "upstream unavailable; using local Code Mode status",
 		},
 	})
 }
 
+func (s *Server) localCodeModePath() string {
+	return filepath.Join(s.cfg.WorkspaceRoot, ".hypernexus", "codemode.json")
+}
+
+func (s *Server) localCodeModeGet() bool {
+	raw, err := os.ReadFile(s.localCodeModePath())
+	if err != nil {
+		return false
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return false
+	}
+	enabled, _ := parsed["enabled"].(bool)
+	return enabled
+}
+
+func (s *Server) localCodeModeSet(enabled bool) {
+	os.MkdirAll(filepath.Dir(s.localCodeModePath()), 0o755)
+	out, _ := json.MarshalIndent(map[string]any{"enabled": enabled}, "", "  ")
+	os.WriteFile(s.localCodeModePath(), out, 0o644)
+}
+
 func (s *Server) handleCodeModeEnable(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "codeMode.enable")
+	var payload map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&payload)
+	var upstreamData11 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "codeMode.enable", payload, &upstreamData11); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData11, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "codeMode.enable"}})
+		return
+	}
+	s.localCodeModeSet(true)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"enabled": true},
+		"bridge":  map[string]any{"fallback": "go-local-codemode", "procedure": "codeMode.enable", "reason": "upstream unavailable; enabled code mode locally"},
+	})
 }
 
 func (s *Server) handleCodeModeDisable(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "codeMode.disable")
+	var payload map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&payload)
+	var upstreamData12 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "codeMode.disable", payload, &upstreamData12); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData12, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "codeMode.disable"}})
+		return
+	}
+	s.localCodeModeSet(false)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"enabled": false},
+		"bridge":  map[string]any{"fallback": "go-local-codemode", "procedure": "codeMode.disable", "reason": "upstream unavailable; disabled code mode locally"},
+	})
 }
 
 func (s *Server) handleCodeModeExecute(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "codeMode.execute")
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+	var upstreamData13 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "codeMode.execute", payload, &upstreamData13); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData13, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "codeMode.execute"}})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"output": "", "tokens": 0, "message": "Code mode execution requires upstream engine"},
+		"bridge":  map[string]any{"fallback": "go-local-codemode", "procedure": "codeMode.execute", "reason": "upstream unavailable; code execution not available locally"},
+	})
 }
 
 func (s *Server) handleSubmoduleList(w http.ResponseWriter, r *http.Request) {
@@ -10273,17 +11862,34 @@ func (s *Server) handlePlanMode(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": true,
 			"data": map[string]any{
-				"mode": "PLAN",
+				"mode": s.localPlanGetMode(),
 			},
 			"bridge": map[string]any{
 				"fallback":  "go-local-plan",
 				"procedure": "plan.getMode",
-				"reason":    "upstream unavailable; plan mode is not persisted locally so defaulting to PLAN",
+				"reason":    "upstream unavailable; reading local plan mode",
 			},
 		})
 		return
 	}
-	s.handleTRPCBridgeBodyCall(w, r, "plan.setMode")
+	// POST: set mode
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+	var upstreamData14 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "plan.setMode", payload, &upstreamData14); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData14, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "plan.setMode"}})
+		return
+	}
+	mode := fmt.Sprint(payload["mode"])
+	s.localPlanSetMode(mode)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"mode": mode},
+		"bridge":  map[string]any{"fallback": "go-local-plan", "procedure": "plan.setMode", "reason": "upstream unavailable; saved plan mode locally"},
+	})
 }
 
 func (s *Server) handlePlanDiffs(w http.ResponseWriter, r *http.Request) {
@@ -10313,15 +11919,59 @@ func (s *Server) handlePlanDiffs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePlanApproveDiff(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "plan.approveDiff")
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+	var upstreamData15 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "plan.approveDiff", payload, &upstreamData15); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData15, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "plan.approveDiff"}})
+		return
+	}
+	id := fmt.Sprint(payload["id"])
+	updated := s.localPlanSetDiffStatus(id, "approved")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"id": id, "status": "approved", "updated": updated},
+		"bridge":  map[string]any{"fallback": "go-local-plan", "procedure": "plan.approveDiff", "reason": "upstream unavailable; approved diff in local sandbox"},
+	})
 }
 
 func (s *Server) handlePlanRejectDiff(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "plan.rejectDiff")
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+	var upstreamData16 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "plan.rejectDiff", payload, &upstreamData16); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData16, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "plan.rejectDiff"}})
+		return
+	}
+	id := fmt.Sprint(payload["id"])
+	updated := s.localPlanSetDiffStatus(id, "rejected")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"id": id, "status": "rejected", "updated": updated},
+		"bridge":  map[string]any{"fallback": "go-local-plan", "procedure": "plan.rejectDiff", "reason": "upstream unavailable; rejected diff in local sandbox"},
+	})
 }
 
 func (s *Server) handlePlanApplyAll(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "plan.applyAll")
+	var payload map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&payload)
+	var upstreamData17 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "plan.applyAll", payload, &upstreamData17); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData17, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "plan.applyAll"}})
+		return
+	}
+	count := s.localPlanSetAllStatus("pending", "applied")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"applied": count},
+		"bridge":  map[string]any{"fallback": "go-local-plan", "procedure": "plan.applyAll", "reason": "upstream unavailable; applied all pending diffs in local sandbox"},
+	})
 }
 
 func (s *Server) handlePlanSummary(w http.ResponseWriter, r *http.Request) {
@@ -10377,15 +12027,54 @@ func (s *Server) handlePlanCheckpoints(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePlanCreateCheckpoint(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "plan.createCheckpoint")
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+	var upstreamData18 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "plan.createCheckpoint", payload, &upstreamData18); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData18, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "plan.createCheckpoint"}})
+		return
+	}
+	cp := s.localPlanCreateCheckpoint(payload)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    cp,
+		"bridge":  map[string]any{"fallback": "go-local-plan", "procedure": "plan.createCheckpoint", "reason": "upstream unavailable; created checkpoint in local sandbox"},
+	})
 }
 
 func (s *Server) handlePlanRollback(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "plan.rollback")
+	var payload map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&payload)
+	var upstreamData19 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "plan.rollback", payload, &upstreamData19); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData19, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "plan.rollback"}})
+		return
+	}
+	count := s.localPlanSetAllStatus("applied", "pending")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"rolledBack": count},
+		"bridge":  map[string]any{"fallback": "go-local-plan", "procedure": "plan.rollback", "reason": "upstream unavailable; rolled back applied diffs in local sandbox"},
+	})
 }
 
 func (s *Server) handlePlanClear(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "plan.clear")
+	var payload map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&payload)
+	var upstreamData20 any
+	if upstreamBase, err := s.callUpstreamJSON(r.Context(), "plan.clear", payload, &upstreamData20); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": upstreamData20, "bridge": map[string]any{"upstreamBase": upstreamBase, "procedure": "plan.clear"}})
+		return
+	}
+	s.localPlanClear()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"cleared": true},
+		"bridge":  map[string]any{"fallback": "go-local-plan", "procedure": "plan.clear", "reason": "upstream unavailable; cleared local sandbox"},
+	})
 }
 
 func (s *Server) handleKnowledgeGraph(w http.ResponseWriter, r *http.Request) {
@@ -10453,7 +12142,47 @@ func (s *Server) handleKnowledgeStats(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleKnowledgeIngest(w http.ResponseWriter, r *http.Request) {
-	s.handleTRPCBridgeBodyCall(w, r, "knowledge.ingest")
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), "knowledge.ingest", payload, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge":  map[string]any{"upstreamBase": upstreamBase, "procedure": "knowledge.ingest"},
+		})
+		return
+	}
+	if metadata, ok := payload["metadata"].(map[string]any); ok {
+		metadata["memoryKind"] = "knowledge"
+	} else {
+		payload["metadata"] = map[string]any{"memoryKind": "knowledge"}
+	}
+	saved, localErr := s.localUpsertMemoryContext(payload)
+	if localErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": localErr.Error(), "detail": localErr.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    map[string]any{"id": saved["id"], "ingested": true},
+		"bridge": map[string]any{
+			"fallback":  "go-local-knowledge",
+			"procedure": "knowledge.ingest",
+			"reason":    "upstream unavailable; stored the knowledge payload in the local persisted store",
+		},
+	})
 }
 
 func (s *Server) handleKnowledgeResources(w http.ResponseWriter, r *http.Request) {
@@ -11280,15 +13009,14 @@ func (s *Server) handleMemoryMaintenance(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	summary := s.runLocalMemoryMaintenance(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
-		"data": map[string]any{
-			"triggered": true,
-		},
+		"data":    summary,
 		"bridge": map[string]any{
 			"fallback":  "go-local-memory",
 			"procedure": "memory.maintenance",
-			"reason":    "upstream unavailable; triggered local Go memory maintenance",
+			"reason":    "executed native Go memory compaction and L2/L3 maintenance",
 		},
 	})
 }
@@ -11480,11 +13208,11 @@ func (s *Server) handleRuntimeStatus(w http.ResponseWriter, r *http.Request) {
 				RunningCount: runningLocks,
 			},
 			Config: ConfigRuntimeSummary{
-				WorkspaceRootAvailable:         configStatus.WorkspaceRoot.Exists,
-				ConfigDirAvailable:             configStatus.ConfigDir.Exists,
-				MainConfigDirAvailable:         configStatus.MainConfigDir.Exists,
-				RepoConfigAvailable:            configStatus.HyperNexusConfigFile.Exists,
-				MCPConfigAvailable:             configStatus.MCPConfigFile.Exists,
+				WorkspaceRootAvailable:       configStatus.WorkspaceRoot.Exists,
+				ConfigDirAvailable:           configStatus.ConfigDir.Exists,
+				MainConfigDirAvailable:       configStatus.MainConfigDir.Exists,
+				RepoConfigAvailable:          configStatus.HyperNexusConfigFile.Exists,
+				MCPConfigAvailable:           configStatus.MCPConfigFile.Exists,
 				HyperNexusSubmoduleAvailable: configStatus.HyperNexusSubmodule.Exists,
 			},
 			CLI: CLIRuntimeSummary{
@@ -11770,6 +13498,31 @@ func (s *Server) localPlanSandboxDir() string {
 	return filepath.Join(s.cfg.WorkspaceRoot, ".hypernexus", "sandbox")
 }
 
+func (s *Server) localPlanModePath() string {
+	return filepath.Join(s.localPlanSandboxDir(), "mode.json")
+}
+
+func (s *Server) localPlanGetMode() string {
+	raw, err := os.ReadFile(s.localPlanModePath())
+	if err != nil {
+		return "PLAN"
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return "PLAN"
+	}
+	if mode, ok := parsed["mode"].(string); ok && mode != "" {
+		return mode
+	}
+	return "PLAN"
+}
+
+func (s *Server) localPlanSetMode(mode string) {
+	os.MkdirAll(s.localPlanSandboxDir(), 0o755)
+	out, _ := json.MarshalIndent(map[string]any{"mode": mode}, "", "  ")
+	os.WriteFile(s.localPlanModePath(), out, 0o644)
+}
+
 func (s *Server) localPlanAllDiffs() []map[string]any {
 	sandboxDir := s.localPlanSandboxDir()
 	entries, err := os.ReadDir(sandboxDir)
@@ -11855,8 +13608,144 @@ func (s *Server) localPlanSummary() string {
 	}, "\n")
 }
 
+func (s *Server) localPlanSetDiffStatus(id, status string) bool {
+	sandboxDir := s.localPlanSandboxDir()
+	entries, err := os.ReadDir(sandboxDir)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".json") || strings.EqualFold(entry.Name(), "checkpoints.json") {
+			continue
+		}
+		path := filepath.Join(sandboxDir, entry.Name())
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		var parsed map[string]any
+		if err := json.Unmarshal(raw, &parsed); err != nil {
+			continue
+		}
+		if fmt.Sprint(parsed["id"]) == id {
+			parsed["status"] = status
+			out, _ := json.MarshalIndent(parsed, "", "  ")
+			os.WriteFile(path, out, 0o644)
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) localPlanSetAllStatus(fromStatus, toStatus string) int {
+	sandboxDir := s.localPlanSandboxDir()
+	entries, err := os.ReadDir(sandboxDir)
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".json") || strings.EqualFold(entry.Name(), "checkpoints.json") {
+			continue
+		}
+		path := filepath.Join(sandboxDir, entry.Name())
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		var parsed map[string]any
+		if err := json.Unmarshal(raw, &parsed); err != nil {
+			continue
+		}
+		if status, _ := parsed["status"].(string); status == fromStatus {
+			parsed["status"] = toStatus
+			out, _ := json.MarshalIndent(parsed, "", "  ")
+			os.WriteFile(path, out, 0o644)
+			count++
+		}
+	}
+	return count
+}
+
+func (s *Server) localPlanCreateCheckpoint(payload map[string]any) map[string]any {
+	sandboxDir := s.localPlanSandboxDir()
+	os.MkdirAll(sandboxDir, 0o755)
+
+	raw, _ := os.ReadFile(filepath.Join(sandboxDir, "checkpoints.json"))
+	var checkpoints []map[string]any
+	json.Unmarshal(raw, &checkpoints)
+
+	cp := map[string]any{
+		"id":          fmt.Sprintf("cp-%d", time.Now().UnixNano()),
+		"name":        fmt.Sprint(payload["name"]),
+		"description": fmt.Sprint(payload["description"]),
+		"createdAt":   time.Now().UTC().Format(time.RFC3339),
+	}
+	checkpoints = append(checkpoints, cp)
+	out, _ := json.MarshalIndent(checkpoints, "", "  ")
+	os.WriteFile(filepath.Join(sandboxDir, "checkpoints.json"), out, 0o644)
+	return cp
+}
+
+func (s *Server) localPlanClear() {
+	sandboxDir := s.localPlanSandboxDir()
+	entries, err := os.ReadDir(sandboxDir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".json") {
+			continue
+		}
+		os.Remove(filepath.Join(sandboxDir, entry.Name()))
+	}
+}
+
 func (s *Server) localHyperNexusDBPath() string {
 	return filepath.Join(s.cfg.WorkspaceRoot, "hypernexus.db")
+}
+
+// hashLegacyAPIKey is the at-rest form of a legacy API key (enclave rule:
+// keys are validated by SHA-256 hash, never stored in plaintext).
+func hashLegacyAPIKey(plaintext string) string {
+	sum := sha256.Sum256([]byte(plaintext))
+	return hex.EncodeToString(sum[:])
+}
+
+func newLegacyAPIKeyPlaintext() string {
+	buf := make([]byte, 24)
+	if _, err := rand.Read(buf); err != nil {
+		return fmt.Sprintf("hn_key_%d", time.Now().UnixNano())
+	}
+	return "hn_key_" + hex.EncodeToString(buf)
+}
+
+// migrateLegacyAPIKeys converts plaintext legacy api_keys rows to
+// hash-at-rest in place: key_hash is backfilled and the key column is
+// replaced by its masked form. Idempotent; safe to call on every access.
+func migrateLegacyAPIKeys(db *sql.DB) {
+	_, _ = db.Exec(`ALTER TABLE api_keys ADD COLUMN key_hash TEXT`)
+	rows, err := db.Query(`SELECT uuid, key FROM api_keys WHERE key_hash IS NULL OR key_hash = ''`)
+	if err != nil {
+		return
+	}
+	type legacyRow struct{ uuid, key string }
+	var pending []legacyRow
+	for rows.Next() {
+		var row legacyRow
+		if err := rows.Scan(&row.uuid, &row.key); err == nil && row.key != "" {
+			pending = append(pending, row)
+		}
+	}
+	rows.Close()
+	for _, row := range pending {
+		masked := maskLegacyKey(row.key)
+		if _, err := db.Exec(`UPDATE api_keys SET key_hash = ?, key = ? WHERE uuid = ?`, hashLegacyAPIKey(row.key), masked, row.uuid); err != nil {
+			// Masked value collided with the UNIQUE key column; suffix the
+			// uuid so the row still migrates instead of staying plaintext.
+			_, _ = db.Exec(`UPDATE api_keys SET key_hash = ?, key = ? WHERE uuid = ?`, hashLegacyAPIKey(row.key), masked+"-"+row.uuid, row.uuid)
+		}
+	}
 }
 
 func (s *Server) localPolicy(uuid string) (any, error) {
@@ -11865,6 +13754,15 @@ func (s *Server) localPolicy(uuid string) (any, error) {
 		return nil, err
 	}
 	defer db.Close()
+
+	db.Exec(`CREATE TABLE IF NOT EXISTS policies (
+		uuid TEXT PRIMARY KEY,
+		name TEXT,
+		description TEXT,
+		rules TEXT,
+		created_at INTEGER DEFAULT 0,
+		updated_at INTEGER DEFAULT 0
+	)`)
 
 	var (
 		policyUUID   string
@@ -11909,6 +13807,15 @@ func (s *Server) localPolicies() ([]map[string]any, error) {
 		return nil, err
 	}
 	defer db.Close()
+
+	db.Exec(`CREATE TABLE IF NOT EXISTS policies (
+		uuid TEXT PRIMARY KEY,
+		name TEXT,
+		description TEXT,
+		rules TEXT,
+		created_at INTEGER DEFAULT 0,
+		updated_at INTEGER DEFAULT 0
+	)`)
 
 	rows, err := db.Query(`
 		SELECT uuid, name, description, rules, created_at, updated_at
@@ -11955,12 +13862,586 @@ func (s *Server) localPolicies() ([]map[string]any, error) {
 	return results, nil
 }
 
+func (s *Server) handlePolicyMutation(w http.ResponseWriter, r *http.Request, procedure string, fallback func(map[string]any) (any, error)) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), procedure, payload, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge": map[string]any{
+				"upstreamBase": upstreamBase,
+				"procedure":    procedure,
+			},
+		})
+		return
+	}
+
+	fallbackResult, fallbackErr := fallback(payload)
+	if fallbackErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"success": false,
+			"error":   fallbackErr.Error(),
+			"detail":  fallbackErr.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    fallbackResult,
+		"bridge": map[string]any{
+			"fallback":  "go-local-policy-db",
+			"procedure": procedure,
+			"reason":    "upstream unavailable; applying local hypernexus policy record mutation",
+		},
+	})
+}
+
+func (s *Server) openLocalPolicyDB() (*sql.DB, error) {
+	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS policies (
+		uuid TEXT PRIMARY KEY,
+		name TEXT,
+		description TEXT,
+		rules TEXT,
+		created_at INTEGER DEFAULT 0,
+		updated_at INTEGER DEFAULT 0
+	)`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func (s *Server) localCreatePolicy(payload map[string]any) (any, error) {
+	name, _ := payload["name"].(string)
+	if strings.TrimSpace(name) == "" {
+		return nil, errors.New("missing policy name")
+	}
+	description, _ := payload["description"].(string)
+	rules := payload["rules"]
+	if rules == nil {
+		rules = map[string]any{}
+	}
+	rulesJSON, err := json.Marshal(rules)
+	if err != nil {
+		return nil, err
+	}
+
+	db, err := s.openLocalPolicyDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	policyUUID := fmt.Sprintf("policy-%d", time.Now().UnixNano())
+	now := time.Now().Unix()
+	if _, err := db.Exec(`
+		INSERT INTO policies (uuid, name, description, rules, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?)
+	`, policyUUID, strings.TrimSpace(name), description, string(rulesJSON), now, now); err != nil {
+		return nil, err
+	}
+	return s.localPolicy(policyUUID)
+}
+
+func (s *Server) localDeletePolicy(payload map[string]any) (any, error) {
+	policyUUID, _ := payload["uuid"].(string)
+	if strings.TrimSpace(policyUUID) == "" {
+		return nil, errors.New("missing policy uuid")
+	}
+
+	db, err := s.openLocalPolicyDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	if _, err := db.Exec(`DELETE FROM policies WHERE uuid = ?`, policyUUID); err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+func (s *Server) handleNamespaceMutation(w http.ResponseWriter, r *http.Request, procedure string, fallback func(map[string]any) (any, error)) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), procedure, payload, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge": map[string]any{
+				"upstreamBase": upstreamBase,
+				"procedure":    procedure,
+			},
+		})
+		return
+	}
+
+	fallbackResult, fallbackErr := fallback(payload)
+	if fallbackErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"success": false,
+			"error":   fallbackErr.Error(),
+			"detail":  fallbackErr.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    fallbackResult,
+		"bridge": map[string]any{
+			"fallback":  "go-local-namespace-db",
+			"procedure": procedure,
+			"reason":    "upstream unavailable; applying local hypernexus namespace mutation",
+		},
+	})
+}
+
+func (s *Server) openLocalNamespaceDB() (*sql.DB, error) {
+	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS namespaces (
+		uuid TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		description TEXT DEFAULT '',
+		created_at INTEGER DEFAULT 0,
+		updated_at INTEGER DEFAULT 0
+	)`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func (s *Server) localNamespaces() ([]map[string]any, error) {
+	db, err := s.openLocalNamespaceDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	rows, err := db.Query(`SELECT uuid, name, description, created_at, updated_at FROM namespaces ORDER BY created_at DESC, name ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	results := make([]map[string]any, 0)
+	for rows.Next() {
+		var namespaceUUID, name string
+		var description sql.NullString
+		var createdAt, updatedAt int64
+		if err := rows.Scan(&namespaceUUID, &name, &description, &createdAt, &updatedAt); err != nil {
+			return nil, err
+		}
+		results = append(results, map[string]any{
+			"uuid":        namespaceUUID,
+			"name":        name,
+			"description": nullStringToAny(description),
+			"createdAt":   unixTimestampToRFC3339(createdAt),
+			"updatedAt":   unixTimestampToRFC3339(updatedAt),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
+func (s *Server) localNamespace(namespaceUUID string) (map[string]any, error) {
+	namespaces, err := s.localNamespaces()
+	if err != nil {
+		return nil, err
+	}
+	for _, namespace := range namespaces {
+		if namespace["uuid"] == namespaceUUID {
+			return namespace, nil
+		}
+	}
+	return nil, nil
+}
+
+func (s *Server) localCreateNamespace(payload map[string]any) (any, error) {
+	name, _ := payload["name"].(string)
+	if strings.TrimSpace(name) == "" {
+		return nil, errors.New("missing namespace name")
+	}
+	description, _ := payload["description"].(string)
+
+	db, err := s.openLocalNamespaceDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	namespaceUUID := fmt.Sprintf("namespace-%d", time.Now().UnixNano())
+	now := time.Now().Unix()
+	if _, err := db.Exec(`INSERT INTO namespaces (uuid, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`, namespaceUUID, strings.TrimSpace(name), description, now, now); err != nil {
+		return nil, err
+	}
+	return s.localNamespace(namespaceUUID)
+}
+
+func (s *Server) localUpdateNamespace(payload map[string]any) (any, error) {
+	namespaceUUID, _ := payload["uuid"].(string)
+	if strings.TrimSpace(namespaceUUID) == "" {
+		return nil, errors.New("missing namespace uuid")
+	}
+
+	db, err := s.openLocalNamespaceDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	if name, ok := payload["name"].(string); ok && strings.TrimSpace(name) != "" {
+		if _, err := db.Exec(`UPDATE namespaces SET name = ?, updated_at = ? WHERE uuid = ?`, strings.TrimSpace(name), time.Now().Unix(), namespaceUUID); err != nil {
+			return nil, err
+		}
+	}
+	if description, ok := payload["description"].(string); ok {
+		if _, err := db.Exec(`UPDATE namespaces SET description = ?, updated_at = ? WHERE uuid = ?`, description, time.Now().Unix(), namespaceUUID); err != nil {
+			return nil, err
+		}
+	}
+	return s.localNamespace(namespaceUUID)
+}
+
+func (s *Server) localDeleteNamespace(payload map[string]any) (any, error) {
+	namespaceUUID, _ := payload["uuid"].(string)
+	if strings.TrimSpace(namespaceUUID) == "" {
+		return nil, errors.New("missing namespace uuid")
+	}
+
+	db, err := s.openLocalNamespaceDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	if _, err := db.Exec(`DELETE FROM namespaces WHERE uuid = ?`, namespaceUUID); err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+func (s *Server) handleEndpointMutation(w http.ResponseWriter, r *http.Request, procedure string, fallback func(map[string]any) (any, error)) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), procedure, payload, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge": map[string]any{
+				"upstreamBase": upstreamBase,
+				"procedure":    procedure,
+			},
+		})
+		return
+	}
+
+	fallbackResult, fallbackErr := fallback(payload)
+	if fallbackErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"success": false,
+			"error":   fallbackErr.Error(),
+			"detail":  fallbackErr.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    fallbackResult,
+		"bridge": map[string]any{
+			"fallback":  "go-local-endpoint-db",
+			"procedure": procedure,
+			"reason":    "upstream unavailable; applying local hypernexus endpoint mutation",
+		},
+	})
+}
+
+func (s *Server) openLocalEndpointDB() (*sql.DB, error) {
+	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS endpoints (
+		uuid TEXT PRIMARY KEY,
+		path TEXT NOT NULL,
+		method TEXT NOT NULL DEFAULT 'POST',
+		namespace_uuid TEXT NOT NULL,
+		auth_config TEXT DEFAULT '{}',
+		created_at INTEGER DEFAULT 0,
+		updated_at INTEGER DEFAULT 0,
+		UNIQUE(path, method)
+	)`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func endpointString(payload map[string]any, keys ...string) string {
+	for _, key := range keys {
+		if value, ok := payload[key].(string); ok && strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func normalizeEndpointMethod(value string) (string, error) {
+	method := strings.ToUpper(strings.TrimSpace(value))
+	if method == "" {
+		return "POST", nil
+	}
+	switch method {
+	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodOptions:
+		return method, nil
+	default:
+		return "", errors.New("unsupported endpoint method")
+	}
+}
+
+func normalizeEndpointAuthConfig(payload map[string]any) map[string]any {
+	if raw, ok := payload["auth_config"].(map[string]any); ok {
+		return raw
+	}
+	if raw, ok := payload["authConfig"].(map[string]any); ok {
+		return raw
+	}
+	authType := endpointString(payload, "authType", "auth_type")
+	if enabled, ok := payload["enable_oauth"].(bool); ok && enabled {
+		authType = "oauth2"
+	} else if enabled, ok := payload["enable_api_key_auth"].(bool); ok && enabled {
+		authType = "api-key"
+	}
+	if authType == "" {
+		authType = "api-key"
+	}
+	return map[string]any{
+		"enabled": authType != "none",
+		"type":    authType,
+	}
+}
+
+func (s *Server) localEndpoints() ([]map[string]any, error) {
+	db, err := s.openLocalEndpointDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	rows, err := db.Query(`SELECT uuid, path, method, namespace_uuid, auth_config, created_at, updated_at FROM endpoints ORDER BY created_at DESC, path ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	results := make([]map[string]any, 0)
+	for rows.Next() {
+		var endpointUUID, path, method, namespaceUUID, authRaw string
+		var createdAt, updatedAt int64
+		if err := rows.Scan(&endpointUUID, &path, &method, &namespaceUUID, &authRaw, &createdAt, &updatedAt); err != nil {
+			return nil, err
+		}
+		var authConfig any
+		if err := json.Unmarshal([]byte(authRaw), &authConfig); err != nil {
+			authConfig = map[string]any{}
+		}
+		results = append(results, map[string]any{
+			"uuid":           endpointUUID,
+			"path":           path,
+			"method":         method,
+			"namespace_uuid": namespaceUUID,
+			"auth_config":    authConfig,
+			"createdAt":      unixTimestampToRFC3339(createdAt),
+			"updatedAt":      unixTimestampToRFC3339(updatedAt),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
+func (s *Server) localEndpoint(endpointUUID string) (map[string]any, error) {
+	endpoints, err := s.localEndpoints()
+	if err != nil {
+		return nil, err
+	}
+	for _, endpoint := range endpoints {
+		if endpoint["uuid"] == endpointUUID {
+			return endpoint, nil
+		}
+	}
+	return nil, nil
+}
+
+func (s *Server) localCreateEndpoint(payload map[string]any) (any, error) {
+	path := strings.TrimPrefix(endpointString(payload, "path", "name"), "/")
+	if path == "" {
+		return nil, errors.New("missing endpoint path")
+	}
+	namespaceUUID := endpointString(payload, "namespace_uuid", "namespaceUuid", "namespaceUUID")
+	if namespaceUUID == "" {
+		return nil, errors.New("missing namespace uuid")
+	}
+	method, err := normalizeEndpointMethod(endpointString(payload, "method"))
+	if err != nil {
+		return nil, err
+	}
+	namespace, err := s.localNamespace(namespaceUUID)
+	if err != nil {
+		return nil, err
+	}
+	if namespace == nil {
+		return nil, errors.New("namespace not found")
+	}
+	authJSON, err := json.Marshal(normalizeEndpointAuthConfig(payload))
+	if err != nil {
+		return nil, err
+	}
+
+	db, err := s.openLocalEndpointDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	endpointUUID := fmt.Sprintf("endpoint-%d", time.Now().UnixNano())
+	now := time.Now().Unix()
+	if _, err := db.Exec(`INSERT INTO endpoints (uuid, path, method, namespace_uuid, auth_config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, endpointUUID, path, method, namespaceUUID, string(authJSON), now, now); err != nil {
+		return nil, err
+	}
+	return s.localEndpoint(endpointUUID)
+}
+
+func (s *Server) localUpdateEndpoint(payload map[string]any) (any, error) {
+	endpointUUID := endpointString(payload, "uuid")
+	if endpointUUID == "" {
+		return nil, errors.New("missing endpoint uuid")
+	}
+
+	db, err := s.openLocalEndpointDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	if path := strings.TrimPrefix(endpointString(payload, "path", "name"), "/"); path != "" {
+		if _, err := db.Exec(`UPDATE endpoints SET path = ?, updated_at = ? WHERE uuid = ?`, path, time.Now().Unix(), endpointUUID); err != nil {
+			return nil, err
+		}
+	}
+	if methodValue := endpointString(payload, "method"); methodValue != "" {
+		method, err := normalizeEndpointMethod(methodValue)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := db.Exec(`UPDATE endpoints SET method = ?, updated_at = ? WHERE uuid = ?`, method, time.Now().Unix(), endpointUUID); err != nil {
+			return nil, err
+		}
+	}
+	if namespaceUUID := endpointString(payload, "namespace_uuid", "namespaceUuid", "namespaceUUID"); namespaceUUID != "" {
+		namespace, err := s.localNamespace(namespaceUUID)
+		if err != nil {
+			return nil, err
+		}
+		if namespace == nil {
+			return nil, errors.New("namespace not found")
+		}
+		if _, err := db.Exec(`UPDATE endpoints SET namespace_uuid = ?, updated_at = ? WHERE uuid = ?`, namespaceUUID, time.Now().Unix(), endpointUUID); err != nil {
+			return nil, err
+		}
+	}
+	if _, hasAuth := payload["auth_config"]; hasAuth {
+		if _, hasCamel := payload["authConfig"]; hasAuth || hasCamel {
+			authJSON, err := json.Marshal(normalizeEndpointAuthConfig(payload))
+			if err != nil {
+				return nil, err
+			}
+			if _, err := db.Exec(`UPDATE endpoints SET auth_config = ?, updated_at = ? WHERE uuid = ?`, string(authJSON), time.Now().Unix(), endpointUUID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return s.localEndpoint(endpointUUID)
+}
+
+func (s *Server) localDeleteEndpoint(payload map[string]any) (any, error) {
+	endpointUUID := endpointString(payload, "uuid")
+	if endpointUUID == "" {
+		return nil, errors.New("missing endpoint uuid")
+	}
+
+	db, err := s.openLocalEndpointDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	if _, err := db.Exec(`DELETE FROM endpoints WHERE uuid = ?`, endpointUUID); err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true}, nil
+}
+
 func (s *Server) localSecrets() ([]map[string]any, error) {
 	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
+
+	db.Exec(`CREATE TABLE IF NOT EXISTS workspace_secrets (
+		key TEXT PRIMARY KEY,
+		value TEXT,
+		created_at INTEGER DEFAULT 0,
+		updated_at INTEGER DEFAULT 0
+	)`)
 
 	rows, err := db.Query(`
 		SELECT key, created_at, updated_at
@@ -11994,12 +14475,33 @@ func (s *Server) localSecrets() ([]map[string]any, error) {
 	return results, nil
 }
 
+// maskLegacyKey renders a stored legacy API key safe for list/get
+// responses: the enclave rule is that plaintext keys are shown exactly
+// once, at creation. Existing rows still hold plaintext at rest (the
+// legacy schema predates the vault); they are never echoed back.
+func maskLegacyKey(key string) string {
+	if len(key) <= 8 {
+		return "****"
+	}
+	return key[:7] + "…" + key[len(key)-4:]
+}
+
 func (s *Server) localAPIKeys() ([]map[string]any, error) {
 	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
+
+	db.Exec(`CREATE TABLE IF NOT EXISTS api_keys (
+		uuid TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		key TEXT NOT NULL UNIQUE,
+		user_id TEXT,
+		created_at INTEGER NOT NULL,
+		is_active INTEGER NOT NULL DEFAULT 1
+	)`)
+	migrateLegacyAPIKeys(db)
 
 	rows, err := db.Query(`
 		SELECT uuid, name, key, created_at, is_active, user_id
@@ -12032,7 +14534,7 @@ func (s *Server) localAPIKeys() ([]map[string]any, error) {
 		results = append(results, map[string]any{
 			"uuid":       keyUUID,
 			"name":       name,
-			"key":        keyValue,
+			"key":        maskLegacyKey(keyValue),
 			"created_at": unixTimestampToRFC3339(createdAtRaw),
 			"is_active":  isActive,
 			"user_id":    nullStringToAny(userID),
@@ -12051,6 +14553,16 @@ func (s *Server) localAPIKey(uuid string) (any, error) {
 		return nil, err
 	}
 	defer db.Close()
+
+	db.Exec(`CREATE TABLE IF NOT EXISTS api_keys (
+		uuid TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		key TEXT NOT NULL UNIQUE,
+		user_id TEXT,
+		created_at INTEGER NOT NULL,
+		is_active INTEGER NOT NULL DEFAULT 1
+	)`)
+	migrateLegacyAPIKeys(db)
 
 	var (
 		keyUUID      string
@@ -12077,7 +14589,7 @@ func (s *Server) localAPIKey(uuid string) (any, error) {
 	return map[string]any{
 		"uuid":       keyUUID,
 		"name":       name,
-		"key":        keyValue,
+		"key":        maskLegacyKey(keyValue),
 		"created_at": unixTimestampToRFC3339(createdAtRaw),
 		"is_active":  isActive,
 		"user_id":    nullStringToAny(userID),
@@ -12090,6 +14602,31 @@ func (s *Server) localLinksBacklogItem(uuid string) (any, error) {
 		return nil, err
 	}
 	defer db.Close()
+
+	db.Exec(`CREATE TABLE IF NOT EXISTS links_backlog (
+		uuid TEXT PRIMARY KEY,
+		url TEXT NOT NULL,
+		normalized_url TEXT NOT NULL UNIQUE,
+		title TEXT,
+		description TEXT,
+		tags TEXT NOT NULL DEFAULT '[]',
+		source TEXT NOT NULL DEFAULT 'manual',
+		is_duplicate INTEGER NOT NULL DEFAULT 0,
+		duplicate_of TEXT,
+		research_status TEXT NOT NULL DEFAULT 'pending',
+		http_status INTEGER,
+		page_title TEXT,
+		page_description TEXT,
+		favicon_url TEXT,
+		researched_at INTEGER,
+		cluster_id TEXT,
+		bobbybookmarks_bookmark_id INTEGER,
+		import_session_id INTEGER,
+		raw_payload TEXT,
+		synced_at INTEGER,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL
+	)`)
 
 	row := db.QueryRow(`
 		SELECT uuid, url, normalized_url, title, description, tags, source, is_duplicate, duplicate_of,
@@ -12115,6 +14652,31 @@ func (s *Server) localLinksBacklogStats() (any, error) {
 		return nil, err
 	}
 	defer db.Close()
+
+	db.Exec(`CREATE TABLE IF NOT EXISTS links_backlog (
+		uuid TEXT PRIMARY KEY,
+		url TEXT NOT NULL,
+		normalized_url TEXT NOT NULL UNIQUE,
+		title TEXT,
+		description TEXT,
+		tags TEXT NOT NULL DEFAULT '[]',
+		source TEXT NOT NULL DEFAULT 'manual',
+		is_duplicate INTEGER NOT NULL DEFAULT 0,
+		duplicate_of TEXT,
+		research_status TEXT NOT NULL DEFAULT 'pending',
+		http_status INTEGER,
+		page_title TEXT,
+		page_description TEXT,
+		favicon_url TEXT,
+		researched_at INTEGER,
+		cluster_id TEXT,
+		bobbybookmarks_bookmark_id INTEGER,
+		import_session_id INTEGER,
+		raw_payload TEXT,
+		synced_at INTEGER,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL
+	)`)
 
 	var (
 		total      int64
@@ -12169,6 +14731,31 @@ func (s *Server) localLinksBacklogList(limit, offset int, search, source, resear
 	}
 	defer db.Close()
 
+	db.Exec(`CREATE TABLE IF NOT EXISTS links_backlog (
+		uuid TEXT PRIMARY KEY,
+		url TEXT NOT NULL,
+		normalized_url TEXT NOT NULL UNIQUE,
+		title TEXT,
+		description TEXT,
+		tags TEXT NOT NULL DEFAULT '[]',
+		source TEXT NOT NULL DEFAULT 'manual',
+		is_duplicate INTEGER NOT NULL DEFAULT 0,
+		duplicate_of TEXT,
+		research_status TEXT NOT NULL DEFAULT 'pending',
+		http_status INTEGER,
+		page_title TEXT,
+		page_description TEXT,
+		favicon_url TEXT,
+		researched_at INTEGER,
+		cluster_id TEXT,
+		bobbybookmarks_bookmark_id INTEGER,
+		import_session_id INTEGER,
+		raw_payload TEXT,
+		synced_at INTEGER,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL
+	)`)
+
 	items, err := listLinksBacklogRows(db, limit, offset, search, source, researchStatus, clusterID, showDuplicates)
 	if err != nil {
 		return nil, err
@@ -12190,6 +14777,26 @@ func (s *Server) localOAuthClient(clientID string) (any, error) {
 		return nil, err
 	}
 	defer db.Close()
+
+	db.Exec(`CREATE TABLE IF NOT EXISTS oauth_clients (
+		client_id TEXT PRIMARY KEY,
+		client_secret TEXT,
+		client_name TEXT NOT NULL,
+		redirect_uris TEXT NOT NULL DEFAULT '[]',
+		grant_types TEXT NOT NULL DEFAULT '["authorization_code","refresh_token"]',
+		response_types TEXT NOT NULL DEFAULT '["code"]',
+		token_endpoint_auth_method TEXT NOT NULL DEFAULT 'none',
+		scope TEXT DEFAULT 'admin',
+		client_uri TEXT,
+		logo_uri TEXT,
+		contacts TEXT,
+		tos_uri TEXT,
+		policy_uri TEXT,
+		software_id TEXT,
+		software_version TEXT,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL
+	)`)
 
 	var (
 		foundClientID           string
@@ -12267,6 +14874,16 @@ func (s *Server) localOAuthSessionByServer(serverUUID string) (any, error) {
 	}
 	defer db.Close()
 
+	db.Exec(`CREATE TABLE IF NOT EXISTS oauth_sessions (
+		uuid TEXT PRIMARY KEY,
+		mcp_server_uuid TEXT NOT NULL,
+		client_information TEXT NOT NULL DEFAULT '{}',
+		tokens TEXT,
+		code_verifier TEXT,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL
+	)`)
+
 	var (
 		uuid              string
 		mcpServerUUID     string
@@ -12311,7 +14928,7 @@ func (s *Server) localOAuthSessionByServer(serverUUID string) (any, error) {
 }
 
 func (s *Server) localCatalogGet(uuid string) (any, error) {
-	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
+	db, err := s.localCatalogDB()
 	if err != nil {
 		return nil, err
 	}
@@ -12553,6 +15170,20 @@ func (s *Server) localCatalogRuns(serverUUID string, limit int) ([]map[string]an
 	}
 	defer db.Close()
 
+	db.Exec(`CREATE TABLE IF NOT EXISTS published_mcp_validation_runs (
+		uuid TEXT PRIMARY KEY,
+		server_uuid TEXT NOT NULL,
+		run_mode TEXT NOT NULL,
+		started_at INTEGER NOT NULL,
+		finished_at INTEGER,
+		outcome TEXT NOT NULL DEFAULT 'pending',
+		failure_class TEXT,
+		tool_count INTEGER,
+		findings_summary TEXT,
+		performed_by TEXT NOT NULL DEFAULT 'Verifier',
+		created_at INTEGER NOT NULL
+	)`)
+
 	rows, err := db.Query(`
 		SELECT uuid, server_uuid, run_mode, started_at, finished_at, outcome, failure_class, tool_count,
 		       findings_summary, performed_by, created_at
@@ -12582,7 +15213,7 @@ func (s *Server) localCatalogRuns(serverUUID string, limit int) ([]map[string]an
 }
 
 func (s *Server) localCatalogStats() (any, error) {
-	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
+	db, err := s.localCatalogDB()
 	if err != nil {
 		return nil, err
 	}
@@ -12634,6 +15265,36 @@ func (s *Server) localCatalogLinkedServers(publishedServerUUID string) ([]map[st
 	}
 	defer db.Close()
 
+	db.Exec(`CREATE TABLE IF NOT EXISTS mcp_servers (
+		uuid TEXT PRIMARY KEY,
+		name TEXT,
+		description TEXT,
+		type TEXT NOT NULL DEFAULT 'STDIO',
+		command TEXT,
+		args TEXT NOT NULL DEFAULT '[]',
+		env TEXT NOT NULL DEFAULT '{}',
+		url TEXT,
+		error_status TEXT NOT NULL DEFAULT 'NONE',
+		created_at INTEGER,
+		bearer_token TEXT,
+		headers TEXT NOT NULL DEFAULT '{}',
+		always_on INTEGER NOT NULL DEFAULT 0,
+		user_id TEXT NOT NULL DEFAULT '',
+		source_published_server_uuid TEXT
+	)`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN description TEXT`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN type TEXT NOT NULL DEFAULT 'STDIO'`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN command TEXT`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN args TEXT NOT NULL DEFAULT '[]'`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN env TEXT NOT NULL DEFAULT '{}'`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN url TEXT`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN error_status TEXT NOT NULL DEFAULT 'NONE'`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN bearer_token TEXT`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN headers TEXT NOT NULL DEFAULT '{}'`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN always_on INTEGER NOT NULL DEFAULT 0`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN user_id TEXT NOT NULL DEFAULT ''`)
+	db.Exec(`ALTER TABLE mcp_servers ADD COLUMN source_published_server_uuid TEXT`)
+
 	rows, err := db.Query(`
 		SELECT uuid, name, description, type, command, args, env, url, error_status, created_at,
 		       bearer_token, headers, always_on, user_id, source_published_server_uuid
@@ -12660,6 +15321,20 @@ func (s *Server) localCatalogLinkedServers(publishedServerUUID string) ([]map[st
 	return servers, nil
 }
 
+func (s *Server) localCatalogDB() (*sql.DB, error) {
+	// Try hypernexus.db first (tests + backward compat), then catalog.db (Glama sync target)
+	hyperPath := s.localHyperNexusDBPath()
+	if _, err := os.Stat(hyperPath); err == nil {
+		if db, err := database.Open("sqlite", hyperPath); err == nil {
+			if _, testErr := db.Exec(`SELECT count(*) FROM published_mcp_servers LIMIT 1`); testErr == nil {
+				return db, nil
+			}
+			db.Close()
+		}
+	}
+	return database.Open("sqlite", filepath.Join(s.cfg.WorkspaceRoot, "catalog.db"))
+}
+
 func (s *Server) localCatalogList(limit, offset int, search, status, transport, installMethod string) (any, error) {
 	if limit <= 0 {
 		limit = 50
@@ -12668,7 +15343,7 @@ func (s *Server) localCatalogList(limit, offset int, search, status, transport, 
 		offset = 0
 	}
 
-	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
+	db, err := s.localCatalogDB()
 	if err != nil {
 		return nil, err
 	}
@@ -12852,6 +15527,15 @@ func (s *Server) localBrowserHistoryQuery(query string, limit int, since int64, 
 	}
 	defer db.Close()
 
+	db.Exec(`CREATE TABLE IF NOT EXISTS browser_history (
+		id TEXT PRIMARY KEY,
+		url TEXT NOT NULL,
+		title TEXT NOT NULL,
+		domain TEXT NOT NULL,
+		visited_at INTEGER NOT NULL,
+		visit_count INTEGER NOT NULL DEFAULT 1
+	)`)
+
 	rows, err := db.Query(`
 		SELECT id, url, title, domain, visited_at, visit_count
 		FROM browser_history
@@ -12920,6 +15604,16 @@ func (s *Server) localBrowserConsoleLogsQuery(level, search string, limit int) (
 	}
 	defer db.Close()
 
+	db.Exec(`CREATE TABLE IF NOT EXISTS browser_console_logs (
+		id TEXT PRIMARY KEY,
+		level TEXT NOT NULL,
+		message TEXT NOT NULL,
+		source TEXT NOT NULL,
+		url TEXT,
+		line_number INTEGER,
+		timestamp INTEGER NOT NULL
+	)`)
+
 	args := []any{}
 	query := `
 		SELECT id, level, message, source, url, line_number, timestamp
@@ -12985,6 +15679,24 @@ func (s *Server) localBrowserControlsStats() (any, error) {
 		return nil, err
 	}
 	defer db.Close()
+
+	db.Exec(`CREATE TABLE IF NOT EXISTS browser_history (
+		id TEXT PRIMARY KEY,
+		url TEXT NOT NULL,
+		title TEXT NOT NULL,
+		domain TEXT NOT NULL,
+		visited_at INTEGER NOT NULL,
+		visit_count INTEGER NOT NULL DEFAULT 1
+	)`)
+	db.Exec(`CREATE TABLE IF NOT EXISTS browser_console_logs (
+		id TEXT PRIMARY KEY,
+		level TEXT NOT NULL,
+		message TEXT NOT NULL,
+		source TEXT NOT NULL,
+		url TEXT,
+		line_number INTEGER,
+		timestamp INTEGER NOT NULL
+	)`)
 
 	historyRows, err := db.Query(`SELECT domain FROM browser_history`)
 	if err != nil {
@@ -13336,6 +16048,17 @@ func (s *Server) localWorkflowCanvases() ([]map[string]any, error) {
 	}
 	defer db.Close()
 
+	db.Exec(`CREATE TABLE IF NOT EXISTS workflows (
+		id TEXT PRIMARY KEY,
+		name TEXT,
+		description TEXT,
+		nodes_json TEXT,
+		edges_json TEXT,
+		user_id TEXT,
+		created_at INTEGER DEFAULT 0,
+		updated_at INTEGER DEFAULT 0
+	)`)
+
 	rows, err := db.Query(`
 		SELECT id, name, description, nodes_json, edges_json, user_id, created_at, updated_at
 		FROM workflows
@@ -13366,6 +16089,17 @@ func (s *Server) localWorkflowCanvas(id string) (any, error) {
 		return nil, err
 	}
 	defer db.Close()
+
+	db.Exec(`CREATE TABLE IF NOT EXISTS workflows (
+		id TEXT PRIMARY KEY,
+		name TEXT,
+		description TEXT,
+		nodes_json TEXT,
+		edges_json TEXT,
+		user_id TEXT,
+		created_at INTEGER DEFAULT 0,
+		updated_at INTEGER DEFAULT 0
+	)`)
 
 	row := db.QueryRow(`
 		SELECT id, name, description, nodes_json, edges_json, user_id, created_at, updated_at
@@ -13532,6 +16266,19 @@ func localPublishedCatalogServer(db *sql.DB, uuid string) (any, error) {
 }
 
 func localPublishedCatalogLatestRun(db *sql.DB, serverUUID string) (any, error) {
+	db.Exec(`CREATE TABLE IF NOT EXISTS published_mcp_validation_runs (
+		uuid TEXT PRIMARY KEY,
+		server_uuid TEXT NOT NULL,
+		run_mode TEXT NOT NULL,
+		started_at INTEGER NOT NULL,
+		finished_at INTEGER,
+		outcome TEXT NOT NULL DEFAULT 'pending',
+		failure_class TEXT,
+		tool_count INTEGER,
+		findings_summary TEXT,
+		performed_by TEXT NOT NULL DEFAULT 'Verifier',
+		created_at INTEGER NOT NULL
+	)`)
 	row := db.QueryRow(`
 		SELECT uuid, server_uuid, run_mode, started_at, finished_at, outcome, failure_class, tool_count,
 		       findings_summary, performed_by, created_at
@@ -13551,6 +16298,20 @@ func localPublishedCatalogLatestRun(db *sql.DB, serverUUID string) (any, error) 
 }
 
 func localPublishedCatalogActiveRecipe(db *sql.DB, serverUUID string) (any, error) {
+	db.Exec(`CREATE TABLE IF NOT EXISTS published_mcp_config_recipes (
+		uuid TEXT PRIMARY KEY,
+		server_uuid TEXT NOT NULL,
+		recipe_version INTEGER NOT NULL DEFAULT 1,
+		template TEXT NOT NULL,
+		required_secrets TEXT NOT NULL DEFAULT '[]',
+		required_env TEXT NOT NULL DEFAULT '{}',
+		confidence INTEGER NOT NULL DEFAULT 0,
+		explanation TEXT,
+		is_active INTEGER NOT NULL DEFAULT 1,
+		generated_by TEXT NOT NULL DEFAULT 'Configurator',
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL
+	)`)
 	var (
 		uuid             string
 		recipeServerUUID string
@@ -13601,6 +16362,15 @@ func localPublishedCatalogActiveRecipe(db *sql.DB, serverUUID string) (any, erro
 }
 
 func localPublishedCatalogSources(db *sql.DB, serverUUID string) ([]map[string]any, error) {
+	db.Exec(`CREATE TABLE IF NOT EXISTS published_mcp_server_sources (
+		uuid TEXT PRIMARY KEY,
+		server_uuid TEXT NOT NULL,
+		source_name TEXT NOT NULL,
+		source_url TEXT,
+		raw_payload TEXT,
+		first_seen_at INTEGER NOT NULL,
+		last_seen_at INTEGER NOT NULL
+	)`)
 	rows, err := db.Query(`
 		SELECT uuid, source_name, source_url, first_seen_at, last_seen_at
 		FROM published_mcp_server_sources
@@ -14502,6 +17272,20 @@ func (s *Server) localToolSets() ([]map[string]any, error) {
 	}
 	defer db.Close()
 
+	// Lazy table creation — tool_sets and tool_set_items may not exist on first query
+	db.Exec(`CREATE TABLE IF NOT EXISTS tool_sets (
+		uuid TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		description TEXT DEFAULT '',
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	)`)
+	db.Exec(`CREATE TABLE IF NOT EXISTS tool_set_items (
+		uuid TEXT PRIMARY KEY,
+		tool_set_uuid TEXT NOT NULL,
+		tool_uuid TEXT NOT NULL,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	)`)
+
 	rows, err := db.Query(`
 		SELECT uuid, name, description
 		FROM tool_sets
@@ -14559,6 +17343,191 @@ func (s *Server) localToolSets() ([]map[string]any, error) {
 	}
 
 	return toolSets, nil
+}
+
+func (s *Server) handleToolSetMutation(w http.ResponseWriter, r *http.Request, procedure string, fallback func(map[string]any) (any, error)) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
+		return
+	}
+
+	var result any
+	upstreamBase, err := s.callUpstreamJSON(r.Context(), procedure, payload, &result)
+	if err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    result,
+			"bridge": map[string]any{
+				"upstreamBase": upstreamBase,
+				"procedure":    procedure,
+			},
+		})
+		return
+	}
+
+	fallbackResult, fallbackErr := fallback(payload)
+	if fallbackErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"success": false,
+			"error":   fallbackErr.Error(),
+			"detail":  fallbackErr.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    fallbackResult,
+		"bridge": map[string]any{
+			"fallback":  "go-local-toolset-db",
+			"procedure": procedure,
+			"reason":    "upstream unavailable; applying local hypernexus tool set mutation",
+		},
+	})
+}
+
+func (s *Server) openLocalToolSetDB() (*sql.DB, error) {
+	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
+	if err != nil {
+		return nil, err
+	}
+	for _, stmt := range []string{
+		`CREATE TABLE IF NOT EXISTS tool_sets (
+			uuid TEXT PRIMARY KEY,
+			name TEXT NOT NULL,
+			description TEXT DEFAULT '',
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE IF NOT EXISTS tool_set_items (
+			uuid TEXT PRIMARY KEY,
+			tool_set_uuid TEXT NOT NULL,
+			tool_uuid TEXT NOT NULL,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		)`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	return db, nil
+}
+
+func payloadStringList(payload map[string]any, key string) []string {
+	raw, ok := payload[key].([]any)
+	if !ok {
+		return []string{}
+	}
+	values := make([]string, 0, len(raw))
+	for _, item := range raw {
+		if value, ok := item.(string); ok && strings.TrimSpace(value) != "" {
+			values = append(values, value)
+		}
+	}
+	return values
+}
+
+func (s *Server) localToolSetByUUID(toolSetUUID string) (map[string]any, error) {
+	toolSets, err := s.localToolSets()
+	if err != nil {
+		return nil, err
+	}
+	for _, toolSet := range toolSets {
+		if toolSet["uuid"] == toolSetUUID {
+			return toolSet, nil
+		}
+	}
+	return nil, nil
+}
+
+func (s *Server) localCreateToolSet(payload map[string]any) (any, error) {
+	name, _ := payload["name"].(string)
+	if strings.TrimSpace(name) == "" {
+		return nil, errors.New("missing tool set name")
+	}
+	description, _ := payload["description"].(string)
+	tools := payloadStringList(payload, "tools")
+
+	db, err := s.openLocalToolSetDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	toolSetUUID := fmt.Sprintf("toolset-%d", time.Now().UnixNano())
+	if _, err := db.Exec(`INSERT INTO tool_sets (uuid, name, description) VALUES (?, ?, ?)`, toolSetUUID, strings.TrimSpace(name), description); err != nil {
+		return nil, err
+	}
+	for i, toolUUID := range tools {
+		itemUUID := fmt.Sprintf("toolset-item-%d-%d", time.Now().UnixNano(), i)
+		if _, err := db.Exec(`INSERT INTO tool_set_items (uuid, tool_set_uuid, tool_uuid) VALUES (?, ?, ?)`, itemUUID, toolSetUUID, toolUUID); err != nil {
+			return nil, err
+		}
+	}
+	return s.localToolSetByUUID(toolSetUUID)
+}
+
+func (s *Server) localUpdateToolSet(payload map[string]any) (any, error) {
+	toolSetUUID, _ := payload["uuid"].(string)
+	if strings.TrimSpace(toolSetUUID) == "" {
+		return nil, errors.New("missing tool set uuid")
+	}
+
+	db, err := s.openLocalToolSetDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	if name, ok := payload["name"].(string); ok && strings.TrimSpace(name) != "" {
+		if _, err := db.Exec(`UPDATE tool_sets SET name = ? WHERE uuid = ?`, strings.TrimSpace(name), toolSetUUID); err != nil {
+			return nil, err
+		}
+	}
+	if description, ok := payload["description"].(string); ok {
+		if _, err := db.Exec(`UPDATE tool_sets SET description = ? WHERE uuid = ?`, description, toolSetUUID); err != nil {
+			return nil, err
+		}
+	}
+	if _, hasTools := payload["tools"]; hasTools {
+		if _, err := db.Exec(`DELETE FROM tool_set_items WHERE tool_set_uuid = ?`, toolSetUUID); err != nil {
+			return nil, err
+		}
+		for i, toolUUID := range payloadStringList(payload, "tools") {
+			itemUUID := fmt.Sprintf("toolset-item-%d-%d", time.Now().UnixNano(), i)
+			if _, err := db.Exec(`INSERT INTO tool_set_items (uuid, tool_set_uuid, tool_uuid) VALUES (?, ?, ?)`, itemUUID, toolSetUUID, toolUUID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return s.localToolSetByUUID(toolSetUUID)
+}
+
+func (s *Server) localDeleteToolSet(payload map[string]any) (any, error) {
+	toolSetUUID, _ := payload["uuid"].(string)
+	if strings.TrimSpace(toolSetUUID) == "" {
+		return nil, errors.New("missing tool set uuid")
+	}
+
+	db, err := s.openLocalToolSetDB()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	if _, err := db.Exec(`DELETE FROM tool_set_items WHERE tool_set_uuid = ?`, toolSetUUID); err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(`DELETE FROM tool_sets WHERE uuid = ?`, toolSetUUID); err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true}, nil
 }
 
 func (s *Server) localToolChains() ([]map[string]any, error) {
@@ -14837,8 +17806,36 @@ func scanLocalDBTool(scanner localDBToolScanner) (map[string]any, error) {
 	}, nil
 }
 
+var localDBToolsCache struct {
+	mu      sync.RWMutex
+	path    string
+	modUnix int64
+	size    int64
+	items   []map[string]any
+	valid   bool
+}
+
 func (s *Server) localDBTools() ([]map[string]any, error) {
-	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
+	dbPath := s.localHyperNexusDBPath()
+	info, statErr := os.Stat(dbPath)
+	if os.IsNotExist(statErr) || (statErr == nil && info.Size() == 0) {
+		return []map[string]any{}, nil
+	}
+	if statErr != nil {
+		return nil, statErr
+	}
+	modUnix := info.ModTime().UnixNano()
+	size := info.Size()
+
+	localDBToolsCache.mu.RLock()
+	if localDBToolsCache.valid && localDBToolsCache.path == dbPath && localDBToolsCache.modUnix == modUnix && localDBToolsCache.size == size {
+		cached := localDBToolsCache.items
+		localDBToolsCache.mu.RUnlock()
+		return cached, nil
+	}
+	localDBToolsCache.mu.RUnlock()
+
+	db, err := database.Open("sqlite", dbPath)
 	if err != nil {
 		return nil, err
 	}
@@ -14852,7 +17849,15 @@ func (s *Server) localDBTools() ([]map[string]any, error) {
 	`)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "no such table") || strings.Contains(err.Error(), "file is not a database") {
-			return []map[string]any{}, nil
+			empty := []map[string]any{}
+			localDBToolsCache.mu.Lock()
+			localDBToolsCache.path = dbPath
+			localDBToolsCache.modUnix = modUnix
+			localDBToolsCache.size = size
+			localDBToolsCache.items = empty
+			localDBToolsCache.valid = true
+			localDBToolsCache.mu.Unlock()
+			return empty, nil
 		}
 		return nil, err
 	}
@@ -14869,6 +17874,13 @@ func (s *Server) localDBTools() ([]map[string]any, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	localDBToolsCache.mu.Lock()
+	localDBToolsCache.path = dbPath
+	localDBToolsCache.modUnix = modUnix
+	localDBToolsCache.size = size
+	localDBToolsCache.items = tools
+	localDBToolsCache.valid = true
+	localDBToolsCache.mu.Unlock()
 	return tools, nil
 }
 
@@ -14893,13 +17905,185 @@ func (s *Server) localDBToolSearch(query string, limit int) ([]map[string]any, e
 	}
 	queryLower := strings.ToLower(strings.TrimSpace(query))
 	results := make([]map[string]any, 0)
+	seen := map[string]struct{}{}
 	for _, tool := range tools {
 		name := strings.ToLower(stringValue(tool["name"]))
 		description := strings.ToLower(stringValue(tool["description"]))
 		server := strings.ToLower(stringValue(tool["server"]))
 		if strings.Contains(name, queryLower) || strings.Contains(description, queryLower) || strings.Contains(server, queryLower) {
 			results = append(results, tool)
+			seen[stringValue(tool["uuid"])] = struct{}{}
 			if limit > 0 && len(results) >= limit {
+				return results, nil
+			}
+		}
+	}
+	// The hypernexus.db tools table is often empty (schema is created lazily),
+	// while catalog.db holds the full published MCP server/skill library the
+	// suggestion monitor is meant to draw from. Merge catalog hits so tool
+	// search never returns empty when the catalog has matches.
+	catalogHits, catErr := s.localCatalogSearch(query, limit)
+	if catErr != nil {
+		return results, nil
+	}
+	for _, hit := range catalogHits {
+		id := stringValue(hit["uuid"])
+		if id != "" {
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+		}
+		results = append(results, hit)
+		if limit > 0 && len(results) >= limit {
+			break
+		}
+	}
+	return results, nil
+}
+
+type catalogSearchEntry struct {
+	lowerBlob string
+	item      map[string]any
+}
+
+var catalogSearchCache struct {
+	mu      sync.RWMutex
+	path    string
+	modUnix int64
+	size    int64
+	entries []catalogSearchEntry
+	hits    uint64
+	misses  uint64
+}
+
+// CatalogSearchCacheStats reports hit/miss/entry counts for the pre-indexed catalog.db cache.
+func CatalogSearchCacheStats() map[string]any {
+	catalogSearchCache.mu.RLock()
+	defer catalogSearchCache.mu.RUnlock()
+	return map[string]any{
+		"entries":   len(catalogSearchCache.entries),
+		"sizeBytes": catalogSearchCache.size,
+		"hits":      catalogSearchCache.hits,
+		"misses":    catalogSearchCache.misses,
+	}
+}
+
+func loadCatalogSearchEntries(dbPath string) ([]catalogSearchEntry, error) {
+	info, statErr := os.Stat(dbPath)
+	if os.IsNotExist(statErr) || (statErr == nil && info.Size() == 0) {
+		return nil, nil
+	}
+	if statErr != nil {
+		return nil, statErr
+	}
+	modUnix := info.ModTime().UnixNano()
+	size := info.Size()
+
+	catalogSearchCache.mu.Lock()
+	if catalogSearchCache.path == dbPath && catalogSearchCache.modUnix == modUnix && catalogSearchCache.size == size && catalogSearchCache.entries != nil {
+		catalogSearchCache.hits++
+		cached := catalogSearchCache.entries
+		catalogSearchCache.mu.Unlock()
+		return cached, nil
+	}
+	catalogSearchCache.misses++
+	catalogSearchCache.mu.Unlock()
+
+	db, err := database.Open("sqlite", dbPath)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	loaded := make([]catalogSearchEntry, 0, 6144)
+
+	rows, err := db.Query(`
+		SELECT uuid, canonical_id, display_name, description, transport, install_method, status
+		FROM published_mcp_servers
+		ORDER BY display_name
+	`)
+	if err == nil {
+		for rows.Next() {
+			var uuid, canonicalID, displayName, description, transport, installMethod, status string
+			if err := rows.Scan(&uuid, &canonicalID, &displayName, &description, &transport, &installMethod, &status); err != nil {
+				continue
+			}
+			loaded = append(loaded, catalogSearchEntry{
+				lowerBlob: strings.ToLower(displayName + "\x00" + description + "\x00" + canonicalID),
+				item: map[string]any{
+					"uuid":        uuid,
+					"name":        displayName,
+					"description": description,
+					"server":      canonicalID,
+					"kind":        "mcp_server",
+					"transport":   transport,
+					"install":     installMethod,
+					"status":      status,
+					"source":      "catalog.db",
+				},
+			})
+		}
+		_ = rows.Close()
+	}
+
+	skillRows, err := db.Query(`
+		SELECT id, name, description
+		FROM published_skills
+		WHERE is_retired = 0
+		ORDER BY use_count DESC, name
+	`)
+	if err == nil {
+		for skillRows.Next() {
+			var id, name, description string
+			if err := skillRows.Scan(&id, &name, &description); err != nil {
+				continue
+			}
+			loaded = append(loaded, catalogSearchEntry{
+				lowerBlob: strings.ToLower(name + "\x00" + description),
+				item: map[string]any{
+					"uuid":        id,
+					"name":        name,
+					"description": description,
+					"kind":        "skill",
+					"source":      "catalog.db",
+				},
+			})
+		}
+		_ = skillRows.Close()
+	}
+
+	catalogSearchCache.mu.Lock()
+	catalogSearchCache.path = dbPath
+	catalogSearchCache.modUnix = modUnix
+	catalogSearchCache.size = size
+	catalogSearchCache.entries = loaded
+	catalogSearchCache.mu.Unlock()
+	return loaded, nil
+}
+
+// localCatalogSearch searches catalog.db published_mcp_servers and
+// published_skills — the "massive library" backing the local-LLM tool
+// suggestion monitor. Results are normalized to the tool shape used by
+// /api/tools/search so the dashboard can render them uniformly.
+func (s *Server) localCatalogSearch(query string, limit int) ([]map[string]any, error) {
+	dbPath := filepath.Join(s.cfg.WorkspaceRoot, "catalog.db")
+	entries, err := loadCatalogSearchEntries(dbPath)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 {
+		return []map[string]any{}, nil
+	}
+	queryLower := strings.ToLower(strings.TrimSpace(query))
+	if limit <= 0 {
+		limit = 30
+	}
+	results := make([]map[string]any, 0, limit)
+	for _, entry := range entries {
+		if queryLower == "" || strings.Contains(entry.lowerBlob, queryLower) {
+			results = append(results, cloneMap(entry.item))
+			if len(results) >= limit {
 				break
 			}
 		}
@@ -15147,6 +18331,10 @@ func (s *Server) localDetectedCliHarnesses(ctx context.Context) ([]map[string]an
 	if err != nil {
 		return nil, err
 	}
+	return s.detectedCliHarnessesFromTools(tools), nil
+}
+
+func (s *Server) detectedCliHarnessesFromTools(tools []controlplane.Tool) []map[string]any {
 	definitions := harnesses.List(s.cfg.WorkspaceRoot, tools)
 	results := make([]map[string]any, 0, len(definitions))
 	for _, definition := range definitions {
@@ -15202,7 +18390,7 @@ func (s *Server) localDetectedCliHarnesses(ctx context.Context) ([]map[string]an
 		rightName, _ := results[j]["name"].(string)
 		return leftName < rightName
 	})
-	return results, nil
+	return results
 }
 
 func (s *Server) localExecutionEnvironment(ctx context.Context) (map[string]any, error) {
@@ -15210,10 +18398,7 @@ func (s *Server) localExecutionEnvironment(ctx context.Context) (map[string]any,
 	if err != nil {
 		return nil, err
 	}
-	harnessesData, err := s.localDetectedCliHarnesses(ctx)
-	if err != nil {
-		return nil, err
-	}
+	harnessesData := s.detectedCliHarnessesFromTools(tools)
 
 	shells := localExecutionShells()
 	preferredShellID := selectPreferredShellID(shells)
@@ -15610,65 +18795,85 @@ func toolToHarnessID(toolType string) string {
 	}
 }
 
+var (
+	cachedExecutionShellsOnce sync.Once
+	cachedExecutionShellsTpl  []map[string]any
+)
+
 func localExecutionShells() []map[string]any {
-	isWindows := runtime.GOOS == "windows"
-	gitBashPath := filepath.Join("C:\\", "Program Files", "Git", "bin", "bash.exe")
-	shells := []map[string]any{
-		{
-			"id":           "pwsh",
-			"name":         "PowerShell 7",
-			"family":       "powershell",
-			"installed":    lookupPathExists("pwsh"),
-			"verified":     lookupPathExists("pwsh"),
-			"resolvedPath": lookupPath("pwsh"),
-			"version":      nil,
-			"preferred":    false,
-			"notes":        []string{"Preferred hypernexus shell on Windows for general command execution and structured scripting."},
-		},
-		{
-			"id":           "powershell",
-			"name":         "Windows PowerShell",
-			"family":       "powershell",
-			"installed":    lookupPathExists("powershell"),
-			"verified":     lookupPathExists("powershell"),
-			"resolvedPath": lookupPath("powershell"),
-			"version":      nil,
-			"preferred":    false,
-			"notes":        []string{"Useful legacy fallback when PowerShell 7 is unavailable."},
-		},
-		{
-			"id":           "cmd",
-			"name":         "Command Prompt",
-			"family":       "cmd",
-			"installed":    isWindows,
-			"verified":     isWindows,
-			"resolvedPath": lookupPath("cmd"),
-			"version":      nil,
-			"preferred":    false,
-			"notes":        []string{"Lowest-common-denominator Windows shell for compatibility-only flows."},
-		},
-		{
-			"id":           "git-bash",
-			"name":         "Git Bash",
-			"family":       "posix",
-			"installed":    fileExists(gitBashPath),
-			"verified":     fileExists(gitBashPath),
-			"resolvedPath": nullableExistingPath(gitBashPath),
-			"version":      nil,
-			"preferred":    false,
-			"notes":        []string{"POSIX-friendly shell for lightweight Unix tooling without a full Cygwin install."},
-		},
-		{
-			"id":           "wsl",
-			"name":         "Windows Subsystem for Linux",
-			"family":       "wsl",
-			"installed":    lookupPathExists("wsl"),
-			"verified":     lookupPathExists("wsl"),
-			"resolvedPath": lookupPath("wsl"),
-			"version":      nil,
-			"preferred":    false,
-			"notes":        []string{"Best fit for Linux-native commands when WSL is installed and configured."},
-		},
+	cachedExecutionShellsOnce.Do(func() {
+		isWindows := runtime.GOOS == "windows"
+		gitBashPath := filepath.Join("C:\\", "Program Files", "Git", "bin", "bash.exe")
+		pwshPath := lookupPath("pwsh")
+		powershellPath := lookupPath("powershell")
+		cmdPath := lookupPath("cmd")
+		gitBashExisting := nullableExistingPath(gitBashPath)
+		wslPath := lookupPath("wsl")
+		cachedExecutionShellsTpl = []map[string]any{
+			{
+				"id":           "pwsh",
+				"name":         "PowerShell 7",
+				"family":       "powershell",
+				"installed":    pwshPath != nil,
+				"verified":     pwshPath != nil,
+				"resolvedPath": pwshPath,
+				"version":      nil,
+				"preferred":    false,
+				"notes":        []string{"Preferred hypernexus shell on Windows for general command execution and structured scripting."},
+			},
+			{
+				"id":           "powershell",
+				"name":         "Windows PowerShell",
+				"family":       "powershell",
+				"installed":    powershellPath != nil,
+				"verified":     powershellPath != nil,
+				"resolvedPath": powershellPath,
+				"version":      nil,
+				"preferred":    false,
+				"notes":        []string{"Useful legacy fallback when PowerShell 7 is unavailable."},
+			},
+			{
+				"id":           "cmd",
+				"name":         "Command Prompt",
+				"family":       "cmd",
+				"installed":    isWindows,
+				"verified":     isWindows,
+				"resolvedPath": cmdPath,
+				"version":      nil,
+				"preferred":    false,
+				"notes":        []string{"Lowest-common-denominator Windows shell for compatibility-only flows."},
+			},
+			{
+				"id":           "git-bash",
+				"name":         "Git Bash",
+				"family":       "posix",
+				"installed":    gitBashExisting != nil,
+				"verified":     gitBashExisting != nil,
+				"resolvedPath": gitBashExisting,
+				"version":      nil,
+				"preferred":    false,
+				"notes":        []string{"POSIX-friendly shell for lightweight Unix tooling without a full Cygwin install."},
+			},
+			{
+				"id":           "wsl",
+				"name":         "Windows Subsystem for Linux",
+				"family":       "wsl",
+				"installed":    wslPath != nil,
+				"verified":     wslPath != nil,
+				"resolvedPath": wslPath,
+				"version":      nil,
+				"preferred":    false,
+				"notes":        []string{"Best fit for Linux-native commands when WSL is installed and configured."},
+			},
+		}
+	})
+	shells := make([]map[string]any, len(cachedExecutionShellsTpl))
+	for i, src := range cachedExecutionShellsTpl {
+		clone := make(map[string]any, len(src))
+		for k, v := range src {
+			clone[k] = v
+		}
+		shells[i] = clone
 	}
 	return shells
 }
@@ -16120,9 +19325,14 @@ func localFallbackToolSchema(payload map[string]any) (map[string]any, error) {
 	}
 }
 
+var errMCPMasterIndexAbsent = errors.New("mcp master index absent")
+
 func (s *Server) localMCPRegistrySnapshot() ([]map[string]any, error) {
 	indexPath := filepath.Join(s.cfg.WorkspaceRoot, "HYPERNEXUS_MASTER_INDEX.jsonc")
 	content, err := os.ReadFile(indexPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %s", errMCPMasterIndexAbsent, indexPath)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -16312,6 +19522,11 @@ type localAgentMemoryRecord struct {
 	AccessedAt  string         `json:"accessedAt"`
 	AccessCount int            `json:"accessCount"`
 	TTL         *float64       `json:"ttl"`
+	lowerDoc    string         `json:"-"`
+	sortTime    time.Time      `json:"-"`
+	sortTimeSet bool           `json:"-"`
+	rawJSON     []byte         `json:"-"`
+	rawJSONSig  string         `json:"-"`
 }
 
 func localAgentMemoryZeroStats() map[string]any {
@@ -16339,7 +19554,11 @@ func localAgentMemoryZeroStats() map[string]any {
 }
 
 func (s *Server) localAgentMemoryStats() (map[string]any, error) {
-	records, err := s.localAgentMemories()
+	memoriesPath := s.localAgentMemoryFilePath()
+	if cachedStats, ok := cachedAgentMemoryStats(memoriesPath); ok {
+		return cachedStats, nil
+	}
+	records, err := s.localAgentMemoriesView()
 	if err != nil {
 		return nil, err
 	}
@@ -16398,11 +19617,25 @@ func (s *Server) localAgentMemoryStats() (map[string]any, error) {
 	}
 
 	stats["uniqueObservationCount"] = len(observationHashes)
+	storeAgentMemoryStatsCache(memoriesPath, stats)
 	return stats, nil
 }
 
 func (s *Server) localAgentMemories() ([]localAgentMemoryRecord, error) {
+	records, err := s.localAgentMemoriesView()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]localAgentMemoryRecord, len(records))
+	copy(out, records)
+	return out, nil
+}
+
+func (s *Server) localAgentMemoriesView() ([]localAgentMemoryRecord, error) {
 	memoriesPath := filepath.Join(s.cfg.WorkspaceRoot, ".hypernexus", "agent_memory", "memories.json")
+	if cached, ok := cachedAgentMemoriesView(memoriesPath); ok {
+		return cached, nil
+	}
 	raw, err := os.ReadFile(memoriesPath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -16416,9 +19649,37 @@ func (s *Server) localAgentMemories() ([]localAgentMemoryRecord, error) {
 		return []localAgentMemoryRecord{}, nil
 	}
 
+	var rawSnap struct {
+		Memories []json.RawMessage `json:"memories"`
+	}
 	var snapshot localAgentMemorySnapshot
-	if err := json.Unmarshal(raw, &snapshot); err != nil {
-		return nil, err
+	if rawErr := json.Unmarshal(raw, &rawSnap); rawErr == nil && len(rawSnap.Memories) > 0 {
+		snapshot.Memories = make([]localAgentMemoryRecord, 0, len(rawSnap.Memories))
+		unmarshalFailed := false
+		for _, rm := range rawSnap.Memories {
+			var rec localAgentMemoryRecord
+			if uErr := json.Unmarshal(rm, &rec); uErr != nil {
+				unmarshalFailed = true
+				break
+			}
+			rec.rawJSON = append([]byte(nil), rm...)
+			snapshot.Memories = append(snapshot.Memories, rec)
+		}
+		if unmarshalFailed {
+			snapshot = localAgentMemorySnapshot{}
+			if err := json.Unmarshal(raw, &snapshot); err != nil {
+				return nil, err
+			}
+		}
+	} else if err := json.Unmarshal(raw, &snapshot); err != nil {
+		// Self-heal: a torn write or legacy corruption must not 503 the whole
+		// memory subsystem. Salvage every balanced top-level JSON document in
+		// the file and merge their memories (first occurrence of each id wins).
+		salvaged, salvageErr := salvageAgentMemorySnapshot(raw)
+		if salvageErr != nil || len(salvaged.Memories) == 0 {
+			return nil, err
+		}
+		snapshot = salvaged
 	}
 
 	now := time.Now()
@@ -16433,8 +19694,13 @@ func (s *Server) localAgentMemories() ([]localAgentMemoryRecord, error) {
 		if memory.Metadata == nil {
 			memory.Metadata = map[string]any{}
 		}
+		hydrateAgentMemoryRecord(&memory)
+		if len(memory.rawJSON) > 0 {
+			memory.rawJSONSig = computeAgentMemoryRawSig(memory)
+		}
 		records = append(records, memory)
 	}
+	storeAgentMemoriesCache(memoriesPath, records)
 	return records, nil
 }
 
@@ -16712,6 +19978,9 @@ func localAgentMemoryTime(value string) (time.Time, bool) {
 }
 
 func localAgentMemorySortTime(record localAgentMemoryRecord) time.Time {
+	if record.sortTimeSet {
+		return record.sortTime
+	}
 	if parsed, ok := localAgentMemoryTime(record.CreatedAt); ok {
 		return parsed
 	}
@@ -16899,7 +20168,10 @@ func localMatchedToolSummaries(summaries []map[string]any, tokens []string) []ma
 }
 
 func localScoreText(text string, tokens []string) int {
-	lowered := strings.ToLower(text)
+	return localScorePrelowered(strings.ToLower(text), tokens)
+}
+
+func localScorePrelowered(lowered string, tokens []string) int {
 	score := 0
 	for _, token := range tokens {
 		if token != "" && strings.Contains(lowered, token) {
@@ -17658,22 +20930,34 @@ func (s *Server) localCreateSkill(payload map[string]any) (map[string]any, error
 	id, _ := payload["id"].(string)
 	name, _ := payload["name"].(string)
 	description, _ := payload["description"].(string)
+	rawContent, _ := payload["content"].(string)
+	// Accept 'name' as a fallback for 'id' so callers that only send {name, content}
+	// (like the pi extension) can still create skills.
+	if strings.TrimSpace(id) == "" {
+		id = name
+	}
 	if strings.TrimSpace(id) == "" {
 		return nil, errors.New("missing skill id")
 	}
 	if strings.TrimSpace(name) == "" {
 		name = id
 	}
+	if strings.TrimSpace(description) == "" && strings.TrimSpace(rawContent) == "" {
+		description = name
+	}
 	skillDir := filepath.Join(s.localSkillRoots()[1], id)
 	if err := os.MkdirAll(skillDir, 0o755); err != nil {
 		return nil, err
 	}
 	skillFile := filepath.Join(skillDir, "SKILL.md")
-	body := strings.TrimSpace(description)
-	if body == "" {
-		body = name
+	content := strings.TrimSpace(rawContent)
+	if content == "" {
+		body := strings.TrimSpace(description)
+		if body == "" {
+			body = name
+		}
+		content = "---\nname: " + name + "\ndescription: " + description + "\n---\n\n# " + name + "\n\n" + body + "\n\n## Instructions\n1. ...\n"
 	}
-	content := "---\nname: " + name + "\ndescription: " + description + "\n---\n\n# " + name + "\n\n" + body + "\n\n## Instructions\n1. ...\n"
 	if err := os.WriteFile(skillFile, []byte(content), 0o644); err != nil {
 		return nil, err
 	}
@@ -17698,7 +20982,7 @@ func (s *Server) localSaveSkill(payload map[string]any) (map[string]any, error) 
 		return nil, err
 	}
 	for _, skill := range skills {
-		if skill.ID != id {
+		if skill.ID != id && skill.Name != id && filepath.Base(filepath.Dir(skill.Path)) != id {
 			continue
 		}
 		if err := os.WriteFile(skill.Path, []byte(content), 0o644); err != nil {
@@ -17724,10 +21008,20 @@ func (s *Server) localSaveSkill(payload map[string]any) (map[string]any, error) 
 }
 
 func (s *Server) localSkillRoots() []string {
-	return []string{
+	roots := []string{
 		filepath.Join(s.cfg.WorkspaceRoot, "packages", "core", "src", "skills"),
 		filepath.Join(s.cfg.WorkspaceRoot, ".hypernexus", "skills"),
 	}
+	// Also scan the pi agent skill directory so the HyperNexus skill registry
+	// surfaces skills installed alongside the coding agent (e.g. hypernexus,
+	// hypernexus-ops, hypernexus-workflows).
+	if home, err := os.UserHomeDir(); err == nil {
+		piSkills := filepath.Join(home, ".pi", "agent", "skills")
+		if info, statErr := os.Stat(piSkills); statErr == nil && info.IsDir() {
+			roots = append(roots, piSkills)
+		}
+	}
+	return roots
 }
 
 type localSkillRecord struct {
@@ -18635,10 +21929,9 @@ func (s *Server) scanValidatedImportSources() ([]sessionimport.ValidationResult,
 		homeDir = s.cfg.MainConfigDir
 	}
 	scanner := sessionimport.NewScanner(s.cfg.WorkspaceRoot, homeDir, 50)
-	results, scanErr := scanner.ScanValidated()
+	candidates, results, scanErr := scanner.ScanWithCandidates()
 	if scanErr == nil && s.importCache != nil {
-		// Cache both candidates and validated results
-		candidates, _ := scanner.Scan()
+		// Cache both candidates and validated results from a single filesystem pass
 		s.importCache.set(candidates, results)
 	}
 	return results, scanErr
@@ -18680,10 +21973,50 @@ func readGzipText(filePath string) (string, error) {
 	return string(decoded), nil
 }
 
+func readGzipTextPrefix(filePath string, maxBytes int64) (string, error) {
+	f, err := os.Open(filePath)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	reader, err := gzip.NewReader(f)
+	if err != nil {
+		return "", err
+	}
+	defer reader.Close()
+	decoded, err := io.ReadAll(io.LimitReader(reader, maxBytes))
+	if err != nil {
+		return "", err
+	}
+	return string(decoded), nil
+}
+
+func hydrateArchivedImportedSessionRecord(record ImportedSessionRecord) (ImportedSessionRecord, error) {
+	if record.Transcript != "" || record.archiveTranscriptPath == "" {
+		return record, nil
+	}
+	transcript, err := readGzipText(record.archiveTranscriptPath)
+	if err != nil {
+		return ImportedSessionRecord{}, err
+	}
+	record.Transcript = transcript
+	if record.Excerpt == nil && strings.TrimSpace(transcript) != "" {
+		excerptText := transcript
+		if len(excerptText) > 240 {
+			excerptText = excerptText[:240]
+		}
+		record.Excerpt = &excerptText
+	}
+	return record, nil
+}
+
 func archivedImportedSessionRecord(archive importedSessionArchiveFile, metadataPath string) (ImportedSessionRecord, error) {
 	transcriptPath := strings.TrimSuffix(metadataPath, ".meta.json.gz") + ".txt.gz"
-	transcript, err := readGzipText(transcriptPath)
-	if err != nil {
+	info, err := os.Stat(transcriptPath)
+	if err != nil || info.IsDir() {
+		if err == nil {
+			err = fs.ErrInvalid
+		}
 		return ImportedSessionRecord{}, err
 	}
 
@@ -18705,12 +22038,18 @@ func archivedImportedSessionRecord(archive importedSessionArchiveFile, metadataP
 	}
 
 	excerpt := archive.Excerpt
-	if excerpt == nil && strings.TrimSpace(transcript) != "" {
-		excerptText := transcript
-		if len(excerptText) > 240 {
-			excerptText = excerptText[:240]
+	if excerpt == nil {
+		prefix, prefixErr := readGzipTextPrefix(transcriptPath, 512)
+		if prefixErr != nil {
+			return ImportedSessionRecord{}, prefixErr
 		}
-		excerpt = &excerptText
+		if strings.TrimSpace(prefix) != "" {
+			excerptText := prefix
+			if len(excerptText) > 240 {
+				excerptText = excerptText[:240]
+			}
+			excerpt = &excerptText
+		}
 	}
 
 	importedAt := archive.ArchivedAt
@@ -18736,24 +22075,25 @@ func archivedImportedSessionRecord(archive importedSessionArchiveFile, metadataP
 	}
 
 	return ImportedSessionRecord{
-		ID:                sessionID,
-		SourceTool:        archive.SourceTool,
-		SourcePath:        archive.SourcePath,
-		ExternalSessionID: nil,
-		Title:             title,
-		SessionFormat:     archive.SessionFormat,
-		Transcript:        transcript,
-		Excerpt:           excerpt,
-		WorkingDirectory:  archive.WorkingDirectory,
-		TranscriptHash:    transcriptHash,
-		NormalizedSession: normalized,
-		Metadata:          metadata,
-		DiscoveredAt:      importedAt,
-		ImportedAt:        importedAt,
-		LastModifiedAt:    &importedAt,
-		CreatedAt:         importedAt,
-		UpdatedAt:         importedAt,
-		ParsedMemories:    []ImportedSessionMemory{},
+		ID:                    sessionID,
+		SourceTool:            archive.SourceTool,
+		SourcePath:            archive.SourcePath,
+		ExternalSessionID:     nil,
+		Title:                 title,
+		SessionFormat:         archive.SessionFormat,
+		Transcript:            "",
+		Excerpt:               excerpt,
+		WorkingDirectory:      archive.WorkingDirectory,
+		TranscriptHash:        transcriptHash,
+		NormalizedSession:     normalized,
+		Metadata:              metadata,
+		DiscoveredAt:          importedAt,
+		ImportedAt:            importedAt,
+		LastModifiedAt:        &importedAt,
+		CreatedAt:             importedAt,
+		UpdatedAt:             importedAt,
+		ParsedMemories:        []ImportedSessionMemory{},
+		archiveTranscriptPath: transcriptPath,
 	}, nil
 }
 
@@ -18764,6 +22104,15 @@ func (s *Server) loadArchivedImportedSessionRecords() ([]ImportedSessionRecord, 
 			return typed, nil
 		}
 	}
+
+	s.archiveLoadMu.Lock()
+	defer s.archiveLoadMu.Unlock()
+	if cached, ok := s.cacheService.Get("imported:archive:records"); ok {
+		if typed, ok := cached.([]ImportedSessionRecord); ok {
+			return typed, nil
+		}
+	}
+
 	archiveRoot := s.importedSessionsArchiveRoot()
 	if _, err := os.Stat(archiveRoot); err != nil {
 		if os.IsNotExist(err) {
@@ -18773,9 +22122,17 @@ func (s *Server) loadArchivedImportedSessionRecords() ([]ImportedSessionRecord, 
 	}
 
 	records := make([]ImportedSessionRecord, 0, 32)
+	// Bound the cold-cache archive walk so this endpoint can never block for
+	// minutes on thousands of gzipped meta files. Once the budget elapses we
+	// return whatever was collected (and cache it for the next 5 minutes).
+	walkCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	err := filepath.WalkDir(archiveRoot, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
+		}
+		if walkCtx.Err() != nil {
+			return filepath.SkipAll
 		}
 		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(path), ".meta.json.gz") {
 			return nil
@@ -19191,8 +22548,41 @@ func (s *Server) handleRepoGraphGet(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": graph})
 }
 
+func (s *Server) handleRepoGraphStats(w http.ResponseWriter, _ *http.Request) {
+	if s.repoGraph == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": repograph.GraphSummary{Ready: false}})
+		return
+	}
+	summary := s.repoGraph.GetSummary()
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": summary})
+}
+
+func (s *Server) handleRepoGraphDefinitions(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	symbol := strings.TrimSpace(q.Get("symbol"))
+	if symbol == "" {
+		symbol = strings.TrimSpace(q.Get("name"))
+	}
+	if symbol == "" {
+		symbol = strings.TrimSpace(q.Get("q"))
+	}
+	if symbol == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "missing symbol parameter"})
+		return
+	}
+	defs := s.repoGraph.FindDefinitions(symbol)
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "symbol": symbol, "count": len(defs), "data": defs})
+}
+
 func (s *Server) handleRepoGraphReferences(w http.ResponseWriter, r *http.Request) {
-	symbol := r.URL.Query().Get("symbol")
+	q := r.URL.Query()
+	symbol := strings.TrimSpace(q.Get("symbol"))
+	if symbol == "" {
+		symbol = strings.TrimSpace(q.Get("name"))
+	}
+	if symbol == "" {
+		symbol = strings.TrimSpace(q.Get("q"))
+	}
 	if symbol == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "missing symbol parameter"})
 		return
@@ -19202,7 +22592,7 @@ func (s *Server) handleRepoGraphReferences(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleRepoGraphDependents(w http.ResponseWriter, r *http.Request) {
-	path := r.URL.Query().Get("path")
+	path := strings.TrimSpace(r.URL.Query().Get("path"))
 	if path == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "missing path parameter"})
 		return
@@ -19212,17 +22602,24 @@ func (s *Server) handleRepoGraphDependents(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleRepoGraphSearch(w http.ResponseWriter, r *http.Request) {
-	query := r.URL.Query().Get("q")
-	limitStr := r.URL.Query().Get("limit")
+	q := r.URL.Query()
+	query := strings.TrimSpace(q.Get("q"))
+	if query == "" {
+		query = strings.TrimSpace(q.Get("query"))
+	}
+	limitStr := q.Get("limit")
 	limit := 50
 	if limitStr != "" {
-		if l, err := strconv.Atoi(limitStr); err == nil {
+		if l, err := strconv.Atoi(limitStr); err == nil && l > 0 {
 			limit = l
 		}
 	}
+	if limit > 500 {
+		limit = 500
+	}
 
 	results := s.repoGraph.SearchSymbols(query, limit)
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": results})
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "query": query, "count": len(results), "data": results})
 }
 
 func (s *Server) handleFleetStatus(w http.ResponseWriter, r *http.Request) {

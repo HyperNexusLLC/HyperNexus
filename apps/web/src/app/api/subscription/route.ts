@@ -1,17 +1,27 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { AUTH_COOKIE_NAME, verifyAccessToken } from "@/lib/jwt";
 import type { Subscription } from "@/lib/license";
 
 // In-memory store (replace with database in production)
 const subscriptions: Map<string, Subscription> = new Map();
 
+function getSessionUserId(request: NextRequest): string | undefined {
+	const authorization = request.headers.get("authorization");
+	const bearer = authorization?.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+	const token = bearer || request.cookies.get(AUTH_COOKIE_NAME)?.value || "";
+	return verifyAccessToken(token)?.sub;
+}
+
 // GET /api/subscription - Get subscription
 export async function GET(request: NextRequest) {
 	try {
-		const { searchParams } = new URL(request.url);
-		const userId = searchParams.get("userId");
+		const userId = getSessionUserId(request);
+		if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-		if (!userId) {
-			return NextResponse.json({ error: "userId required" }, { status: 400 });
+		const { searchParams } = new URL(request.url);
+		const requestedUserId = searchParams.get("userId");
+		if (requestedUserId && requestedUserId !== userId) {
+			return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 		}
 
 		// Find subscription for user
@@ -32,6 +42,9 @@ export async function GET(request: NextRequest) {
 // POST /api/subscription - Create subscription
 export async function POST(request: NextRequest) {
 	try {
+		const sessionUserId = getSessionUserId(request);
+		if (!sessionUserId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
 		const body = await request.json();
 		const { userId, planId, stripeSubscriptionId, stripeCustomerId } = body;
 
@@ -40,6 +53,10 @@ export async function POST(request: NextRequest) {
 				{ error: "userId and planId required" },
 				{ status: 400 },
 			);
+		}
+
+		if (userId !== sessionUserId) {
+			return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 		}
 
 		const subscription: Subscription = {
@@ -75,6 +92,9 @@ export async function POST(request: NextRequest) {
 // PATCH /api/subscription - Update subscription
 export async function PATCH(request: NextRequest) {
 	try {
+		const userId = getSessionUserId(request);
+		if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
 		const body = await request.json();
 		const { subscriptionId, action, planId } = body;
 
@@ -86,7 +106,7 @@ export async function PATCH(request: NextRequest) {
 		}
 
 		const subscription = subscriptions.get(subscriptionId);
-		if (!subscription) {
+		if (!subscription || subscription.userId !== userId) {
 			return NextResponse.json(
 				{ error: "Subscription not found" },
 				{ status: 404 },

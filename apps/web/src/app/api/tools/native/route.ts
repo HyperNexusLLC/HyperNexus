@@ -1,3 +1,4 @@
+import { nexusEnv } from "@/lib/nexus-env";
 import { type NextRequest, NextResponse } from "next/server";
 import { readFileSync, writeFileSync, existsSync } from "fs";
 import { join } from "path";
@@ -48,7 +49,7 @@ export async function POST(request: NextRequest) {
 
 		// Also try to hit TN Kernel endpoint for synchronizing internal registries if active
 		try {
-			const TN_KERNEL = process.env.TORMENTNEXUS_TN_KERNEL_URL || "http://127.0.0.1:7778";
+			const TN_KERNEL = nexusEnv("TN_KERNEL_URL") || "http://127.0.0.1:7778";
 			await fetch(`${TN_KERNEL}/api/tools/native`, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },

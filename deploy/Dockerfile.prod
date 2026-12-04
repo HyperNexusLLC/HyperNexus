@@ -7,7 +7,7 @@ RUN corepack enable
 WORKDIR /app
 COPY . .
 # Use turbo to create a pruned version of the workspace focusing on web and core
-RUN pnpm dlx turbo prune @tormentnexus/web @tormentnexus/core --docker
+RUN pnpm dlx turbo prune @hypernexus/web @hypernexus/core --docker
 
 # Stage 2: Builder
 FROM node:20-slim AS builder
@@ -24,7 +24,8 @@ RUN pnpm install --frozen-lockfile
 
 # Copy source code and build
 COPY --from=pruner /app/out/full/ .
-RUN pnpm run build
+ARG HN_EDITION=hypernexus
+RUN HN_EDITION="$HN_EDITION" pnpm run build
 
 # Stage 3: Core Production Runner
 FROM node:20-slim AS core-runner

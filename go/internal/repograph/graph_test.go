@@ -2,6 +2,7 @@ package repograph
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -268,6 +269,34 @@ func TestRepoGraphSearch(t *testing.T) {
 	}
 }
 
+func TestRepoGraphSearchMultiTokenPhrase(t *testing.T) {
+	tempDir := t.TempDir()
+	os.WriteFile(filepath.Join(tempDir, "a.go"), []byte("package a\nfunc PluginHooks() {}\nfunc PluginLoader() {}\nfunc HooksRunner() {}\nfunc Unrelated() {}"), 0644)
+
+	rgs := NewRepoGraphService(tempDir)
+	_, _ = rgs.Build(context.Background())
+
+	// A phrase query can never substring-match one symbol name; it must
+	// still return the symbols its tokens match, most token hits first.
+	results := rgs.SearchSymbols("plugin hooks", 10)
+	if len(results) == 0 {
+		t.Fatal("multi-token phrase search returned no results")
+	}
+	if results[0].Name != "PluginHooks" {
+		t.Errorf("expected PluginHooks (2 token hits) first, got %v", results[0].Name)
+	}
+	for _, r := range results {
+		if r.Name == "Unrelated" {
+			t.Errorf("Unrelated must not match 'plugin hooks'")
+		}
+	}
+	// Single-token behavior is unchanged.
+	single := rgs.SearchSymbols("PluginLoader", 10)
+	if len(single) != 1 || single[0].Name != "PluginLoader" {
+		t.Errorf("single-token exact search regressed, got %v", single)
+	}
+}
+
 func TestRepoGraphCircularDependency(t *testing.T) {
 	tempDir := t.TempDir()
 
@@ -435,5 +464,145 @@ func TestRepoGraphExternalImportCategorization(t *testing.T) {
 		if result != tt.expected {
 			t.Errorf("categorizeExternalImport(%q) = %q, want %q", tt.importPath, result, tt.expected)
 		}
+	}
+}
+
+func TestRepoGraphBuildSkipsExcludedDirsInParsePass(t *testing.T) {
+	tempDir := t.TempDir()
+
+	rootFile := filepath.Join(tempDir, "main.go")
+	rootContent := "package main\nfunc RootSymbol() {}\n"
+	if err := os.WriteFile(rootFile, []byte(rootContent), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	excludedDir := filepath.Join(tempDir, "node_modules", "dep")
+	if err := os.MkdirAll(excludedDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	excludedFile := filepath.Join(excludedDir, "dep.go")
+	excludedContent := "package dep\nfunc ExcludedSymbol() {}\n"
+	if err := os.WriteFile(excludedFile, []byte(excludedContent), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	runtimeDir := filepath.Join(tempDir, ".hypernexus", "edge-cdp-profile")
+	if err := os.MkdirAll(runtimeDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	runtimeFile := filepath.Join(runtimeDir, "ext.js")
+	runtimeContent := "function HiddenSymbol() {}\n"
+	if err := os.WriteFile(runtimeFile, []byte(runtimeContent), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	rgs := NewRepoGraphService(tempDir)
+	if _, err := rgs.Build(context.Background()); err != nil {
+		t.Fatalf("Build failed: %v", err)
+	}
+
+	if defs := rgs.FindDefinitions("HiddenSymbol"); len(defs) != 0 {
+		t.Errorf("expected HiddenSymbol from .hypernexus runtime state to be skipped, got %d definitions", len(defs))
+	}
+	if defs := rgs.FindDefinitions("RootSymbol"); len(defs) != 1 {
+		t.Errorf("expected RootSymbol to be indexed, got %d definitions", len(defs))
+	}
+	if defs := rgs.FindDefinitions("ExcludedSymbol"); len(defs) != 0 {
+		t.Errorf("expected ExcludedSymbol from node_modules to be skipped, got %d definitions", len(defs))
+	}
+}
+func TestRepoGraphBuildIndexesBeyondOldFileCap(t *testing.T) {
+	tempDir := t.TempDir()
+	for i := 0; i < 600; i++ {
+		f := filepath.Join(tempDir, fmt.Sprintf("gen%03d.go", i))
+		content := fmt.Sprintf("package gen\nfunc Gen%03d() {}\n", i)
+		if err := os.WriteFile(f, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rgs := NewRepoGraphService(tempDir)
+	graph, err := rgs.Build(context.Background())
+	if err != nil {
+		t.Fatalf("Build failed: %v", err)
+	}
+	if graph.Stats.TotalFiles != 600 {
+		t.Errorf("expected 600 files indexed (old cap was 500), got %d", graph.Stats.TotalFiles)
+	}
+}
+
+func TestRepoGraphSearchRankingAndSummary(t *testing.T) {
+	tempDir := t.TempDir()
+	src := `package demo
+func zzzServerHelper() {}
+func handleServerRoute() {}
+func Server() {}
+func ServerInit() {}
+`
+	if err := os.WriteFile(filepath.Join(tempDir, "demo.go"), []byte(src), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	rgs := NewRepoGraphService(tempDir)
+	before := rgs.GetSummary()
+	if before.Ready {
+		t.Fatalf("expected Ready=false before Build, got %+v", before)
+	}
+
+	if _, err := rgs.Build(context.Background()); err != nil {
+		t.Fatalf("Build failed: %v", err)
+	}
+
+	after := rgs.GetSummary()
+	if !after.Ready || after.BuiltAt == nil || after.Stats.TotalFiles != 1 || after.Stats.TotalFunctions != 4 {
+		t.Fatalf("unexpected summary after Build: %+v", after)
+	}
+
+	// Exact match ("Server") must rank #1 even when limit=1, ahead of prefix
+	// ("ServerInit") and substring ("handleServerRoute", "zzzServerHelper").
+	top1 := rgs.SearchSymbols("Server", 1)
+	if len(top1) != 1 || top1[0].Name != "Server" {
+		t.Fatalf("expected exact match 'Server' at rank 1, got %+v", top1)
+	}
+
+	top2 := rgs.SearchSymbols("server", 2)
+	if len(top2) != 2 || top2[0].Name != "Server" || top2[1].Name != "ServerInit" {
+		t.Fatalf("expected ['Server', 'ServerInit'] ranking, got %+v", top2)
+	}
+}
+
+func TestRepoGraphFindReferencesRealSourceFiles(t *testing.T) {
+	tempDir := t.TempDir()
+	defSrc := `package demo
+
+func NormalizeQuery(q string) string {
+	return q
+}
+`
+	callSrc := `package demo
+
+// NormalizeQuery comment should be ignored
+func ExecuteSearch(raw string) string {
+	cleaned := NormalizeQuery(raw)
+	return cleaned
+}
+`
+	if err := os.WriteFile(filepath.Join(tempDir, "def.go"), []byte(defSrc), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tempDir, "caller.go"), []byte(callSrc), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	rgs := NewRepoGraphService(tempDir)
+	if _, err := rgs.Build(context.Background()); err != nil {
+		t.Fatalf("Build failed: %v", err)
+	}
+
+	refs := rgs.FindReferences("NormalizeQuery")
+	if len(refs) != 1 {
+		t.Fatalf("expected 1 non-definition, non-comment call-site reference, got %d: %+v", len(refs), refs)
+	}
+	if refs[0].Path != "caller.go" || refs[0].Name != "ExecuteSearch" || refs[0].LineStart != 5 {
+		t.Fatalf("unexpected reference node: %+v", refs[0])
 	}
 }

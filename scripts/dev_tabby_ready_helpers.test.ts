@@ -204,7 +204,7 @@ describe('isDirectExecution', () => {
             {
                 id: 'browser-extension-chromium',
                 label: 'browser extension Chromium bundle',
-                artifactPath: 'apps/tormentnexus-extension/dist-chromium',
+                artifactPath: 'apps/nexus-extension/dist-chromium',
                 ready: true,
                 missingFiles: [],
                 requiredFiles: ['background.js', 'manifest.json'],
@@ -212,7 +212,7 @@ describe('isDirectExecution', () => {
             {
                 id: 'browser-extension-firefox',
                 label: 'browser extension Firefox bundle',
-                artifactPath: 'apps/tormentnexus-extension/dist-firefox',
+                artifactPath: 'apps/nexus-extension/dist-firefox',
                 ready: false,
                 missingFiles: ['background.js'],
                 requiredFiles: ['background.js', 'manifest.json'],

@@ -1,91 +1,82 @@
+import { resolveNexusMemory, type NexusMemoryState } from "@/lib/nexus-memory";
 export interface SystemStartupStatusInput {
-    status?: string;
-    ready?: boolean;
-    uptime?: number;
-    summary?: string;
-    runtime?: {
-        nodeEnv?: string | null;
-        platform?: string | null;
-        version?: string | null;
-    };
-    checks?: {
-        mcpAggregator?: {
-            ready?: boolean;
-            liveReady?: boolean;
-            residentReady?: boolean;
-            connectedCount?: number;
-            residentConnectedCount?: number;
-            warmingServerCount?: number;
-            failedWarmupServerCount?: number;
-            persistedServerCount?: number;
-            persistedToolCount?: number;
-            configuredServerCount?: number;
-            advertisedServerCount?: number;
-            advertisedToolCount?: number;
-            advertisedAlwaysOnServerCount?: number;
-            advertisedAlwaysOnToolCount?: number;
-            inventoryReady?: boolean;
-            warmupInProgress?: boolean;
-        };
-        configSync?: {
-            ready?: boolean;
-            status?: {
-                inProgress?: boolean;
-                lastServerCount?: number;
-                lastToolCount?: number;
-            } | null;
-        };
-        sessionSupervisor?: {
-            ready?: boolean;
-            sessionCount?: number;
-            restore?: {
-                restoredSessionCount?: number;
-                autoResumeCount?: number;
-            } | null;
-        };
-        memory?: {
-            ready?: boolean;
-            initialized?: boolean;
-            claudeMem?: {
-                ready?: boolean;
-                enabled?: boolean;
-                storeExists?: boolean;
-                storePath?: string | null;
-                totalEntries?: number;
-                sectionCount?: number;
-                defaultSectionCount?: number;
-                presentDefaultSectionCount?: number;
-                missingSections?: string[];
-                lastUpdatedAt?: string | null;
-            };
-            tormentnexus?: {
-                ready?: boolean;
-                enabled?: boolean;
-                storeExists?: boolean;
-                storePath?: string | null;
-                totalEntries?: number;
-                sectionCount?: number;
-                defaultSectionCount?: number;
-                presentDefaultSectionCount?: number;
-                missingSections?: string[];
-                lastUpdatedAt?: string | null;
-            };
-        };
-        extensionBridge?: {
-            ready?: boolean;
-            acceptingConnections?: boolean;
-            clientCount?: number;
-            hasConnectedClients?: boolean;
-        };
-        executionEnvironment?: {
-            ready?: boolean;
-            preferredShellLabel?: string | null;
-            shellCount?: number;
-            verifiedShellCount?: number;
-            toolCount?: number;
-            verifiedToolCount?: number;
-        };
-    };
+	status?: string;
+	ready?: boolean;
+	uptime?: number;
+	summary?: string;
+	runtime?: {
+		nodeEnv?: string | null;
+		platform?: string | null;
+		version?: string | null;
+	};
+	checks?: {
+		mcpAggregator?: {
+			ready?: boolean;
+			liveReady?: boolean;
+			residentReady?: boolean;
+			connectedCount?: number;
+			residentConnectedCount?: number;
+			warmingServerCount?: number;
+			failedWarmupServerCount?: number;
+			persistedServerCount?: number;
+			persistedToolCount?: number;
+			configuredServerCount?: number;
+			advertisedServerCount?: number;
+			advertisedToolCount?: number;
+			advertisedAlwaysOnServerCount?: number;
+			advertisedAlwaysOnToolCount?: number;
+			inventoryReady?: boolean;
+			warmupInProgress?: boolean;
+		};
+		configSync?: {
+			ready?: boolean;
+			status?: {
+				inProgress?: boolean;
+				lastServerCount?: number;
+				lastToolCount?: number;
+			} | null;
+		};
+		sessionSupervisor?: {
+			ready?: boolean;
+			sessionCount?: number;
+			restore?: {
+				restoredSessionCount?: number;
+				autoResumeCount?: number;
+			} | null;
+		};
+		memory?: {
+			ready?: boolean;
+			initialized?: boolean;
+			claudeMem?: {
+				ready?: boolean;
+				enabled?: boolean;
+				storeExists?: boolean;
+				storePath?: string | null;
+				totalEntries?: number;
+				sectionCount?: number;
+				defaultSectionCount?: number;
+				presentDefaultSectionCount?: number;
+				missingSections?: string[];
+				lastUpdatedAt?: string | null;
+			};
+			nexus?: NexusMemoryState;
+			tormentnexus?: NexusMemoryState;
+		};
+		extensionBridge?: {
+			ready?: boolean;
+			acceptingConnections?: boolean;
+			clientCount?: number;
+			hasConnectedClients?: boolean;
+		};
+		executionEnvironment?: {
+			ready?: boolean;
+			preferredShellLabel?: string | null;
+			shellCount?: number;
+			verifiedShellCount?: number;
+			toolCount?: number;
+			verifiedToolCount?: number;
+		};
+	};
 }
 
 export interface SystemStartupCheckRow {
@@ -374,9 +365,11 @@ function getExecutionEnvironmentDetail(startupStatus: SystemStartupStatusInput):
     return `${execution?.verifiedShellCount ?? 0}/${execution?.shellCount ?? 0} verified shells`;
 }
 
-function getMemoryContextDetail(startupStatus: SystemStartupStatusInput): string {
-    const memory = startupStatus.checks?.memory;
-    const claudeMem = memory?.tormentnexus || memory?.claudeMem;
+function getMemoryContextDetail(
+	startupStatus: SystemStartupStatusInput,
+): string {
+	const memory = startupStatus.checks?.memory;
+	const claudeMem = resolveNexusMemory(memory) ?? memory?.claudeMem;
 
     if (memory?.ready) {
         if (claudeMem?.enabled) {
@@ -395,11 +388,13 @@ function getMemoryContextDetail(startupStatus: SystemStartupStatusInput): string
             return 'Memory manager is initialized, but tormentnexus store has not been created yet';
         }
 
-        const presentSectionCount = Number(claudeMem.presentDefaultSectionCount ?? 0);
-        const defaultSectionCount = Number(claudeMem.defaultSectionCount ?? 0);
-        if (defaultSectionCount > 0 && presentSectionCount < defaultSectionCount) {
-            return `Memory manager is initialized, but tormentnexus is still seeding default sections (${presentSectionCount}/${defaultSectionCount} present)`;
-        }
+		const presentSectionCount = Number(
+			claudeMem.presentDefaultSectionCount ?? 0,
+		);
+		const defaultSectionCount = Number(claudeMem.defaultSectionCount ?? 0);
+		if (defaultSectionCount > 0 && presentSectionCount < defaultSectionCount) {
+			return `Memory manager is initialized, but Nexus is still seeding default sections (${presentSectionCount}/${defaultSectionCount} present)`;
+		}
 
         return 'Memory manager is initialized, but tormentnexus readiness is still pending';
     }

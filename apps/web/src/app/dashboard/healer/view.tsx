@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
-import { useHealerStream } from '@tormentnexus/ui';
+import React, { useEffect, useState } from 'react';
+import { useHealerStream } from '@hypernexus/ui';
+import {
 import { trpc } from '@/utils/trpc';
-import { 
     Shield, 
     Heart, 
     Zap, 
@@ -22,11 +22,41 @@ export default function HealerDashboard() {
     const { events, isLoading: isStreamLoading } = useHealerStream();
     const [limit, setLimit] = useState(30);
 
-    // Fetch persistent L2 Vault records via tRPC
-    const { data: vaultRecords, isLoading: isVaultLoading, refetch: refetchVault } = trpc.healer.vaultRecords.useQuery(
-        { limit },
-        { refetchInterval: 5000 } // Keep in sync every 5s
-    );
+    // Fetch persistent L2 Vault records via REST: tRPC
+    // healer.vaultRecords is not supported natively (-32601). The
+    // recent agent-memory endpoint serves the same L2 records; map its
+    // camelCase fields onto the PascalCase shape this panel renders.
+    const [vaultRecords, setVaultRecords] = useState<any[]>([]);
+    const [isVaultLoading, setIsVaultLoading] = useState(false);
+
+    const refetchVault = React.useCallback(async () => {
+        setIsVaultLoading(true);
+        try {
+            const r = await fetch(`/api/go/api/agent-memory/recent?limit=${limit}`);
+            const body = await r.json().catch(() => null);
+            const entries = (body?.data ?? []) as Array<Record<string, any>>;
+            setVaultRecords(
+                entries.map((e) => ({
+                    Importance: typeof e.importance === "number" ? e.importance : 0.5,
+                    HeatScore: typeof e.heatScore === "number" ? e.heatScore : typeof e.accessCount === "number" ? Math.min(100, e.accessCount * 10) : 50,
+                    Type: e.type ?? e.memory_type ?? e.category ?? "Vault",
+                    CreatedAt: e.createdAt ?? e.created_at ?? Date.now(),
+                    Content: typeof e.content === "string" ? e.content : JSON.stringify(e.content ?? ""),
+                    SessionID: e.session_id ?? e.sessionId ?? "",
+                })),
+            );
+        } catch {
+            setVaultRecords([]);
+        } finally {
+            setIsVaultLoading(false);
+        }
+    }, [limit]);
+
+    useEffect(() => {
+        void refetchVault();
+        const t = setInterval(() => void refetchVault(), 5000);
+        return () => clearInterval(t);
+    }, [refetchVault]);
 
     // Derive active streams
     const history = events || [];

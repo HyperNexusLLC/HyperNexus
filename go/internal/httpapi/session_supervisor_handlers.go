@@ -14,6 +14,17 @@ import (
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/supervisor"
 )
 
+// writeSupervisorLocalError maps a native supervisor error to an HTTP
+// status: a missing session is a client 404 (retrying can never succeed),
+// while a spawn/runtime failure stays 503.
+func writeSupervisorLocalError(w http.ResponseWriter, err error) {
+	status := http.StatusServiceUnavailable
+	if strings.Contains(err.Error(), "not found") {
+		status = http.StatusNotFound
+	}
+	writeJSON(w, status, map[string]any{"success": false, "error": err.Error()})
+}
+
 func (s *Server) handleSupervisorSessionList(w http.ResponseWriter, r *http.Request) {
 	var result any
 	upstreamBase, err := s.callUpstreamJSON(r.Context(), "session.list", nil, &result)
@@ -121,6 +132,11 @@ func (s *Server) handleSupervisorSessionCreate(w http.ResponseWriter, r *http.Re
 	args := stringArray(payload["args"])
 	if command == "" {
 		command, args = defaultLocalSessionCommand(cliType, args)
+	} else if len(args) == 0 {
+		// Accept shell-style command strings ("codex --full-auto") like
+		// every terminal does; otherwise the supervisor tries to exec a
+		// binary literally named with the flags included.
+		command, args = splitShellCommand(command)
 	}
 	session, createErr := s.supervisorManager.CreateSessionWithOptions(supervisor.CreateSessionOptions{
 		ID:                  strings.TrimSpace(stringValue(payload["id"])),
@@ -180,7 +196,7 @@ func (s *Server) handleSupervisorSessionStart(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if err := s.supervisorManager.StartSession(context.WithoutCancel(r.Context()), sessionID); err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": err.Error()})
+		writeSupervisorLocalError(w, err)
 		return
 	}
 	session, _ := s.supervisorManager.GetSession(sessionID)
@@ -222,7 +238,7 @@ func (s *Server) handleSupervisorSessionStop(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if err := s.supervisorManager.StopSessionWithOptions(sessionID, localOptionalBool(payload, "force", false)); err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": err.Error()})
+		writeSupervisorLocalError(w, err)
 		return
 	}
 	session, _ := s.supervisorManager.GetSession(sessionID)
@@ -264,7 +280,7 @@ func (s *Server) handleSupervisorSessionRestart(w http.ResponseWriter, r *http.R
 		return
 	}
 	if err := s.supervisorManager.RestartSession(context.WithoutCancel(r.Context()), sessionID); err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": err.Error()})
+		writeSupervisorLocalError(w, err)
 		return
 	}
 	session, _ := s.supervisorManager.GetSession(sessionID)
@@ -372,7 +388,7 @@ func (s *Server) handleSupervisorSessionExecuteShell(w http.ResponseWriter, r *h
 	}
 	session, ok := s.supervisorManager.GetSession(sessionID)
 	if !ok {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": "session not found in native Go supervisor state"})
+		writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "error": "session not found in native Go supervisor state"})
 		return
 	}
 
@@ -461,7 +477,7 @@ func (s *Server) handleSupervisorSessionAttachInfo(w http.ResponseWriter, r *htt
 
 	attachInfo, localErr := s.supervisorManager.GetAttachInfo(sessionID)
 	if localErr != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": localErr.Error()})
+		writeSupervisorLocalError(w, localErr)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -501,7 +517,10 @@ func (s *Server) handleSupervisorSessionHealth(w http.ResponseWriter, r *http.Re
 
 	health, localErr := s.supervisorManager.GetSessionHealth(sessionID)
 	if localErr != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": localErr.Error()})
+		// A missing session is a client-visible 404, not a 503: 503 tells
+		// monitors the service is down and invites retries that can never
+		// succeed for an id that does not exist.
+		writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "error": localErr.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -670,8 +689,46 @@ func (s *Server) handleSupervisorSessionRestore(w http.ResponseWriter, r *http.R
 	})
 }
 
+// splitShellCommand splits a shell-style command string into the binary
+// and its arguments, honoring single/double quotes. It intentionally does
+// not expand variables or globs — session commands stay explicit argv.
+func splitShellCommand(command string) (string, []string) {
+	var parts []string
+	var current strings.Builder
+	var quote rune
+	flush := func() {
+		if current.Len() > 0 {
+			parts = append(parts, current.String())
+			current.Reset()
+		}
+	}
+	for _, r := range command {
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				current.WriteRune(r)
+			}
+		case r == '\'' || r == '"':
+			quote = r
+		case r == ' ' || r == '\t':
+			flush()
+		default:
+			current.WriteRune(r)
+		}
+	}
+	flush()
+	if len(parts) == 0 {
+		return strings.TrimSpace(command), nil
+	}
+	return parts[0], parts[1:]
+}
+
 func defaultLocalSessionCommand(cliType string, providedArgs []string) (string, []string) {
 	switch strings.TrimSpace(cliType) {
+	case "claude-code":
+		return "claude", append([]string(nil), providedArgs...)
 	case "factory-droid":
 		return "droid", append([]string(nil), providedArgs...)
 	default:
@@ -820,4 +877,3 @@ func (s *Server) handleSupervisorSessionRestoreImported(w http.ResponseWriter, r
 		},
 	})
 }
-

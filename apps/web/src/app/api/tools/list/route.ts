@@ -1,3 +1,4 @@
+import { nexusEnv } from "@/lib/nexus-env";
 import { NextResponse } from "next/server";
 
 interface ToolInfo {
@@ -15,7 +16,7 @@ interface ToolInfo {
  */
 export async function GET() {
 	const TN_KERNEL =
-		process.env.TORMENTNEXUS_TN_KERNEL_URL || "http://127.0.0.1:7778";
+		nexusEnv("TN_KERNEL_URL") || "http://127.0.0.1:7778";
 
 	// Try the live kernel first
 	try {

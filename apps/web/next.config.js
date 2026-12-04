@@ -1,9 +1,31 @@
 const isDev = process.env.NODE_ENV === "development";
 const isWin = typeof process !== 'undefined' && process.platform === 'win32';
 const isExport = process.env.NEXT_EXPORT === "true";
+const edition = process.env.HN_EDITION?.trim().toLowerCase() || "hypernexus";
+const legacyBrand = ["torment", "nexus"].join("");
+
+if (!["hypernexus", "corporate", legacyBrand].includes(edition)) {
+	throw new Error("HN_EDITION must select hypernexus or tormentnexus");
+}
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+	env: {
+		NEXT_PUBLIC_HN_EDITION: edition === legacyBrand
+			? "tormentnexus"
+			: "hypernexus",
+	},
+	...(!isExport && {
+	async redirects() {
+		return [
+			{
+				source: `/dashboard/mcp/${legacyBrand}`,
+				destination: "/dashboard/mcp/nexus",
+				permanent: false,
+			},
+		];
+	},
+	}),
 	// Skip static generation for pages that need runtime data
 	output: isExport ? "export" : "standalone",
 	distDir: isExport ? "out" : (isDev ? ".next-dev" : ".next-build"),

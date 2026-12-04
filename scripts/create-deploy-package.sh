@@ -16,7 +16,7 @@ echo ""
 echo "[1/4] Verifying build artifacts..."
 if [ ! -f "$PROJECT_DIR/bin/hypernexus.exe" ] && [ ! -f "$PROJECT_DIR/bin/hypernexus" ]; then
     echo "Building Go kernel..."
-    (cd "$PROJECT_DIR/go" && go build -ldflags "-s -w" -buildvcs=false -o ../bin/hypernexus ./cmd/tormentnexus)
+    (cd "$PROJECT_DIR/go" && go build -ldflags "-s -w" -buildvcs=false -o ../bin/hypernexus ./cmd/nexus)
 fi
 if [ ! -d "$PROJECT_DIR/apps/web/.next-build/standalone" ]; then
     echo "ERROR: Dashboard standalone build not found. Run 'cd apps/web && pnpm run build'"

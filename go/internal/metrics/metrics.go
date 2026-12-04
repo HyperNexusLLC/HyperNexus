@@ -7,8 +7,11 @@
 package metrics
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"sync"
@@ -62,6 +65,49 @@ type DownsampledBucket struct {
 	ValueAvg float64 `json:"value_avg"`
 }
 
+// TimelineResult is the response shape for getTimeline.
+type TimelineResult struct {
+	WindowMs   int64                    `json:"windowMs"`
+	Buckets    int                      `json:"buckets"`
+	MetricType string                   `json:"metricType"`
+	Series     []DownsampledBucket      `json:"series"`
+	Counts     map[string]float64       `json:"counts"`
+	Averages   map[string]float64       `json:"averages"`
+}
+
+// RoutingEvent records a single model/tool routing decision.
+type RoutingEvent struct {
+	Timestamp   int64             `json:"timestamp"`
+	RequestID   string            `json:"requestId,omitempty"`
+	Provider    string            `json:"provider,omitempty"`
+	Model       string            `json:"model,omitempty"`
+	ToolName    string            `json:"toolName,omitempty"`
+	Strategy    string            `json:"strategy,omitempty"`
+	LatencyMs   float64           `json:"latencyMs,omitempty"`
+	Success     bool              `json:"success"`
+	Error       string            `json:"error,omitempty"`
+	TokenInput  int               `json:"tokenInput,omitempty"`
+	TokenOutput int               `json:"tokenOutput,omitempty"`
+	Tags        map[string]string `json:"tags,omitempty"`
+}
+
+// ProviderUsage aggregates routing outcomes for one provider.
+type ProviderUsage struct {
+	Provider     string   `json:"provider"`
+	RequestCount int      `json:"requestCount"`
+	SuccessCount int      `json:"successCount"`
+	ErrorCount   int      `json:"errorCount"`
+	AvgLatencyMs float64  `json:"avgLatencyMs"`
+	TotalCostUsd float64  `json:"totalCostUsd"`
+	TokenCount   int      `json:"tokenCount"`
+	Models       []string `json:"models"`
+	LastUsedAt   int64    `json:"lastUsedAt"`
+	Status       string   `json:"status"`
+	// Legacy fields kept for older dashboard payloads.
+	Requests int     `json:"requests"`
+	Cost     float64 `json:"cost"`
+}
+
 // labeledValue stores a metric value with optional labels.
 type labeledValue struct {
 	value  float64
@@ -75,6 +121,11 @@ type MetricsService struct {
 	// Legacy event stream
 	events    []MetricEvent
 	maxEvents int
+
+	// Routing history ring buffer
+	routing     []RoutingEvent
+	maxRouting  int
+	persistPath string
 
 	// Typed metric storage
 	counters      map[string]*labeledValue
@@ -101,6 +152,8 @@ func GetMetricsService() *MetricsService {
 	inst := &MetricsService{
 		events:     make([]MetricEvent, 0, 10000),
 		maxEvents:  10000,
+		routing:    make([]RoutingEvent, 0, 500),
+		maxRouting: 500,
 		counters:   make(map[string]*labeledValue),
 		gauges:     make(map[string]*labeledValue),
 		histograms: make(map[string][]float64),
@@ -117,6 +170,8 @@ func NewMetricsService() *MetricsService {
 	return &MetricsService{
 		events:     make([]MetricEvent, 0, 10000),
 		maxEvents:  10000,
+		routing:    make([]RoutingEvent, 0, 500),
+		maxRouting: 500,
 		counters:   make(map[string]*labeledValue),
 		gauges:     make(map[string]*labeledValue),
 		histograms: make(map[string][]float64),
@@ -135,8 +190,11 @@ func (ms *MetricsService) IncCounter(name string, value float64, labels map[stri
 		ms.counters[key] = lv
 	}
 	lv.value += value
+	newVal := lv.value
 	ms.mu.Unlock()
-	ms.emitCallback(name, "counter", lv.value, labels)
+	// Emit the value captured under the lock: reading lv.value here
+	// raced the next locked increment (found by go test -race).
+	ms.emitCallback(name, "counter", newVal, labels)
 }
 
 func (ms *MetricsService) GetCounter(name string, labels map[string]string) float64 {
@@ -183,8 +241,9 @@ func (ms *MetricsService) IncGauge(name string, value float64, labels map[string
 		ms.gauges[key] = lv
 	}
 	lv.value += value
+	newVal := lv.value
 	ms.mu.Unlock()
-	ms.emitCallback(name, "gauge", lv.value, labels)
+	ms.emitCallback(name, "gauge", newVal, labels)
 }
 
 func (ms *MetricsService) DecGauge(name string, value float64, labels map[string]string) {
@@ -407,6 +466,225 @@ func (ms *MetricsService) GetStats(windowMs int64) *StatsResult {
 	}
 }
 
+// GetTimeline returns a downsampled series for the window, optionally filtered by metric type.
+func (ms *MetricsService) GetTimeline(windowMs int64, buckets int, metricType string) *TimelineResult {
+	if windowMs <= 0 {
+		windowMs = 3600000
+	}
+	if buckets <= 0 {
+		buckets = 60
+	}
+	now := time.Now().UnixMilli()
+	cutoff := now - windowMs
+
+	ms.mu.RLock()
+	var relevant []MetricEvent
+	for _, e := range ms.events {
+		if e.Timestamp <= cutoff {
+			continue
+		}
+		if metricType != "" && metricType != "all" && e.Type != metricType {
+			continue
+		}
+		relevant = append(relevant, e)
+	}
+	ms.mu.RUnlock()
+
+	counts := make(map[string]float64)
+	sums := make(map[string]float64)
+	typeCounts := make(map[string]int)
+	for _, e := range relevant {
+		counts[e.Type] += e.Value
+		sums[e.Type] += e.Value
+		typeCounts[e.Type]++
+	}
+	averages := make(map[string]float64)
+	for k, sum := range sums {
+		averages[k] = sum / float64(typeCounts[k])
+	}
+
+	series := ms.downsample(relevant, buckets)
+	if series == nil {
+		series = []DownsampledBucket{}
+	}
+
+	return &TimelineResult{
+		WindowMs:   windowMs,
+		Buckets:    buckets,
+		MetricType: metricType,
+		Series:     series,
+		Counts:     counts,
+		Averages:   averages,
+	}
+}
+
+// SetRoutingPersistence enables disk-backed routing history at path and loads
+// any existing ring. An empty path disables persistence.
+func (ms *MetricsService) SetRoutingPersistence(path string) {
+	ms.mu.Lock()
+	ms.persistPath = path
+	ms.mu.Unlock()
+	if path == "" {
+		return
+	}
+	ms.loadRoutingFrom(path)
+}
+
+func (ms *MetricsService) loadRoutingFrom(path string) {
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 {
+		return
+	}
+	var events []RoutingEvent
+	if err := json.Unmarshal(data, &events); err != nil {
+		return
+	}
+	ms.mu.Lock()
+	if ms.maxRouting <= 0 {
+		ms.maxRouting = 500
+	}
+	if len(events) > ms.maxRouting {
+		events = events[len(events)-ms.maxRouting:]
+	}
+	ms.routing = append(ms.routing, events...)
+	if len(ms.routing) > ms.maxRouting {
+		ms.routing = ms.routing[len(ms.routing)-ms.maxRouting:]
+	}
+	ms.mu.Unlock()
+}
+
+func (ms *MetricsService) saveRouting() {
+	ms.mu.RLock()
+	path := ms.persistPath
+	events := make([]RoutingEvent, len(ms.routing))
+	copy(events, ms.routing)
+	ms.mu.RUnlock()
+	if path == "" {
+		return
+	}
+	data, err := json.Marshal(events)
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, path)
+}
+
+// RecordRouting appends a routing decision to the local history buffer.
+func (ms *MetricsService) RecordRouting(ev RoutingEvent) {
+	if ev.Timestamp == 0 {
+		ev.Timestamp = time.Now().UnixMilli()
+	}
+	ms.mu.Lock()
+	ms.routing = append(ms.routing, ev)
+	if ms.maxRouting <= 0 {
+		ms.maxRouting = 500
+	}
+	if len(ms.routing) > ms.maxRouting {
+		ms.routing = ms.routing[len(ms.routing)-ms.maxRouting:]
+	}
+	ms.mu.Unlock()
+	ms.saveRouting()
+}
+
+// ProviderBreakdown aggregates routing history per provider (newest data wins).
+func (ms *MetricsService) ProviderBreakdown() []ProviderUsage {
+	ms.mu.RLock()
+	events := make([]RoutingEvent, len(ms.routing))
+	copy(events, ms.routing)
+	ms.mu.RUnlock()
+
+	type agg struct {
+		usage  ProviderUsage
+		models map[string]struct{}
+		latSum float64
+		latN   int
+	}
+	byProvider := make(map[string]*agg)
+	order := make([]string, 0)
+	for _, ev := range events {
+		name := ev.Provider
+		if name == "" {
+			name = "unknown"
+		}
+		a := byProvider[name]
+		if a == nil {
+			a = &agg{
+				usage:  ProviderUsage{Provider: name, Status: "ok", Models: []string{}},
+				models: make(map[string]struct{}),
+			}
+			byProvider[name] = a
+			order = append(order, name)
+		}
+		a.usage.RequestCount++
+		a.usage.Requests++
+		if ev.Success {
+			a.usage.SuccessCount++
+		} else {
+			a.usage.ErrorCount++
+			a.usage.Status = "degraded"
+		}
+		if ev.LatencyMs > 0 {
+			a.latSum += ev.LatencyMs
+			a.latN++
+		}
+		if ev.Model != "" {
+			a.models[ev.Model] = struct{}{}
+		}
+		a.usage.TokenCount += ev.TokenInput + ev.TokenOutput
+		if ev.Timestamp > a.usage.LastUsedAt {
+			a.usage.LastUsedAt = ev.Timestamp
+		}
+	}
+
+	out := make([]ProviderUsage, 0, len(order))
+	for _, name := range order {
+		a := byProvider[name]
+		if a.latN > 0 {
+			a.usage.AvgLatencyMs = a.latSum / float64(a.latN)
+		}
+		models := make([]string, 0, len(a.models))
+		for m := range a.models {
+			models = append(models, m)
+		}
+		sort.Strings(models)
+		a.usage.Models = models
+		out = append(out, a.usage)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].RequestCount > out[j].RequestCount
+	})
+	return out
+}
+
+// GetRoutingHistory returns up to limit recent routing events (newest first).
+func (ms *MetricsService) GetRoutingHistory(limit int) []RoutingEvent {
+	if limit <= 0 {
+		limit = 50
+	}
+	ms.mu.RLock()
+	defer ms.mu.RUnlock()
+	n := len(ms.routing)
+	if n == 0 {
+		return []RoutingEvent{}
+	}
+	start := n - limit
+	if start < 0 {
+		start = 0
+	}
+	out := make([]RoutingEvent, 0, n-start)
+	for i := n - 1; i >= start; i-- {
+		out = append(out, ms.routing[i])
+	}
+	return out
+}
+
 // StartMonitoring begins periodic system metrics collection.
 func (ms *MetricsService) StartMonitoring(intervalMs int64) {
 	if intervalMs <= 0 {
@@ -449,6 +727,7 @@ func (ms *MetricsService) Reset() {
 	ms.gauges = make(map[string]*labeledValue)
 	ms.histograms = make(map[string][]float64)
 	ms.events = nil
+	ms.routing = nil
 	ms.mu.Unlock()
 }
 

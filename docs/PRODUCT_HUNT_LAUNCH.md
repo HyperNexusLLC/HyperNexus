@@ -1,5 +1,7 @@
 # HyperNexus — Product Hunt Launch Kit
 
+> 🛑 **OUTREACH HOLD (owner direction 2026-11-27; consensus 2026-12-01)** — do NOT launch. Prepared kit only; launch only when Robert directs.
+
 ## Product Info
 
 - **Name:** HyperNexus

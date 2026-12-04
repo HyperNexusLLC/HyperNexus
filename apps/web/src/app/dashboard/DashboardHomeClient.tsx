@@ -272,14 +272,17 @@ function DashboardHomeClientContent() {
 		return [];
 	}, [trpcReachable, serversQuery.data, goData.servers]);
 
-	// ── Traffic: tRPC only (TN Kernel doesn't track traffic yet) ──
+	// ── Traffic: tRPC → Go fallback → empty ──
 	const traffic = useMemo<DashboardTrafficSummary[]>(
 		() => {
-			const data = trafficQuery.data;
+			const data =
+				trpcReachable && trafficQuery.data
+					? trafficQuery.data
+					: goData.traffic;
 			if (!Array.isArray(data)) return [];
 			return [...data].sort((left, right) => right.timestamp - left.timestamp);
 		},
-		[trafficQuery.data],
+		[trpcReachable, trafficQuery.data, goData.traffic],
 	);
 
 	// ── Providers: tRPC → Go fallback → empty ──
@@ -317,8 +320,13 @@ function DashboardHomeClientContent() {
 
 	// ── Healer Status: derived from healer history and vault queries ──
 	const healerStatus = useMemo<DashboardHealerSummary>(() => {
-		const history = (healerHistoryQuery.data ?? []) as any[];
-		const vaultRecordCount = (healerVaultCountQuery.data as number) ?? 0;
+		const history = (healerHistoryQuery.data ??
+			goData.healerHistory ??
+			[]) as any[];
+		const vaultRecordCount =
+			(healerVaultCountQuery.data as number | undefined) ??
+			goData.healerVaultCount ??
+			0;
 		const activePathogens = history.filter((e: any) => !e.success).length;
 		const resolvedCount = history.filter((e: any) => e.success).length;
 		const total = activePathogens + resolvedCount;
@@ -332,7 +340,9 @@ function DashboardHomeClientContent() {
 					).toLocaleString()
 				: null;
 		const isLive =
-			healerHistoryQuery.isSuccess || healerVaultCountQuery.isSuccess;
+			healerHistoryQuery.isSuccess ||
+			healerVaultCountQuery.isSuccess ||
+			goData.healerHistory.length > 0;
 		return {
 			activePathogens,
 			resolvedCount,
@@ -346,6 +356,8 @@ function DashboardHomeClientContent() {
 		healerVaultCountQuery.data,
 		healerHistoryQuery.isSuccess,
 		healerVaultCountQuery.isSuccess,
+		goData.healerHistory,
+		goData.healerVaultCount,
 	]);
 
 	const renderActiveTab = () => {

@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 export default function RedirectPage() {
     const router = useRouter();
     useEffect(() => {
-        router.replace('/dashboard?tab=billing');
+        router.replace('/dashboard#governance-billing');
     }, [router]);
     return null;
 }

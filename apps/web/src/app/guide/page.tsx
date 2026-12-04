@@ -1,13 +1,14 @@
 "use client";
 import React from 'react';
 import Link from 'next/link';
+import { productBrand } from '@/lib/product-brand';
 
 export default function GuidePage() {
     return (
         <div className="min-h-screen bg-zinc-50 dark:bg-black">
             <header className="bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 px-6 py-4">
                 <div className="max-w-4xl mx-auto flex items-center justify-between">
-                    <h1 className="text-2xl font-bold text-zinc-900 dark:text-white">📚 TormentNexus User Guide</h1>
+                    <h1 className="text-2xl font-bold text-zinc-900 dark:text-white">📚 {productBrand.name} User Guide</h1>
                     <Link href="/" className="text-sm text-blue-500 hover:text-blue-400">← Dashboard</Link>
                 </div>
             </header>
@@ -19,12 +20,10 @@ export default function GuidePage() {
                     <h2 className="text-xl font-bold mb-4">🚀 Quick Start</h2>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="p-4 bg-zinc-50 dark:bg-zinc-800 rounded-lg">
-                            <h3 className="font-bold text-sm mb-2">Access Keys</h3>
-                            <ul className="text-sm text-zinc-600 dark:text-zinc-400 space-y-1">
-                                <li><code className="bg-zinc-200 dark:bg-zinc-700 px-1 rounded">admin</code> - Full access</li>
-                                <li><code className="bg-zinc-200 dark:bg-zinc-700 px-1 rounded">tormentnexus</code> - Full access</li>
-                                <li><span className="text-zinc-500">Press Enter</span> - Dev access</li>
-                            </ul>
+                            <h3 className="font-bold text-sm mb-2">Account access</h3>
+                            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                                <Link href="/login" className="text-blue-500 hover:text-blue-400">Sign in</Link> to access your account.
+                            </p>
                         </div>
                         <div className="p-4 bg-zinc-50 dark:bg-zinc-800 rounded-lg">
                             <h3 className="font-bold text-sm mb-2">Keyboard Shortcuts</h3>

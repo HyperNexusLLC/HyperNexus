@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Geist, Geist_Mono } from "next/font/google";
+import { productBrand } from "../lib/product-brand";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -16,8 +17,8 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "HyperNexus",
-    template: "%s | HyperNexus",
+    default: productBrand.name,
+    template: `%s | ${productBrand.name}`,
   },
   description: "Local AI operations control plane for MCP routing, provider fallback, session supervision, and a unified dashboard.",
 };

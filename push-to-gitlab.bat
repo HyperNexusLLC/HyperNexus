@@ -2,25 +2,15 @@
 echo Pushing all changes to GitLab...
 echo.
 
-REM Stage all changes
+REM Stage changes safely (unstage live kernel DB churn, >100MB DBs, secrets, and Windows NUL)
 git add -A
+git reset HEAD -- catalog.db hypernexus.db .tormentnexus/skills.db data/tormentnexus.db data/provider_metrics.db data/provider_metrics.db.local-backup go/NUL >nul 2>nul
 
-REM Commit with descriptive message
-git commit -m "feat: corporate mode - HyperNexus/HyperNexus dual edition support
+REM Commit with descriptive message (uses latest if uncommitted)
+git diff --cached --quiet || git commit -m "chore: sync workspace and push to GitLab"
 
-- Added branding configuration system (go/internal/config/branding.go)
-- Updated system tray to use dynamic branding
-- Created unified installer supporting both editions (installer/hypernexus.nsi)
-- Added build script for both editions (build-editions.bat)
-- Added corporate mode documentation (docs/corporate-mode.md)
-- Added sample configuration files (config/)
-- Removed GPL license, kept MIT license
-- Updated all references to use GitLab repository (gitlab.com/robertpelloni/HyperNexus)
-- Updated Go module path to GitLab
-- Updated landing pages, scripts, and tools for GitLab"
-
-REM Push to GitLab
-git push origin main
+REM Push to GitLab remote on main branch
+git push gitlab main
 
 echo.
 echo Done!

@@ -308,26 +308,8 @@ func (p *OpenRouterProvider) GenerateText(ctx context.Context, model string, mes
 	return resp, nil
 }
 
-type LMStudioProvider struct {
-	BaseURL string
-}
-
-func (p *LMStudioProvider) GenerateText(ctx context.Context, model string, messages []Message) (*LLMResponse, error) {
-	if p.BaseURL == "" {
-		p.BaseURL = "http://localhost:1234/v1/chat/completions"
-	}
-	oai := &OpenAIProvider{
-		APIKey:  "lm-studio",
-		BaseURL: p.BaseURL,
-	}
-	resp, err := oai.GenerateText(ctx, model, messages)
-	if err != nil {
-		return nil, err
-	}
-	resp.Provider = "lmstudio"
-	return resp, nil
-}
-
+// Local inference is standardized on Ollama (gemma-4-E2B-it-ultra-uncensored-heretic,
+// tag "gemma-4-heretic") on both laptop and Hetzner. LM Studio has been removed.
 type OllamaProvider struct {
 	BaseURL string
 }
@@ -392,8 +374,7 @@ var ProviderPriority = []struct {
 	{"OPENAI_API_KEY", "openai", "gpt-4o", func(k string) Provider { return &OpenAIProvider{APIKey: k} }},
 	{"DEEPSEEK_API_KEY", "deepseek", "deepseek-chat", func(k string) Provider { return &DeepSeekProvider{APIKey: k} }},
 	{"OPENROUTER_API_KEY", "openrouter", "openrouter/free", func(k string) Provider { return &OpenRouterProvider{APIKey: k} }},
-	{"", "lmstudio", "local-model", func(k string) Provider { return &LMStudioProvider{} }},
-	{"", "ollama", "gemma:2b", func(k string) Provider { return &OllamaProvider{} }},
+	{"", "ollama", "gemma-4-heretic", func(k string) Provider { return &OllamaProvider{} }},
 }
 
 type providerSelection struct {
@@ -417,7 +398,40 @@ func resolveProviderSelection() (providerSelection, bool) {
 			}, true
 		}
 	}
+	// Fallback: keyless LOCAL provider (Ollama). Standardized on gemma-4-heretic
+	// (gemma-4-E2B-it-ultra-uncensored-heretic) on both laptop and Hetzner. This is
+	// a LOCAL model with no cloud key and no external failover.
+	for _, entry := range ProviderPriority {
+		if entry.EnvVar != "" { continue }
+		if !localProviderUp(entry.ProviderName) { continue }
+		return providerSelection{
+			EnvVar:       entry.EnvVar,
+			ProviderName: entry.ProviderName,
+			DefaultModel: entry.DefaultModel,
+			Factory:      entry.Factory,
+			APIKey:       "",
+		}, true
+	}
 	return providerSelection{}, false
+}
+
+// localProviderUp does a fast reachability ping against a keyless local provider.
+func localProviderUp(name string) bool {
+	var url string
+	switch name {
+	case "ollama":
+		url = "http://localhost:11434/api/tags"
+	default:
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil { return false }
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil { return false }
+	defer resp.Body.Close()
+	return resp.StatusCode == 200
 }
 
 func AutoRoute(ctx context.Context, messages []Message) (*LLMResponse, error) {
@@ -425,7 +439,10 @@ func AutoRoute(ctx context.Context, messages []Message) (*LLMResponse, error) {
 	if !ok {
 		return nil, fmt.Errorf("no LLM provider configured")
 	}
-	return selection.Factory(selection.APIKey).GenerateText(ctx, selection.DefaultModel, messages)
+	start := time.Now()
+	resp, err := selection.Factory(selection.APIKey).GenerateText(ctx, selection.DefaultModel, messages)
+	recordLLMRouting(selection.ProviderName, selection.DefaultModel, "autoroute", start, resp, err)
+	return resp, err
 }
 
 func AutoRouteWithModel(ctx context.Context, model string, messages []Message) (*LLMResponse, error) {
@@ -436,7 +453,10 @@ func AutoRouteWithModel(ctx context.Context, model string, messages []Message) (
 	if model == "" {
 		model = selection.DefaultModel
 	}
-	return selection.Factory(selection.APIKey).GenerateText(ctx, model, messages)
+	start := time.Now()
+	resp, err := selection.Factory(selection.APIKey).GenerateText(ctx, model, messages)
+	recordLLMRouting(selection.ProviderName, model, "autoroute-model", start, resp, err)
+	return resp, err
 }
 
 func ListConfiguredProviders() []string {

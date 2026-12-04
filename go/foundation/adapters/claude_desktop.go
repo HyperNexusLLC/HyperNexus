@@ -116,10 +116,10 @@ func InjectMCPIntoClaudeDesktop(exePath string) error {
 		Command: normalizedPath,
 		Args:    []string{"mcp"},
 		Env: map[string]string{
-			"HN_EDITION":                 "corporate",
-			"HN_CLOUD_ENDPOINT":          "https://cloud.hypernexus.site",
-			"HN_UPDATE_URL":              "https://releases.hypernexus.site/latest/version.json",
-			"TORMENTNEXUS_WORKSPACE_ROOT": getWorkspaceRoot(),
+			"HN_EDITION":           "corporate",
+			"HN_CLOUD_ENDPOINT":    "https://cloud.hypernexus.site",
+			"HN_UPDATE_URL":        "https://releases.hypernexus.site/latest/version.json",
+			"NEXUS_WORKSPACE_ROOT": getWorkspaceRoot(),
 		},
 	}
 	

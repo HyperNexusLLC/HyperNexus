@@ -195,6 +195,11 @@ func (m *Manager) SetPredictor(predictor *mcp.ToolPredictor) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.monitor = NewConversationMonitor(m, predictor)
+	// The monitor is a ticker loop; test harnesses construct ~200 managers per
+	// run and set HYPERNEXUS_DISABLE_BACKGROUND_SERVICES to skip such loops.
+	if os.Getenv("HYPERNEXUS_DISABLE_BACKGROUND_SERVICES") != "" {
+		return
+	}
 	m.monitor.Start(context.Background())
 }
 
@@ -297,7 +302,7 @@ func (m *Manager) CreateSessionWithOptions(input CreateSessionOptions) (*Supervi
 		Metadata:                  cloneMetadata(input.Metadata),
 		Logs:                      []SessionLogEntry{},
 		health: SessionHealth{
-			Status:              "degraded",
+			Status:              "idle",
 			LastCheck:           now,
 			ConsecutiveFailures: 0,
 			RestartCount:        0,
@@ -350,7 +355,7 @@ func (m *Manager) StartSession(ctx context.Context, id string) error {
 	session.State = StateStarting
 	session.ScheduledRestartAt = 0
 	session.LastError = ""
-	session.health.Status = "degraded"
+	session.health.Status = "starting"
 	session.health.LastCheck = nowMillis()
 	session.health.NextRestartAt = nil
 	session.LastActivityAt = nowMillis()
@@ -429,7 +434,7 @@ func (m *Manager) StopSessionWithOptions(id string, force bool) error {
 	}
 	session.ScheduledRestartAt = 0
 	session.health.NextRestartAt = nil
-	session.health.Status = "degraded"
+	session.health.Status = "stopped"
 	session.health.LastCheck = nowMillis()
 	if session.cmd == nil || session.cmd.Process == nil {
 		session.State = StateStopped
@@ -750,7 +755,7 @@ func (m *Manager) waitForExit(ctx context.Context, id string, cmd *exec.Cmd) {
 		session.manualStop = false
 		session.State = StateStopped
 		session.ScheduledRestartAt = 0
-		session.health.Status = "degraded"
+		session.health.Status = "stopped"
 		session.health.NextRestartAt = nil
 		session.health.ErrorMessage = nil
 		m.appendLogLocked(session, "system", "Process stopped.")
@@ -783,7 +788,7 @@ func (m *Manager) waitForExit(ctx context.Context, id string, cmd *exec.Cmd) {
 	session.State = StateStopped
 	session.ScheduledRestartAt = 0
 	session.LastError = ""
-	session.health.Status = "degraded"
+	session.health.Status = "stopped"
 	session.health.NextRestartAt = nil
 	session.health.ErrorMessage = nil
 	m.appendLogLocked(session, "system", "Process exited cleanly.")
@@ -795,7 +800,7 @@ func (m *Manager) scheduleRestartLocked(session *SupervisedSession, ctx context.
 	restartAt := nowMillis() + m.restartDelay.Milliseconds()
 	session.State = StateRestarting
 	session.ScheduledRestartAt = restartAt
-	session.health.Status = "degraded"
+	session.health.Status = "restarting"
 	session.health.LastCheck = nowMillis()
 	session.health.RestartCount = session.RestartCount
 	session.health.LastRestartAt = int64Pointer(nowMillis())
@@ -1221,7 +1226,12 @@ func defaultRestoredHealthStatus(state SessionState) string {
 	if state == StateRunning {
 		return "healthy"
 	}
-	return "degraded"
+	if state == StateCreated {
+		return "idle"
+	}
+	// Stopped (clean exit or manual stop) is a normal terminal state, not a
+	// degradation; monitors flagging "degraded" for it cry wolf.
+	return "stopped"
 }
 
 func defaultString(value, fallback string) string {

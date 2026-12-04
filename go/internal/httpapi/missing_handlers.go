@@ -1,11 +1,16 @@
 package httpapi
 
 import (
+	"context"
+	_ "embed"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/controlplane"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/memorystore"
@@ -40,12 +45,122 @@ func (s *Server) handleMemorySearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	payload := map[string]any{"query": query, "limit": limit}
+	sctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+
+	// All three backends run in parallel with hard timeout races: none of
+	// the callees may stall the handler (bridge/VSS/file clients have all
+	// been observed to ignore ctx under box load).
+	type upstreamResult struct {
+		base string
+		data any
+		err  error
+	}
+	upCh := make(chan upstreamResult, 1)
+	go func() {
+		var result any
+		base, err := s.callUpstreamJSON(sctx, "memory.query", payload, &result)
+		upCh <- upstreamResult{base: base, data: result, err: err}
+	}()
+	type localResult struct {
+		items []map[string]any
+		err   error
+	}
+	localCh := make(chan localResult, 1)
+	go func() {
+		items, err := s.localMemoryQueryResults(query, limit)
+		localCh <- localResult{items: items, err: err}
+	}()
+	// Also search the VectorStore (FTS5 synchronous index + semantic vectors) so
+	// newly committed add_memory / facts/add records are immediately resolvable
+	// before async ONNX embedding finishes.
+	vectorCh := make(chan []map[string]any, 1)
+	go func() {
+		var out []map[string]any
+		seen := map[string]bool{}
+		if tools.GlobalVectorStore != nil {
+			if fts, fErr := memorystore.NewFTSMemorySearch(tools.GlobalVectorStore.DB()); fErr == nil {
+				if ftsResp, sErr := fts.Search(sctx, query, false, limit, 0); sErr == nil {
+					for _, hit := range ftsResp.Results {
+						rec := hit.Record
+						seen[rec.ID] = true
+						out = append(out, map[string]any{
+							"id":       rec.ID,
+							"content":  rec.Content,
+							"category": rec.Category,
+							"kind":     rec.Kind,
+							"tags":     rec.Tags,
+							"source":   "l2-fts",
+						})
+					}
+				}
+			}
+			if len(out) < limit {
+				if records, vErr := tools.GlobalVectorStore.SemanticSearch(sctx, query, limit); vErr == nil {
+					for _, rec := range records {
+						if seen[rec.ID] {
+							continue
+						}
+						seen[rec.ID] = true
+						out = append(out, map[string]any{
+							"id":       rec.ID,
+							"content":  rec.Content,
+							"category": rec.Category,
+							"kind":     rec.Kind,
+							"tags":     rec.Tags,
+							"source":   "vectorstore",
+						})
+					}
+				}
+			}
+		}
+		vectorCh <- out
+	}()
+
 	var result any
-	upstreamBase, err := s.callUpstreamJSON(r.Context(), "memory.query", payload, &result)
-	if err == nil {
+	var upstreamBase string
+	var upstreamErr error
+	select {
+	case u := <-upCh:
+		result, upstreamBase, upstreamErr = u.data, u.base, u.err
+	case <-time.After(12 * time.Second):
+		upstreamErr = context.DeadlineExceeded
+	}
+
+	// Always try local results too — addFact may have persisted locally even when
+	// upstream query is available (asymmetric bridge fallback).
+	var localResults []map[string]any
+	var localErr error
+	select {
+	case l := <-localCh:
+		localResults, localErr = l.items, l.err
+	case <-time.After(8 * time.Second):
+		localErr = context.DeadlineExceeded
+	}
+	if localErr != nil {
+		localResults = nil
+	}
+
+	var vectorResults []map[string]any
+	select {
+	case vectorResults = <-vectorCh:
+	case <-time.After(10 * time.Second):
+	}
+
+	if upstreamErr == nil {
+		merged := result
+		if len(localResults) > 0 {
+			upstreamItems := toSlice(result)
+			merged = mergeMemoryResults(upstreamItems, localResults, limit)
+		}
+		if len(vectorResults) > 0 {
+			mergedItems := toSlice(merged)
+			merged = mergeMemoryResults(mergedItems, vectorResults, limit)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": true,
-			"data":    result,
+			"data":    merged,
+			"sources": searchSources(upstreamBase != "", len(localResults) > 0, len(vectorResults) > 0),
 			"bridge": map[string]any{
 				"upstreamBase": upstreamBase,
 				"procedure":    "memory.query",
@@ -65,13 +180,84 @@ func (s *Server) handleMemorySearch(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
-		"data":    results,
+		"data":    mergedLocal,
+		"sources": searchSources(false, len(localResults) > 0, len(vectorResults) > 0),
 		"bridge": map[string]any{
 			"fallback":  "go-local-memory",
 			"procedure": "memory.query",
 			"reason":    "upstream unavailable; using local persisted memory search",
 		},
 	})
+}
+
+// searchSources reports which memory backends contributed to a response.
+func searchSources(upstream, local, vector bool) []string {
+	var src []string
+	if upstream {
+		src = append(src, "upstream")
+	}
+	if local {
+		src = append(src, "local-json")
+	}
+	if vector {
+		src = append(src, "vectorstore")
+	}
+	if len(src) == 0 {
+		src = []string{"none"}
+	}
+	return src
+}
+
+// toSlice normalizes an upstream query result into a []map[string]any slice.
+func toSlice(result any) []map[string]any {
+	switch value := result.(type) {
+	case []map[string]any:
+		return value
+	case []any:
+		items := make([]map[string]any, 0, len(value))
+		for _, entry := range value {
+			if item, ok := entry.(map[string]any); ok {
+				items = append(items, item)
+			}
+		}
+		return items
+	case map[string]any:
+		if nested, ok := value["results"].([]any); ok {
+			items := make([]map[string]any, 0, len(nested))
+			for _, entry := range nested {
+				if item, ok := entry.(map[string]any); ok {
+					items = append(items, item)
+				}
+			}
+			return items
+		}
+		return []map[string]any{value}
+	default:
+		return nil
+	}
+}
+
+// mergeMemoryResults combines upstream and local results, dedupes by id, and caps at limit.
+func mergeMemoryResults(upstream, local []map[string]any, limit int) []map[string]any {
+	seen := map[string]struct{}{}
+	merged := make([]map[string]any, 0, len(upstream)+len(local))
+	for _, item := range append(append([]map[string]any{}, upstream...), local...) {
+		id := stringValue(item["id"])
+		if id == "" {
+			id = stringValue(item["uuid"])
+		}
+		if id != "" {
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+		}
+		merged = append(merged, item)
+	}
+	if limit > 0 && len(merged) > limit {
+		merged = merged[:limit]
+	}
+	return merged
 }
 
 func (s *Server) handleMemoryContexts(w http.ResponseWriter, r *http.Request) {
@@ -190,65 +376,91 @@ func (s *Server) handleMemoryFTSearch(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// runLocalMemoryMaintenance executes lossless memories.json compaction plus
+// L2/L3 SQLite vector-store consolidation, decay, and cold-archive burial.
+func (s *Server) runLocalMemoryMaintenance(ctx context.Context) map[string]any {
+	var results []string
+
+	compaction, compactErr := s.localCompactAgentMemories(true)
+	if compactErr != nil {
+		results = append(results, "agent-memory-compaction: "+compactErr.Error())
+	} else {
+		results = append(results, fmt.Sprintf(
+			"agent-memory-compaction: complete (retained=%v noisePruned=%v duplicatesCollapsed=%v)",
+			compaction["afterCount"], compaction["noisePruned"], compaction["duplicatesCollapsed"],
+		))
+	}
+
+	var vs *memorystore.VectorStore
+	if s.memoryReactor != nil && s.memoryReactor.VectorStore() != nil {
+		vs = s.memoryReactor.VectorStore()
+	} else if tools.GlobalVectorStore != nil {
+		vs = tools.GlobalVectorStore
+	}
+
+	var vaultCount, coldCount int
+	if vs != nil {
+		if err := vs.ForgettingCurveDecay(ctx); err != nil {
+			results = append(results, "forgetting-curve-decay: "+err.Error())
+		} else {
+			results = append(results, "forgetting-curve-decay: complete")
+		}
+
+		if err := vs.ConsolidateMemories(ctx); err != nil {
+			results = append(results, "consolidation: "+err.Error())
+		} else {
+			results = append(results, "consolidation: complete")
+		}
+
+		if err := vs.ApplyDecay(ctx); err != nil {
+			results = append(results, "apply-decay: "+err.Error())
+		} else {
+			results = append(results, "apply-decay: complete")
+		}
+
+		limbo, lErr := memorystore.NewLimboVault(vs.DB())
+		if lErr == nil {
+			if err := memorystore.BuryOrphanedMemories(ctx, vs.DB(), limbo); err != nil {
+				results = append(results, "orphan-burial: "+err.Error())
+			} else {
+				results = append(results, "orphan-burial: complete")
+			}
+			if err := memorystore.DreamCycle(ctx, vs.DB()); err != nil {
+				results = append(results, "dream-cycle: "+err.Error())
+			} else {
+				results = append(results, "dream-cycle: complete")
+			}
+		}
+
+		_ = vs.DB().QueryRowContext(ctx, "SELECT COUNT(*) FROM l2_vault").Scan(&vaultCount)
+	}
+
+	coldCount, _ = s.cachedColdArchiveCount(ctx)
+
+	out := map[string]any{
+		"triggered": true,
+		"steps":     results,
+		"vault":     vaultCount,
+		"cold":      coldCount,
+	}
+	if compaction != nil {
+		out["compaction"] = compaction
+	}
+	return out
+}
+
 func (s *Server) handleMemoryMaintenanceLocal(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "use POST"})
 		return
 	}
-	if tools.GlobalVectorStore == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": "vector store not initialized"})
-		return
-	}
-	vs := tools.GlobalVectorStore
-	ctx := r.Context()
-
-	var results []string
-
-	if err := vs.ForgettingCurveDecay(ctx); err != nil {
-		results = append(results, "forgetting-curve-decay: "+err.Error())
-	} else {
-		results = append(results, "forgetting-curve-decay: complete")
-	}
-
-	if err := vs.ConsolidateMemories(ctx); err != nil {
-		results = append(results, "consolidation: "+err.Error())
-	} else {
-		results = append(results, "consolidation: complete")
-	}
-
-	if err := vs.ApplyDecay(ctx); err != nil {
-		results = append(results, "apply-decay: "+err.Error())
-	} else {
-		results = append(results, "apply-decay: complete")
-	}
-
-	limbo, lErr := memorystore.NewLimboVault(vs.DB())
-	if lErr == nil {
-		if err := memorystore.BuryOrphanedMemories(ctx, vs.DB(), limbo); err != nil {
-			results = append(results, "orphan-burial: "+err.Error())
-		} else {
-			results = append(results, "orphan-burial: complete")
-		}
-		if err := memorystore.DreamCycle(ctx, vs.DB()); err != nil {
-			results = append(results, "dream-cycle: "+err.Error())
-		} else {
-			results = append(results, "dream-cycle: complete")
-		}
-	}
-
-	var vaultCount, coldCount int
-	_ = vs.DB().QueryRowContext(ctx, "SELECT COUNT(*) FROM l2_vault").Scan(&vaultCount)
-	dbPath := filepath.Join(s.cfg.ConfigDir, "l3_cold_archive.db")
-	if cold, err := memorystore.NewColdArchive(dbPath); err == nil {
-		coldCount, _ = cold.Count(ctx)
-		cold.Close()
-	}
-
+	summary := s.runLocalMemoryMaintenance(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{
-		"success": true,
-		"data":    results,
-		"vault":   vaultCount,
-		"cold":    coldCount,
+		"success":    true,
+		"data":       summary["steps"],
+		"vault":      summary["vault"],
+		"cold":       summary["cold"],
+		"compaction": summary["compaction"],
 	})
 }
 
@@ -295,6 +507,19 @@ func (s *Server) handleProjectSplit(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) withColdArchive(fn func(*memorystore.L3ColdArchive) error) error {
+	if vs := s.activeVectorStore(); vs != nil && vs.ColdArchive() != nil {
+		return fn(vs.ColdArchive())
+	}
+	dbPath := filepath.Join(s.cfg.ConfigDir, "l3_cold_archive.db")
+	cold, err := memorystore.NewColdArchive(dbPath)
+	if err != nil {
+		return err
+	}
+	defer cold.Close()
+	return fn(cold)
+}
+
 func (s *Server) handleColdArchiveSearch(w http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	if query == "" {
@@ -307,14 +532,12 @@ func (s *Server) handleColdArchiveSearch(w http.ResponseWriter, r *http.Request)
 			limit = p
 		}
 	}
-	dbPath := filepath.Join(s.cfg.ConfigDir, "l3_cold_archive.db")
-	cold, err := memorystore.NewColdArchive(dbPath)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
-		return
-	}
-	defer cold.Close()
-	results, err := cold.SearchCold(r.Context(), query, limit)
+	var results []controlplane.L2VaultRecord
+	err := s.withColdArchive(func(cold *memorystore.L3ColdArchive) error {
+		var sErr error
+		results, sErr = cold.SearchCold(r.Context(), query, limit)
+		return sErr
+	})
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
 		return
@@ -322,15 +545,51 @@ func (s *Server) handleColdArchiveSearch(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": results, "total": len(results)})
 }
 
-func (s *Server) handleColdArchiveCount(w http.ResponseWriter, r *http.Request) {
+func (s *Server) cachedColdArchiveCount(ctx context.Context) (int, error) {
+	if vs := s.activeVectorStore(); vs != nil && vs.ColdArchive() != nil {
+		return vs.ColdArchive().Count(ctx)
+	}
+	if s.cfg.ConfigDir == "" {
+		return 0, nil
+	}
 	dbPath := filepath.Join(s.cfg.ConfigDir, "l3_cold_archive.db")
+	st, statErr := os.Stat(dbPath)
+	if statErr != nil {
+		if os.IsNotExist(statErr) {
+			return 0, nil
+		}
+		return 0, statErr
+	}
+	var walMod, walSize int64
+	if walSt, wErr := os.Stat(dbPath + "-wal"); wErr == nil {
+		walMod = walSt.ModTime().UnixNano()
+		walSize = walSt.Size()
+	}
+	cacheKey := fmt.Sprintf("cold:count:%s:%d:%d:%d:%d", dbPath, st.ModTime().UnixNano(), st.Size(), walMod, walSize)
+	if s.cacheService != nil {
+		if cached, ok := s.cacheService.Get(cacheKey); ok {
+			if n, okCast := cached.(int); okCast {
+				return n, nil
+			}
+		}
+	}
 	cold, err := memorystore.NewColdArchive(dbPath)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
-		return
+		return 0, err
 	}
 	defer cold.Close()
-	count, err := cold.Count(r.Context())
+	count, err := cold.Count(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if s.cacheService != nil {
+		s.cacheService.SetTTL(cacheKey, count, 60000)
+	}
+	return count, nil
+}
+
+func (s *Server) handleColdArchiveCount(w http.ResponseWriter, r *http.Request) {
+	count, err := s.cachedColdArchiveCount(r.Context())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
 		return
@@ -350,20 +609,18 @@ func (s *Server) handleColdArchivePromote(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "missing id"})
 		return
 	}
-	dbPath := filepath.Join(s.cfg.ConfigDir, "l3_cold_archive.db")
-	cold, err := memorystore.NewColdArchive(dbPath)
+	var record *controlplane.L2VaultRecord
+	err := s.withColdArchive(func(cold *memorystore.L3ColdArchive) error {
+		var pErr error
+		record, pErr = cold.Promote(r.Context(), req.ID)
+		return pErr
+	})
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
 		return
 	}
-	defer cold.Close()
-	record, err := cold.Promote(r.Context(), req.ID)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
-		return
-	}
-	if record != nil && tools.GlobalVectorStore != nil {
-		_ = tools.GlobalVectorStore.Commit(r.Context(), *record)
+	if vs := s.activeVectorStore(); record != nil && vs != nil {
+		_ = vs.Commit(r.Context(), *record)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": record})
 }
@@ -598,4 +855,109 @@ func (s *Server) handleLimboResurrect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": rec})
+}
+
+func (s *Server) handleMemoryReEmbed(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+
+	if tools.GlobalVectorStore == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": "vector store not initialized"})
+		return
+	}
+
+	updated, skipped, errs := tools.GlobalVectorStore.ReEmbedAll(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"updated": updated,
+			"skipped": skipped,
+			"errors":  errs,
+		},
+	})
+}
+
+func (s *Server) handleMemoryMigrateScratchpad(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+
+	if tools.GlobalVectorStore == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": "vector store not initialized"})
+		return
+	}
+
+	migrated, err := tools.GlobalVectorStore.MigrateScratchpadToL2(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"migrated": migrated,
+		},
+	})
+}
+
+// dashboardTokenFromRequest accepts ?token=, X-Dashboard-Token, Authorization: Bearer,
+// or the hn_dash_token cookie — first non-empty wins.
+func dashboardTokenFromRequest(r *http.Request) string {
+	if got := strings.TrimSpace(r.URL.Query().Get("token")); got != "" {
+		return got
+	}
+	if got := strings.TrimSpace(r.Header.Get("X-Dashboard-Token")); got != "" {
+		return got
+	}
+	if auth := strings.TrimSpace(r.Header.Get("Authorization")); auth != "" {
+		const prefix = "Bearer "
+		if len(auth) > len(prefix) && strings.EqualFold(auth[:len(prefix)], prefix) {
+			return strings.TrimSpace(auth[len(prefix):])
+		}
+	}
+	if c, err := r.Cookie("hn_dash_token"); err == nil {
+		return strings.TrimSpace(c.Value)
+	}
+	return ""
+}
+
+// requireWriteAuth enforces the dashboard token on mutating memory APIs when set.
+// GET/read endpoints stay open so semantic search still works for local agents.
+func (s *Server) requireWriteAuth(w http.ResponseWriter, r *http.Request) bool {
+	token := strings.TrimSpace(os.Getenv("HYPERNEXUS_DASHBOARD_TOKEN"))
+	if token == "" {
+		return true
+	}
+	if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
+		return true
+	}
+	if dashboardTokenFromRequest(r) != token {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{
+			"success": false,
+			"error":   "dashboard token required for write operations",
+		})
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
+	// Optional shared-token auth: set HYPERNEXUS_DASHBOARD_TOKEN to require it.
+	token := strings.TrimSpace(os.Getenv("HYPERNEXUS_DASHBOARD_TOKEN"))
+	if token != "" {
+		if dashboardTokenFromRequest(r) != token {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="hypernexus-dashboard"`)
+			writeJSON(w, http.StatusUnauthorized, map[string]any{
+				"success": false,
+				"error":   "dashboard token required (HYPERNEXUS_DASHBOARD_TOKEN)",
+			})
+			return
+		}
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write([]byte(dashboardHTML))
 }

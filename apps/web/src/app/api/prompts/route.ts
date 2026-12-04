@@ -1,14 +1,16 @@
 
+import { nexusStateDir } from "@/lib/nexus-state";
+import { nexusEnv } from "@/lib/nexus-env";
 import { NextResponse } from 'next/server';
 import fs from 'fs/promises';
 import path from 'path';
 
 // Resolve the monorepo root safely without overly broad path traversals
 function getMonorepoRoot(): string {
-    return process.env.TORMENTNEXUS_ROOT || path.resolve(process.cwd(), '..', '..');
+    return nexusEnv("ROOT") || path.resolve(process.cwd(), '..', '..');
 }
 
-const PROMPTS_DIR = path.join(getMonorepoRoot(), '.tormentnexus', 'prompts');
+const PROMPTS_DIR = path.join(nexusStateDir(getMonorepoRoot()), 'prompts');
 
 function normalizePromptId(id: string): string {
     return id.replace(/[^a-zA-Z0-9._-]/g, '_');

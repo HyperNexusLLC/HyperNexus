@@ -11,7 +11,7 @@ jobs:
   test:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           # Avoid NTFS issues with historical go/NUL path if reintroduced
           clean: true
@@ -25,14 +25,14 @@ jobs:
             Remove-Item -LiteralPath 'go/NUL' -Force -ErrorAction SilentlyContinue
           }
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
-          go-version: '1.22'
+          go-version: '1.25'
           cache-dependency-path: go/go.sum
 
       - name: Build kernel
         working-directory: go
-        run: go build -buildvcs=false -o ../bin/hypernexus-test.exe ./cmd/tormentnexus/
+        run: go build -buildvcs=false -o ../bin/hypernexus-test.exe ./cmd/nexus/
 
       - name: Run unit tests
         working-directory: go
@@ -48,14 +48,15 @@ jobs:
   build-supervisor:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: '22'
+          package-manager-cache: false
 
       - name: Build supervisor
-        working-directory: packages/tormentnexus-supervisor
+        working-directory: packages/nexus-supervisor
         run: |
           npm ci
           npx tsc
@@ -63,11 +64,15 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
         with:
-          go-version: "1.22"
-      - name: Build main binary
+          go-version: '1.25'
+          cache-dependency-path: go/go.sum
+
+      - name: Go vet (core packages)
+        working-directory: go
         run: |
           cd go
           go build -buildvcs=false \

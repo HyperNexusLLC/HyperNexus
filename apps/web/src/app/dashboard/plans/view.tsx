@@ -1,36 +1,81 @@
 'use client';
 
+import { useCallback, useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@hypernexus/ui';
+import { Button } from '@hypernexus/ui';
+import { Badge } from '@hypernexus/ui';
+import { ScrollArea } from '@hypernexus/ui';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@hypernexus/ui";
 import { trpc } from '@/utils/trpc';
-import { useState } from 'react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@tormentnexus/ui';
-import { Button } from '@tormentnexus/ui';
-import { Badge } from '@tormentnexus/ui';
-import { ScrollArea } from '@tormentnexus/ui';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@tormentnexus/ui";
 import { GitBranch, GitCommit, Play, Rewind, CheckCircle, XCircle, AlertCircle, FileCode } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from "@tormentnexus/ui";
 
+async function planRequest(path: string, body?: unknown) {
+    const res = await fetch(`/api/go${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const payload = await res.json().catch(() => null);
+    if (!res.ok || payload?.success === false) {
+        throw new Error(payload?.error ?? `kernel returned ${res.status}`);
+    }
+    return payload?.data;
+}
+
 export default function PlansDashboard() {
     const [activeTab, setActiveTab] = useState('diffs');
+    const [modeData, setModeData] = useState<any>(null);
+    const [diffs, setDiffs] = useState<any[]>([]);
+    const [checkpoints, setCheckpoints] = useState<any[]>([]);
 
-    const { data: modeData, refetch: refetchMode } = trpc.planService.getMode.useQuery();
-    const { data: diffs, refetch: refetchDiffs } = trpc.planService.getDiffs.useQuery();
-    const { data: checkpoints, refetch: refetchCheckpoints } = trpc.planService.getCheckpoints.useQuery();
+    const refetchMode = useCallback(async () => {
+        try { setModeData(await planRequest('/api/plan/mode')); } catch { setModeData(null); }
+    }, []);
+    const refetchDiffs = useCallback(async () => {
+        try {
+            const data = await planRequest('/api/plan/diffs');
+            setDiffs(Array.isArray(data) ? data : []);
+        } catch (err) {
+            toast.error(`Failed to load plan diffs: ${err instanceof Error ? err.message : String(err)}`);
+            setDiffs([]);
+        }
+    }, []);
+    const refetchCheckpoints = useCallback(async () => {
+        try {
+            const data = await planRequest('/api/plan/checkpoints');
+            setCheckpoints(
+                (Array.isArray(data) ? data : []).map((cp: any) => ({
+                    ...cp,
+                    timestamp: cp.timestamp ?? cp.createdAt,
+                })),
+            );
+        } catch (err) {
+            toast.error(`Failed to load checkpoints: ${err instanceof Error ? err.message : String(err)}`);
+            setCheckpoints([]);
+        }
+    }, []);
 
-    const setModeMutation = trpc.planService.setMode.useMutation({
-        onSuccess: () => refetchMode()
-    });
+    useEffect(() => {
+        void refetchMode();
+        void refetchDiffs();
+        void refetchCheckpoints();
+    }, [refetchMode, refetchDiffs, refetchCheckpoints]);
 
-    const approveMutation = trpc.planService.approveDiff.useMutation({ onSuccess: () => refetchDiffs() });
-    const rejectMutation = trpc.planService.rejectDiff.useMutation({ onSuccess: () => refetchDiffs() });
-    const applyAllMutation = trpc.planService.applyAll.useMutation({ onSuccess: () => refetchDiffs() });
-    const rollbackMutation = trpc.planService.rollback.useMutation({ onSuccess: () => { refetchDiffs(); refetchCheckpoints(); } });
-    const createCheckpointMutation = trpc.planService.createCheckpoint.useMutation({ onSuccess: () => refetchCheckpoints() });
+    const runPlanAction = async (path: string, body: unknown, refresh: Array<() => Promise<void>>) => {
+        try {
+            await planRequest(path, body);
+            await Promise.all(refresh.map((fn) => fn()));
+        } catch (err) {
+            toast.error(`Plan action failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+    };
 
     const currentMode = modeData?.mode || 'PLAN';
 
     const handleModeSwitch = (mode: 'PLAN' | 'BUILD') => {
-        setModeMutation.mutate({ mode });
+        void runPlanAction('/api/plan/mode', { mode }, [refetchMode]);
     };
 
     return (
@@ -83,7 +128,7 @@ export default function PlansDashboard() {
                         <Button
                             variant="default"
                             disabled={currentMode !== 'BUILD' || !diffs?.length}
-                            onClick={() => applyAllMutation.mutate()}
+                            onClick={() => void runPlanAction('/api/plan/apply-all', {}, [refetchDiffs])}
                         >
                             <Play className="w-4 h-4 mr-2" /> Apply All Approved
                         </Button>
@@ -103,10 +148,10 @@ export default function PlansDashboard() {
                                                 </Badge>
                                             </div>
                                             <div className="flex gap-2">
-                                                <Button size="icon" variant="ghost" onClick={() => approveMutation.mutate({ diffId: diff.id })}>
+                                                <Button size="icon" variant="ghost" onClick={() => void runPlanAction('/api/plan/approve-diff', { diffId: diff.id }, [refetchDiffs])}>
                                                     <CheckCircle className="w-4 h-4 text-green-500" />
                                                 </Button>
-                                                <Button size="icon" variant="ghost" onClick={() => rejectMutation.mutate({ diffId: diff.id })}>
+                                                <Button size="icon" variant="ghost" onClick={() => void runPlanAction('/api/plan/reject-diff', { diffId: diff.id }, [refetchDiffs])}>
                                                     <XCircle className="w-4 h-4 text-red-500" />
                                                 </Button>
                                             </div>
@@ -134,7 +179,7 @@ export default function PlansDashboard() {
                             variant="outline"
                             onClick={() => {
                                 const name = prompt("Checkpoint Name:");
-                                if (name) createCheckpointMutation.mutate({ name });
+                                if (name) void runPlanAction('/api/plan/create-checkpoint', { name }, [refetchCheckpoints]);
                             }}
                         >
                             <GitCommit className="w-4 h-4 mr-2" /> Create Checkpoint
@@ -156,7 +201,7 @@ export default function PlansDashboard() {
                                                 size="sm"
                                                 onClick={() => {
                                                     if (confirm(`Rollback to ${cp.name}? This will undo changes after this point.`)) {
-                                                        rollbackMutation.mutate({ checkpointId: cp.id });
+                                                        void runPlanAction('/api/plan/rollback', { checkpointId: cp.id }, [refetchDiffs, refetchCheckpoints]);
                                                     }
                                                 }}
                                             >

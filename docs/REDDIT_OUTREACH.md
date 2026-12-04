@@ -1,5 +1,7 @@
 # HyperNexus Reddit Outreach Guide
 
+> 🛑 **OUTREACH HOLD (owner direction 2026-11-27; consensus 2026-12-01)** — do NOT post or run Reddit outreach. Prepared material only.
+
 Generated: 2026-08-29 14:17
 
 

@@ -13,6 +13,17 @@ import {
 	CardTitle,
 } from "@tormentnexus/ui";
 
+import { Suspense, useState, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
+import { resolveMcpTab } from "./tabs";
+import ApiKeysDashboard from "./api-keys/view";
+import NamespacesDashboard from "./namespaces/view";
+import EndpointsDashboard from "./endpoints/view";
+import PoliciesDashboard from "./policies/view";
+import ToolSetsDashboard from "./tool-sets/view";
+import ScriptsDashboard from "./scripts/view";
+import ConnectorsDashboard from "./connectors/view";
+
 // Import all MCP sub-pages to consolidate
 import AlwaysOnToolsPage from "./always-on/view";
 import CatalogDashboard from "./catalog/view";

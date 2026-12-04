@@ -1,5 +1,7 @@
 # X/Twitter DM Scripts — HyperNexus Outreach
 
+> 🛑 **OUTREACH HOLD (owner direction 2026-11-27; consensus 2026-12-01)** — do NOT send DMs. Prepared scripts only.
+
 Generated: 2026-08-29 14:15
 
 Total targets: 30

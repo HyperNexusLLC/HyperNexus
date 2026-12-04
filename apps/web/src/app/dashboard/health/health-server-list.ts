@@ -48,6 +48,20 @@ export function normalizeHealthServers(servers: unknown): HealthServerListItem[]
         .filter((entry): entry is HealthServerListItem => Boolean(entry));
 }
 
+// Case-insensitive substring filter over the server name, config key, and
+// transport shown in the MCP Server Health list. An empty/whitespace query
+// returns the list unchanged.
+export function filterHealthServers(servers: HealthServerListItem[], query: string): HealthServerListItem[] {
+    const q = query.trim().toLowerCase();
+    if (!q) return servers;
+    return servers.filter(
+        (s) =>
+            s.name.toLowerCase().includes(q) ||
+            s.configKey.toLowerCase().includes(q) ||
+            s.transportType.toLowerCase().includes(q),
+    );
+}
+
 export function getConnectedServerKeys(mcpStatus: unknown): string[] {
     const status = asRecord(mcpStatus);
     const servers = status ? asRecord(status.servers) : null;

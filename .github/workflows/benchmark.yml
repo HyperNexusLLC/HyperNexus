@@ -22,9 +22,8 @@ jobs:
     name: Run Benchmarks
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           version: 10.28.0
           
@@ -50,4 +49,29 @@ jobs:
           alert-threshold: '150%'
           comment-on-alert: true
           fail-on-alert: false
+        continue-on-error: true
+
+  api-latency:
+    name: API Latency Baseline
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.25"
+
+      - name: Build kernel
+        run: cd go && go build -buildvcs=false -o ../bin/hypernexus ./cmd/nexus
+
+      - name: Start kernel and measure latency
+        run: |
+          ./bin/hypernexus serve --port 7778 &
+          sleep 3
+          echo "=== API Latency Baseline ===" | tee latency-results.txt
+          for endpoint in /health /version /api/index /api/mcp/status /api/memory/search?query=test; do
+            for i in 1 2 3; do
+              curl -s -o /dev/null -w "%{time_total}" "http://127.0.0.1:7778$endpoint" | xargs -I{} echo "$endpoint: {}s" | tee -a latency-results.txt
+            done
+          done
+          kill %1
         continue-on-error: true

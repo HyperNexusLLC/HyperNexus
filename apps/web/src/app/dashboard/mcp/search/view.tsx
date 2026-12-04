@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Button, Card, CardContent, CardHeader, CardTitle } from "@tormentnexus/ui";
 import { Loader2, Search, Zap, Code, Layers, ExternalLink, Activity, Database, ArrowDownToLine, Sparkles, Trash2, SlidersHorizontal, History } from "lucide-react";
 import { trpc } from '@/utils/trpc';
+import { useMcpSearchTools, useMcpWorkingSet, useMcpEvictionHistory, useMcpTelemetry, useMcpPreferences, useMcpJsoncEditor } from '@/hooks/use-mcp-http';
 import { toast } from 'sonner';
 
 type SearchResult = {
@@ -99,7 +100,8 @@ type TelemetryWindowPreset = 'all' | '5m' | '15m' | '1h' | '24h';
 type TelemetrySourceFilter = 'all' | 'runtime-search' | 'cached-ranking' | 'live-aggregator';
 type TelemetryTriagePreset = 'errors-now' | 'runtime-failures' | 'load-incidents' | 'hydration-failures' | 'live-aggregator-focus';
 
-const TELEMETRY_FILTERS_STORAGE_KEY = 'tormentnexus.mcp.search.telemetryFilters.v1';
+const TELEMETRY_FILTERS_STORAGE_KEY = 'nexus.mcp.search.telemetryFilters.v1';
+const LEGACY_TELEMETRY_FILTERS_STORAGE_KEY = 'torment' + TELEMETRY_FILTERS_STORAGE_KEY;
 const TELEMETRY_TYPE_QUERY_KEY = 'telemetryType';
 const TELEMETRY_STATUS_QUERY_KEY = 'telemetryStatus';
 const TELEMETRY_WINDOW_QUERY_KEY = 'telemetryWindow';
@@ -210,15 +212,13 @@ function SearchDashboard() {
     const [telemetryWindowFilter, setTelemetryWindowFilter] = useState<TelemetryWindowPreset>('15m');
     const [telemetrySourceFilter, setTelemetrySourceFilter] = useState<TelemetrySourceFilter>('all');
     const utils = trpc.useUtils();
-    const searchQuery = trpc.mcp.searchTools.useQuery(
-        { query, profile: profile === 'default' ? undefined : profile },
-        { enabled: query.trim().length > 0 },
-    );
-    const workingSetQuery = trpc.mcp.getWorkingSet.useQuery(undefined, { refetchInterval: 4000 });
-    const evictionHistoryQuery = trpc.mcp.getWorkingSetEvictionHistory.useQuery(undefined, { refetchInterval: 8000 });
-    const telemetryQuery = trpc.mcp.getToolSelectionTelemetry.useQuery(undefined, { refetchInterval: 4000 });
-    const preferencesQuery = trpc.mcp.getToolPreferences.useQuery();
-    const jsoncEditorQuery = trpc.mcp.getJsoncEditor.useQuery();
+    // HTTP-fallback hooks: tRPC primary, kernel HTTP secondary
+    const searchQuery = useMcpSearchTools(query, 20);
+    const workingSetQuery = useMcpWorkingSet(4000);
+    const evictionHistoryQuery = useMcpEvictionHistory(8000);
+    const telemetryQuery = useMcpTelemetry(4000);
+    const preferencesQuery = useMcpPreferences();
+    const jsoncEditorQuery = useMcpJsoncEditor();
     const clearTelemetryMutation = trpc.mcp.clearToolSelectionTelemetry.useMutation({
         onSuccess: async () => {
             toast.success('Telemetry history cleared');
@@ -464,7 +464,8 @@ function SearchDashboard() {
         }
 
         try {
-            const raw = window.localStorage.getItem(TELEMETRY_FILTERS_STORAGE_KEY);
+            const raw = window.localStorage.getItem(TELEMETRY_FILTERS_STORAGE_KEY) ??
+                window.localStorage.getItem(LEGACY_TELEMETRY_FILTERS_STORAGE_KEY);
             if (!raw) {
                 return;
             }
@@ -630,6 +631,7 @@ function SearchDashboard() {
 
         try {
             window.localStorage.removeItem(TELEMETRY_FILTERS_STORAGE_KEY);
+            window.localStorage.removeItem(LEGACY_TELEMETRY_FILTERS_STORAGE_KEY);
         } catch {
             // Ignore local storage cleanup errors.
         }
@@ -1666,7 +1668,7 @@ function SearchDashboard() {
                             <textarea
                                 value={jsoncDraft}
                                 onChange={(event) => setJsoncDraft(event.target.value)}
-                                title="Edit the TormentNexus MCP JSONC configuration. Changes are saved to the TormentNexus config mcp.jsonc file (typically ~/.tormentnexus/mcp.jsonc)."
+                                title="Edit the HyperNexus MCP JSONC configuration. Changes are saved to the active Nexus configuration directory."
                                 aria-label="MCP JSONC configuration editor"
                                 className="w-full h-48 bg-zinc-950 border border-zinc-800 rounded-md p-3 font-mono text-xs text-zinc-200 outline-none"
                                 spellCheck={false}

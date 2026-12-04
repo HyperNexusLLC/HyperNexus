@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/buildinfo"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/memorystore"
 )
 
 // handleSystemOverview returns a unified snapshot using Go-native data
@@ -60,8 +61,29 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 	sessionsData := s.supervisorManager.ListSessions()
 	sessionsBridge := map[string]any{"procedure": "session.list", "fallback": "go-local-supervisor"}
 
-	// ---- Memory (Go-local) ----
+	// ---- Memory & Cache Telemetry (Go-local) ----
 	memoryBridge := map[string]any{"procedure": "memory.getSessionBootstrap", "fallback": "go-local-memory"}
+	vaultCount, ftsCount, scratchCount := s.collectL2Counts(r.Context())
+	embEntries, embMax, embHits, embMisses := memorystore.EmbedCacheStats()
+	caches := map[string]any{
+		"memoriesJson": AgentMemoryCacheStats(),
+		"embedCache": map[string]any{
+			"entries":     embEntries,
+			"maxEntries":  embMax,
+			"hits":        embHits,
+			"misses":      embMisses,
+			"modelLoaded": memorystore.EmbedderAvailable(),
+		},
+	}
+	if s.memoryReactor != nil && s.memoryReactor.VectorStore() != nil {
+		caches["vecCache"] = s.memoryReactor.VectorStore().VecCacheTelemetry()
+	}
+
+	// ---- RepoGraph Summary (Go-local) ----
+	var rgSummary any
+	if s.repoGraph != nil {
+		rgSummary = s.repoGraph.GetSummary()
+	}
 
 	// ---- Health (Go-local + async upstream) ----
 	goHealth := map[string]any{
@@ -118,10 +140,16 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 				"bridge": sessionsBridge,
 			},
 			"memory": map[string]any{
-				"items":  []any{},
-				"count":  0,
-				"bridge": memoryBridge,
+				"items":          []any{},
+				"count":          vaultCount,
+				"l2Vault":        vaultCount,
+				"ftsIndexed":     ftsCount,
+				"scratchpadKeys": scratchCount,
+				"bridge":         memoryBridge,
 			},
+			"repograph": rgSummary,
+			"caches":    caches,
+			"latency":   s.latencySummary(10),
 			"health": map[string]any{
 				"tnKernel":   goHealth,
 				"tsCore":     coreHealth,
