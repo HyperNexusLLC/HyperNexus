@@ -495,7 +495,8 @@ function checkAll() {
       const meta = cfg?.providers?.["meta-hn"];
       metaOk = !!meta && meta?.options?.baseURL === "http://127.0.0.1:7778/v1" &&
         Array.isArray(meta?.env) && meta.env.includes("META_MUSE_API_KEY") &&
-        typeof meta?.models?.["muse-spark-1.3-contributor"]?.releaseDate === "string";
+        typeof meta?.models?.["muse-spark-1.3-contributor"]?.releaseDate === "string" &&
+        typeof meta?.models?.["muse-wonder-1.0-contributor"]?.releaseDate === "string";
       bashGuardOk = cfg?.tools?.bash === false;
       if (cfg?.provider) {
         log(`NOTE: retired V1 singular "provider" key still present in ${file} — run install (no flags) to migrate to plural "providers".`);
