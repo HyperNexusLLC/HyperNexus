@@ -90,15 +90,22 @@ Gaps to build (the extension's kernel contract):
 
 | # | Work item | Consensus ref | Size |
 |---|---|---|---|
-| K1 | **Signed-envelope ingress endpoint** for the extension's service worker (`POST /api/a2a/envelope`) — verify Ed25519 signature, bind session identity, dedupe on envelope ID | failure modes 1–2 | M |
-| K2 | **deliveredVia policy enforcement** at the backend (DOM-tier content refuses gated topics/approvals — enforced server-side, not in the extension) | DOM tier policy | M |
-| K3 | **Registry lookup + coordinator channel** (main coordinator session on any machine; hierarchical observation of child/peer sessions) | §3.1 | L |
-| K4 | **Pairing flow with mutual fingerprint confirmation** + expiry + revocation (registry enrollment) | failure mode 3 | M |
-| K5 | **Delivery-semantics states** persisted per envelope (observed→…→executed) with clock-skew bounds | failure modes 4, 7 | S |
-| K6 | **Least-privilege + fail-closed audit surfaces** (host-permission manifest validation; wake-race fail-closed telemetry) | failure modes 5–6 | S |
+| K1 | **Signed-envelope ingress endpoint** for the extension's service worker (`POST /api/a2a/envelope`) — verify Ed25519 signature, bind session identity, dedupe on envelope ID | failure modes 1–2 | DONE e2324d4b40 |
+| K2 | **deliveredVia policy enforcement** at the backend (DOM-tier content refuses gated topics/approvals — enforced server-side, not in the extension) | DOM tier policy | DONE 320f76352b |
+| K3 | **Registry lookup + coordinator channel** (main coordinator session on any machine; hierarchical observation of child/peer sessions) | §3.1 | DONE d973fa979c |
+| K4 | **Pairing flow with mutual fingerprint confirmation** + expiry + revocation (registry enrollment) | failure mode 3 | DONE 6d4eeef682 |
+| K5 | **Delivery-semantics states** persisted per envelope (observed→…→executed) with clock-skew bounds | failure modes 4, 7 | DONE 2bc2c0f2d0 |
+| K6 | **Least-privilege + fail-closed audit surfaces** (host-permission manifest validation; wake-race fail-closed telemetry) | failure modes 5–6 | DONE 957a7ae270 |
 
 Rule for every K-item: enforcement at the backend/identity boundary — the
 extension is untrusted by construction.
+
+**Status (2026-12-03/04): K1-K6 COMPLETE.** All six items shipped with
+negative tests (19/19 A2A tests) and the cross-implementation conformance
+proof (7/7 CLEAN - run node scripts/a2a-conformance.cjs: the AngelAgent
+reference implementation signs envelopes and the kernel accepts them,
+proving the canonical strings byte-identical by Ed25519 acceptance). The
+extension kernel contract is ready for consumption.
 
 ## 4. Open owner decisions (Robert)
 

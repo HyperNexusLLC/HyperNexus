@@ -13,6 +13,9 @@ Monitored workers:
 import subprocess
 import sys
 import time
+import signal
+import os
+import json
 from datetime import datetime
 from pathlib import Path
 
@@ -71,18 +74,139 @@ WORKERS = {
 }
 
 
-def log(msg):
-    ts = datetime.now().strftime("%H:%M:%S")
-    line = f"[{ts}][WATCHDOG] {msg}"
-    with open(LOG_PATH, "a", encoding="utf-8") as f:
-        f.write(line + "\n")
-    print(line)
+# Alert thresholds
+MAX_RESTARTS_PER_HOUR = 5
+restart_counts: Dict[str, list] = {name: [] for name in SERVICES}
+# Local override: the SERVICES table above is the Hetzner/production shape
+# (systemd units, /var/log paths). Dev boxes and other hosts can replace it
+# wholesale with scripts/watchdog.local.json (same schema as SERVICES).
+_local_cfg = Path(__file__).resolve().parent / "watchdog.local.json"
+if _local_cfg.exists():
+    try:
+        SERVICES = json.loads(_local_cfg.read_text(encoding="utf-8"))
+        restart_counts.update({name: [] for name in SERVICES})
+    except Exception as _e:
+        print(f"watchdog.local.json ignored: {_e}")
 
 
-def find_process(name, config):
-    """Check if a process is running. Supports python scripts and port-checked services."""
-    if config.get("type") == "port":
-        # Check by port number (works for any service)
+class WatchdogLogger:
+    """Thread-safe logger with rotation."""
+
+    def __init__(self, log_path: Path):
+        self.log_path = log_path
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        self._rotate_if_needed()
+
+    def _rotate_if_needed(self):
+        """Rotate log if larger than 10MB."""
+        if self.log_path.exists() and self.log_path.stat().st_size > 10 * 1024 * 1024:
+            rotated = self.log_path.with_suffix(
+                f".{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+            )
+            self.log_path.rename(rotated)
+            # Clean old logs (keep last 5)
+            logs = sorted(self.log_path.parent.glob("watchdog.*.log"))
+            for old_log in logs[:-5]:
+                old_log.unlink()
+
+    def log(self, level: str, msg: str):
+        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        line = f"[{ts}][{level}] {msg}"
+        try:
+            with open(self.log_path, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except Exception:
+            print(line, file=sys.stderr)
+
+    def info(self, msg: str):
+        self.log("INFO", msg)
+
+    def warn(self, msg: str):
+        self.log("WARN", msg)
+
+    def error(self, msg: str):
+        self.log("ERROR", msg)
+
+
+logger = WatchdogLogger(LOG_PATH)
+
+
+def check_port(port: int) -> bool:
+    """Check if a port is listening (cross-platform)."""
+    try:
+        result = subprocess.run(
+            ["ss", "-tlnp"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        return f":{port} " in result.stdout
+    except Exception:
+        pass
+    # Windows: ss does not exist. Use netstat (always present).
+    try:
+        result = subprocess.run(
+            ["netstat", "-ano", "-p", "TCP"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        for line in result.stdout.splitlines():
+            if f":{port} " in line and "LISTENING" in line:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def check_systemd_unit(unit: str) -> bool:
+    """Check if a systemd unit is active."""
+    try:
+        result = subprocess.run(
+            ["systemctl", "is-active", unit],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        return result.stdout.strip() == "active"
+    except Exception:
+        return False
+
+
+def check_health_url(url: str) -> bool:
+    """Check if a health endpoint responds."""
+    try:
+        result = subprocess.run(
+            ["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", url],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        code = result.stdout.strip()
+        return code in ("200", "301", "302", "307")
+    except Exception:
+        return False
+
+
+def get_service_status(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
+    """Get detailed status of a service."""
+    status = {
+        "name": name,
+        "healthy": False,
+        "port_open": False,
+        "systemd_active": False,
+        "health_ok": False,
+        "pid": None,
+    }
+
+    # Check port
+    if "port" in config:
+        status["port_open"] = check_port(config["port"])
+
+    # Check systemd
+    if config.get("type") == "systemd" and "unit" in config:
+        status["systemd_active"] = check_systemd_unit(config["unit"])
+        # Get PID
         try:
             result = subprocess.run(
                 ["netstat", "-ano"],
@@ -160,14 +284,49 @@ def find_process(name, config):
             return []
 
 
-def start_worker(name, config):
-    """Start a worker process. Returns the PID or None."""
-    script_path = WORKSPACE / config["script"]
-    log_path = str(WORKSPACE / config["log"])
+def free_port(port: int) -> None:
+    """Kill whatever LISTENS on the port. A wedged instance that accepts
+    connections but never answers HTTP keeps the port bound; restarting
+    without freeing it produces EADDRINUSE forever and the service stays
+    half-dead (verified 2026-12-03: dashboard wedged, restarts failed with
+    EADDRINUSE, watchdog kept seeing the port open)."""
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    f"Get-NetTCPConnection -LocalPort {port} -State Listen -ErrorAction SilentlyContinue | ForEach-Object {{ Stop-Process -Id /c/Users/hyper/workspace/HyperNexus.OwningProcess -Force -ErrorAction SilentlyContinue }}",
+                ],
+                capture_output=True,
+                timeout=20,
+            )
+        else:
+            subprocess.run(["fuser", "-k", f"{port}/tcp"], capture_output=True, timeout=10)
+        time.sleep(1)
+    except Exception as e:
+        logger.warn(f"free_port({port}): {e}")
 
-    if not script_path.exists():
-        log(f"ERROR: {script_path} not found — cannot start {name}")
-        return None
+
+def restart_service(name: str, config: Dict[str, Any]) -> bool:
+    """Restart a service. Returns True if restart was attempted."""
+    now = time.time()
+
+    # Check restart rate limiting
+    restart_counts[name] = [t for t in restart_counts[name] if now - t < 3600]
+    if len(restart_counts[name]) >= MAX_RESTARTS_PER_HOUR:
+        logger.error(
+            f"{name}: Too many restarts ({len(restart_counts[name])}/hour). Skipping."
+        )
+        return False
+
+    logger.warn(f"{name}: Restarting...")
+
+    # Free the port first: wedged holders cause EADDRINUSE on the new instance.
+    if "port" in config:
+        free_port(config["port"])
+    restart_counts[name].append(now)
 
     try:
         cmd = [sys.executable, "-u", str(script_path)] + config["args"]
