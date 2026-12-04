@@ -28,7 +28,11 @@ const nextConfig = {
 	}),
 	// Skip static generation for pages that need runtime data
 	output: isExport ? "export" : "standalone",
-	distDir: isExport ? "out" : (isDev ? ".next-dev" : ".next-build"),
+	// HN_DIST_DIR escape hatch: lets a build target another dist dir when the
+	// default one is blocked by a stale locked handle (2026-12-04: an elevated
+	// wedged dashboard held .next-build/standalone/apps/web as CWD and blocked
+	// deletion; building to a fresh dir and merging in works).
+	distDir: process.env.HN_DIST_DIR || (isExport ? "out" : (isDev ? ".next-dev" : ".next-build")),
 
 	// Skip static page generation
 	skipTrailingSlashRedirect: true,
