@@ -13,6 +13,24 @@ param(
 
 $ErrorActionPreference = 'SilentlyContinue'
 
+# Logging: this script's Write-Host history was previously DISCARDED (hidden
+# window), which made the 2026-12-04 outage impossible to reconstruct.
+# Start-Transcript does NOT work in hidden Windows PowerShell 5.1 sessions
+# (fails silently) - shadow Write-Host instead: one wrapper captures everything.
+$script:LogDir = "C:/Users/hyper/workspace/HyperNexus/.hypernexus/logs"
+if (-not (Test-Path $script:LogDir)) { New-Item -ItemType Directory -Path $script:LogDir -Force | Out-Null }
+$script:WatchdogLog = Join-Path $script:LogDir "kernel-watchdog.log"
+if ((Test-Path $script:WatchdogLog) -and (Get-Item $script:WatchdogLog).Length -gt 5MB) {
+	Move-Item $script:WatchdogLog "$script:WatchdogLog.old" -Force
+}
+function Write-Host {
+	# NOTE: use the AUTOMATIC $args - a param named $Args is reserved and the
+	# definition silently fails (2026-12-04).
+	$line = ($args -join ' ')
+	Microsoft.PowerShell.Utility\Write-Host $line
+	try { Add-Content -Path $script:WatchdogLog -Value ("[" + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + "] " + $line) } catch {}
+}
+
 function Send-Alert {
     param([string]$Message)
     if (-not $WebhookUrl) { return }
@@ -159,6 +177,18 @@ function Test-DashboardHealth {
 function Start-Dashboard {
     $bat = Join-Path $WebDir "_start_prod.bat"
     if (-not (Test-Path $bat)) { Write-Host "[dashboard] start script missing: $bat"; return $false }
+	# Free the port first: a WEDGED dashboard (accepts TCP, hangs HTTP) keeps
+	# :7779 bound and every restart hits EADDRINUSE - the wedged instance then
+	# survives forever because nothing ever stops it (2026-12-04 outage root
+	# cause: hours of silent restart failures). The stale-build check only
+	# catches OLD processes; a fresh-but-wedged one is caught by health, not by
+	# age, so clear the port holder here.
+	$conn = Get-NetTCPConnection -LocalPort 7779 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+	if ($conn) {
+		Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Port 7779 held by PID $($conn.OwningProcess) - stopping it before restart..."
+		Stop-Process -Id $conn.OwningProcess -Force -ErrorAction SilentlyContinue
+		Start-Sleep -Seconds 2
+	}
     Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Starting dashboard (:7779)..."
     Start-Process -FilePath "cmd.exe" -ArgumentList "/c", "_start_prod.bat" -WorkingDirectory $WebDir -WindowStyle Hidden
     for ($i = 1; $i -le 15; $i++) {
