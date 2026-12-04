@@ -51,7 +51,6 @@ var (
 	pRegisterWindowMessage = user32.NewProc("RegisterWindowMessageW")
 )
 
-
 // trayIconGUID is the fixed notification-icon identity shared by every
 // kernel process. Without a GUID, Explorer keys icons by (HWND, UID), and
 // a force-killed kernel never runs NIM_DELETE - leaving one ghost icon
@@ -296,6 +295,16 @@ func runMessageLoop() {
 		0, 0, hInstance, 0,
 	)
 	hHiddenWnd = windows.HWND(hHiddenWndRaw)
+	if hHiddenWnd == 0 {
+		// Session isolation (non-interactive window stations: services, nohup/shell-
+		// launched background runs) makes CreateWindowEx fail. This used to fail
+		// SILENTLY — every tray function no-ops on hHiddenWnd==0 with no trace.
+		// Logs must not lie: say loudly that the tray is unavailable and why.
+		// (Verified 2026-12-03: kernel launched via nohup had no tray window and
+		// zero log lines about it.)
+		fmt.Printf("[systray] UNAVAILABLE: hidden window creation failed (session isolation?) — tray icon, menu and clean-exit controls are inactive. Run %s interactively from the desktop to enable the tray.\n", config.GetBranding().ProductName)
+		return
+	}
 
 	// 3. Register notification icon. Delete any stale icon under our GUID
 	// first: a previous kernel that was force-killed (exact-PID swap) could
@@ -550,9 +559,16 @@ func truncateMenuLine(line string, maxRunes int) string {
 func buildBackgroundCleanupScript() string {
 	return `Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ` +
 		`$c = $_.CommandLine; if (-not $c) { return $false }; ` +
-		`($c -match 'watchdog\.py|swarm_v7\.py|bobbybookmarks_sync\.py|trends_analyzer\.py|autonomous_marketing\.py') -or ` +
+		`($c -match 'watchdog\.py|swarm_v7\.py|bobbybookmarks_sync\.py|trends_analyzer\.py|autonomous_marketing\.py|trace-arm\.cjs') -or ` +
 		`($_.Name -eq 'node.exe' -and ($c -match 'next(\.js|[\\/]+dist[\\/]+bin[\\/]+next)?\s+(dev|start)' -or $c -match 'standalone[\\/]+apps[\\/]+web[\\/]+server\.js') -and ($c -match '7779|apps[\\/]+web|HyperNexus')) ` +
-		`} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
+		`} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; ` +
+		// Port-based dashboard kill: the CIM regex above needs the full standalone
+		// path in the command line, but the watchdog starts the dashboard as a bare
+		// node server.js (cwd = the standalone dir) and it escaped the sweep
+		// (verified 2026-12-03: kernel exited, dashboard survived). The :7779
+		// LISTENER is the dashboard by definition — kill by port: precise and
+		// launch-style agnostic.
+		`Get-NetTCPConnection -LocalPort 7779 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }`
 }
 
 func TriggerFullShutdown() {
