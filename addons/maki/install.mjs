@@ -76,7 +76,7 @@ function check() {
     if (!/muse-(spark-1\.3|wonder-1\.0)-contributor/.test(models)) gaps.push("maki models: no spark|wonder contributor");
   } catch (e) { gaps.push(`maki CLI not runnable (${(e.message || "").split("\n")[0]})`); }
   if (gaps.length) { console.log(`${TAG} CHECK FAILED:\n  - ${gaps.join("\n  - ")}`); process.exit(1); }
-  console.log(`${TAG} CHECK OK: meta authenticated + muse-spark listed (live store).`);
+  console.log(`${TAG} CHECK OK: meta authenticated + muse-spark|wonder contributor listed (live store).`);
 }
 if (MODE === "check") check();
 else if (MODE === "uninstall") log("uninstall: providers.toml left in place by design.");
