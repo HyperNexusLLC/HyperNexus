@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const WEB_DEV_PORT_MARKER = ['apps', 'web', '.tormentnexus-dev-port.json'];
+const WEB_DEV_PORT_MARKER = ['apps', 'web', '.nexus-dev-port.json'];
 
 const STARTUP_CHECK_LABELS = {
   configSync: 'MCP config sync',
@@ -242,8 +242,8 @@ const BROWSER_EXTENSION_ARTIFACTS = [
     id: 'browser-extension-chromium',
     label: 'browser extension Chromium bundle',
     candidates: [
-      ['apps', 'tormentnexus-extension', 'dist-chromium'],
-      ['apps', 'tormentnexus-extension', 'dist'],
+      ['apps', 'nexus-extension', 'dist-chromium'],
+      ['apps', 'nexus-extension', 'dist'],
       ['apps', 'extension', 'dist'],
     ],
     requiredFiles: ['background.js', 'manifest.json'],
@@ -252,7 +252,7 @@ const BROWSER_EXTENSION_ARTIFACTS = [
     id: 'browser-extension-firefox',
     label: 'browser extension Firefox bundle',
     candidates: [
-      ['apps', 'tormentnexus-extension', 'dist-firefox'],
+      ['apps', 'nexus-extension', 'dist-firefox'],
     ],
     requiredFiles: ['background.js', 'manifest.json'],
   },
@@ -303,7 +303,10 @@ export function getWebDevPortMarkerPath(repoRoot) {
 
 export function readWebDevPortMarker(repoRoot) {
   try {
-    const markerPath = getWebDevPortMarkerPath(repoRoot);
+    const preferred = getWebDevPortMarkerPath(repoRoot);
+    const markerPath = fs.existsSync(preferred)
+      ? preferred
+      : path.join(path.dirname(preferred), '.tormentnexus-dev-port.json');
     if (!fs.existsSync(markerPath)) {
       return null;
     }

@@ -22,7 +22,6 @@ import {
 	Loader2,
 	AlertTriangle,
 } from "lucide-react";
-import { trpc } from "@/utils/trpc";
 import {
 	Card,
 	CardHeader,
@@ -75,6 +74,12 @@ function normalizeArray<T>(value: unknown): T[] {
 
 export default function CloudOrchestratorDashboardPage() {
 	const [activeTab, setActiveTab] = useState("jules");
+	const [visitedTabs, setVisitedTabs] = useState<Set<string>>(new Set());
+
+	const markVisited = (tab: string) => {
+		setActiveTab(tab);
+		setVisitedTabs(prev => new Set(prev).add(tab));
+	};
 
 	// 1. Jules Autopilot States
 	const julesUrl = useMemo(
@@ -121,10 +126,37 @@ export default function CloudOrchestratorDashboardPage() {
 	// 7. OpenCode Autopilot States
 	const autopilotUrl = "http://localhost:3847";
 
-	// 8. Super Assistant Queries
-	const toolsQuery = trpc.tools.list.useQuery(undefined, { enabled: activeTab === "super" });
-	const serversQuery = trpc.mcpServers.list.useQuery(undefined, { enabled: activeTab === "super" });
-	const skillsQuery = trpc.skills.list.useQuery(undefined, { enabled: activeTab === "super" });
+	// 8. Super Assistant Queries — tools.list/skills.list tRPC are
+	// unsupported by the Go kernel (-32601); the same data is served by
+	// the kernel REST surface. Fetched lazily when the Super tab opens.
+	const [superData, setSuperData] = useState<{ tools?: unknown; servers?: unknown; skills?: unknown }>({});
+	const [superState, setSuperState] = useState<{ loading: boolean; error: boolean }>({ loading: false, error: false });
+	const fetchSuper = useCallback(async () => {
+		setSuperState({ loading: true, error: false });
+		const get = async (path: string) => {
+			const response = await fetch(`/api/go${path}`);
+			const payload = await response.json().catch(() => null) as { success?: boolean; data?: unknown } | null;
+			if (!response.ok || payload?.success === false) throw new Error(path);
+			return payload?.data;
+		};
+		try {
+			const [tools, servers, skills] = await Promise.all([
+				get('/api/mcp/tools'),
+				get('/api/mcp/servers/configured'),
+				get('/api/skills/summary'),
+			]);
+			setSuperData({ tools, servers, skills });
+			setSuperState({ loading: false, error: false });
+		} catch {
+			setSuperState({ loading: false, error: true });
+		}
+	}, []);
+	useEffect(() => {
+		if (activeTab === "super") void fetchSuper();
+	}, [activeTab, fetchSuper]);
+	const toolsQuery = { data: superData.tools, isLoading: superState.loading, isError: superState.error, refetch: fetchSuper };
+	const serversQuery = { data: superData.servers, isLoading: superState.loading, isError: superState.error, refetch: fetchSuper };
+	const skillsQuery = { data: superData.skills, isLoading: superState.loading, isError: superState.error, refetch: fetchSuper };
 
 	const tools = normalizeArray<ToolItem>(toolsQuery.data);
 	const servers = normalizeArray<ServerItem>(serversQuery.data);
@@ -298,7 +330,7 @@ export default function CloudOrchestratorDashboardPage() {
 			</div>
 
 			<div className="p-6 flex-grow flex flex-col gap-6">
-				<Tabs value={activeTab} onValueChange={setActiveTab} className="w-full flex-grow flex flex-col gap-4">
+				<Tabs value={activeTab} onValueChange={markVisited} className="w-full flex-grow flex flex-col gap-4">
 					<TabsList className="bg-zinc-900 border border-zinc-800 p-1 rounded-md self-start flex-wrap h-auto">
 						<TabsTrigger value="jules" className="data-[state=active]:bg-zinc-800 text-xs px-3 py-1.5">Jules Autopilot</TabsTrigger>
 						<TabsTrigger value="claude" className="data-[state=active]:bg-zinc-800 text-xs px-3 py-1.5">Claude Cloud</TabsTrigger>
@@ -363,7 +395,11 @@ export default function CloudOrchestratorDashboardPage() {
 							</Card>
 						</div>
 						<div className="flex-grow border border-zinc-800 rounded-md overflow-hidden relative min-h-[50vh]">
-							<iframe src={julesUrl} title="Jules Autopilot" className="w-full h-full border-0 bg-black" allow="clipboard-read; clipboard-write" />
+							{visitedTabs.has("jules") ? (
+								<iframe src={julesUrl} title="Jules Autopilot" className="w-full h-full border-0 bg-black" allow="clipboard-read; clipboard-write" />
+							) : (
+								<div className="flex items-center justify-center h-full text-zinc-500 text-sm">Click the Jules tab to load the autopilot panel</div>
+							)}
 						</div>
 					</TabsContent>
 
@@ -519,7 +555,11 @@ export default function CloudOrchestratorDashboardPage() {
 							</a>
 						</Card>
 						<div className="flex-grow border border-zinc-800 rounded-md overflow-hidden relative min-h-[50vh]">
-							<iframe src={autopilotUrl} title="OpenCode Autopilot" className="w-full h-full border-none bg-black" allow="clipboard-read; clipboard-write" />
+							{visitedTabs.has("opencode") ? (
+								<iframe src={autopilotUrl} title="OpenCode Autopilot" className="w-full h-full border-none bg-black" allow="clipboard-read; clipboard-write" />
+							) : (
+								<div className="flex items-center justify-center h-full text-zinc-500 text-sm">Click the OpenCode tab to load the autopilot panel</div>
+							)}
 						</div>
 					</TabsContent>
 

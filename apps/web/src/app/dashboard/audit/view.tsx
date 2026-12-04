@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from 'react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@tormentnexus/ui";
-import { Button } from "@tormentnexus/ui";
-import { Input } from "@tormentnexus/ui";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@tormentnexus/ui";
+import React, { useState } from 'react';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@hypernexus/ui";
+import { Button } from "@hypernexus/ui";
+import { Input } from "@hypernexus/ui";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hypernexus/ui";
 import { FileText, Search, RefreshCcw } from "lucide-react";
-import { trpc } from '@/utils/trpc';
 import { toast } from 'sonner';
+import { filterAuditLogs } from "./audit-filter";
 
 function formatTime(timestamp: number | string) {
     const d = new Date(timestamp);
@@ -25,9 +25,39 @@ function formatTime(timestamp: number | string) {
 export default function AuditDashboard() {
     const [searchQuery, setSearchQuery] = useState("");
     const [limit, setLimit] = useState(100);
+    const [auditLogs, setAuditLogs] = useState<any[]>([]);
+    const [isFetching, setIsFetching] = useState(false);
 
-    // Fetch audit entries
-    const { data: auditLogs, refetch, isFetching } = trpc.audit.list.useQuery({ limit });
+    // Fetch audit entries via REST: the kernel's tRPC audit.list
+    // procedure is not supported natively (it errors -32601), while
+    // /api/audit serves the local file-backed audit log. Kernel entries
+    // use userId/result/resource/metadata; map them onto the table's
+    // agentId/level/details fields.
+    const refetch = React.useCallback(async () => {
+        setIsFetching(true);
+        try {
+            const r = await fetch(`/api/go/api/audit?limit=${limit}`);
+            const body = await r.json().catch(() => null);
+            const entries = (body?.data ?? []) as any[];
+            setAuditLogs(
+                entries.map((e, i) => ({
+                    ...e,
+                    id: e.id ?? `${e.timestamp ?? "audit"}-${i}`,
+                    agentId: e.agentId ?? e.userId ?? "system",
+                    level: e.level ?? e.result ?? "info",
+                    details: e.details ?? { resource: e.resource, ...(e.metadata ?? {}) },
+                })),
+            );
+        } catch {
+            setAuditLogs([]);
+        } finally {
+            setIsFetching(false);
+        }
+    }, [limit]);
+
+    React.useEffect(() => {
+        void refetch();
+    }, [refetch]);
 
     const handleRefresh = async () => {
         await refetch();
@@ -35,17 +65,8 @@ export default function AuditDashboard() {
     };
 
     // Filter audit logs client-side
-    const typedAuditLogs = (auditLogs as any[] | undefined) ?? [];
-    const filteredLogs = typedAuditLogs.filter((log: any) => {
-        if (!searchQuery) return true;
-        const query = searchQuery.toLowerCase();
-        return (
-            (log.action && log.action.toLowerCase().includes(query)) ||
-            (log.agentId && log.agentId.toLowerCase().includes(query)) ||
-            (log.level && log.level.toLowerCase().includes(query)) ||
-            (log.details && JSON.stringify(log.details).toLowerCase().includes(query))
-        );
-    });
+    const typedAuditLogs = auditLogs;
+    const filteredLogs = filterAuditLogs(typedAuditLogs, searchQuery);
 
     return (
         <div className="p-8 space-y-8 h-full overflow-y-auto w-full max-w-[1200px] mx-auto">
@@ -76,16 +97,23 @@ export default function AuditDashboard() {
                  <CardHeader className="pb-4 bg-zinc-950/50 border-b border-zinc-800">
                     <div className="flex items-center gap-4">
                         <div className="relative flex-1 max-w-md">
+                            <label htmlFor="audit-filter" className="sr-only" title="Filter the audit trail by action, agent, level, or details without reloading from the kernel">
+                                Filter audit events
+                            </label>
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
-                            <Input 
-                                placeholder="Filter by action, level, or agent..." 
+                            <Input
+                                id="audit-filter"
+                                data-testid="audit-filter"
+                                aria-label="Filter audit events by action, agent, level, or details"
+                                title="Type to narrow the audit trail by action, agent/source, level, or details. Clearing the filter restores the full list."
+                                placeholder="Filter by action, level, or agent..."
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 className="w-full pl-9 bg-zinc-900 border-zinc-800 text-white"
                             />
                         </div>
                         <div className="flex items-center gap-2 text-sm text-zinc-500 ml-auto">
-                            <span>Showing {filteredLogs.length} events</span>
+                            <span aria-live="polite">Showing {filteredLogs.length} of {typedAuditLogs.length} events</span>
                         </div>
                     </div>
                 </CardHeader>
@@ -104,7 +132,9 @@ export default function AuditDashboard() {
                             {filteredLogs.length === 0 ? (
                                 <TableRow>
                                     <TableCell colSpan={5} className="h-32 text-center text-zinc-500">
-                                        No audit records found matching your criteria.
+                                        {typedAuditLogs.length === 0
+                                            ? "No audit records found."
+                                            : <>No audit records match &ldquo;{searchQuery.trim()}&rdquo;.</>}
                                     </TableCell>
                                 </TableRow>
                             ) : (

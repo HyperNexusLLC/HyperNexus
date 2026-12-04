@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Activity, Server, Radio, RefreshCw, Loader2, Users, Signal, Info } from "lucide-react";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@tormentnexus/ui";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@hypernexus/ui";
 
 interface PeerInfo {
   nodeId: string;
@@ -15,18 +15,26 @@ interface PeerInfo {
 export default function MeshPage() {
   const [status, setStatus] = useState<{ nodeId: string; peersCount: number } | null>(null);
   const [peers, setPeers] = useState<PeerInfo[]>([]);
+  const [sessionCount, setSessionCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [statusRes, peersRes] = await Promise.all([
+      const [statusRes, peersRes, busRes] = await Promise.all([
         fetch("/api/go/api/mesh/status"),
         fetch("/api/go/api/mesh/peers"),
+        fetch("/api/go/api/sessions/bus/sessions"),
       ]);
       const statusData = await statusRes.json();
       const peersData = await peersRes.json();
       setStatus(statusData.data ?? statusData);
+      try {
+        const busData = await busRes.json();
+        setSessionCount(busData?.count ?? (busData?.sessions?.length ?? 0));
+      } catch {
+        setSessionCount(null);
+      }
       // Peers returns array of node IDs or array of PeerInfo objects
       const rawPeers = peersData.data ?? peersData ?? [];
       if (rawPeers.length > 0 && typeof rawPeers[0] === "string") {
@@ -91,9 +99,18 @@ export default function MeshPage() {
         <div className="bg-zinc-900/50 border border-zinc-800 rounded-lg p-4">
           <div className="flex items-center gap-2 text-zinc-500 text-xs mb-2">
             <Users className="w-3.5 h-3.5" />
-            Connected Peers<TooltipProvider><Tooltip><TooltipTrigger><Info className="w-3 h-3 text-zinc-500" /></TooltipTrigger><TooltipContent><p>Active agents in the A2A network protocol.</p></TooltipContent></Tooltip></TooltipProvider>
+            Connected Peers<TooltipProvider><Tooltip><TooltipTrigger><Info className="w-3 h-3 text-zinc-500" /></TooltipTrigger><TooltipContent><p>Other HyperNexus KERNEL nodes discovered on the network (UDP 4301 beacons) — machine-to-machine federation. Agent sessions are NOT peers; see the Sessions card.</p></TooltipContent></Tooltip></TooltipProvider>
           </div>
           <p className="text-2xl font-bold text-cyan-400">{status?.peersCount ?? 0}</p>
+        </div>
+        <div className="bg-zinc-900/50 border border-zinc-800 rounded-lg p-4">
+          <div className="flex items-center gap-2 text-zinc-500 text-xs mb-2">
+            <Users className="w-3.5 h-3.5" />
+            Sessions on this node<TooltipProvider><Tooltip><TooltipTrigger><Info className="w-3 h-3 text-zinc-500" /></TooltipTrigger><TooltipContent><p>Agent sessions/lanes registered on the session bus with THIS kernel (pi, hax, muse-code, ...). This is where running sessions show up — not in mesh peers.</p></TooltipContent></Tooltip></TooltipProvider>
+          </div>
+          <p className="text-2xl font-bold text-emerald-400">
+            {sessionCount === null ? (loading ? "..." : "—") : sessionCount.toLocaleString()}
+          </p>
         </div>
         <div className="bg-zinc-900/50 border border-zinc-800 rounded-lg p-4">
           <div className="flex items-center gap-2 text-zinc-500 text-xs mb-2">
@@ -115,10 +132,11 @@ export default function MeshPage() {
         {peers.length === 0 && !loading && (
           <div className="text-center py-12 text-zinc-600 bg-zinc-900/30 border border-zinc-800 rounded-lg">
             <Radio className="w-10 h-10 mx-auto mb-3 opacity-30" />
-            <p className="font-medium">No peers found</p>
+            <p className="font-medium">No mesh peers found</p>
             <p className="text-xs mt-1 max-w-md mx-auto">
-              The mesh is listening for other TormentNexus nodes on the network. Start another
-              instance or check your network configuration.
+              The mesh listens for other HyperNexus KERNEL nodes on the network (not agent
+              sessions — those live in the Sessions card above). Start a second kernel instance
+              (e.g. on another machine) or check the network configuration.
             </p>
           </div>
         )}

@@ -1,31 +1,71 @@
 'use client';
 
-import { trpc } from '@/utils/trpc';
-import { useState } from 'react';
-import { Card } from '@tormentnexus/ui';
-import { Input } from '@tormentnexus/ui';
-import { Button } from '@tormentnexus/ui';
-import { ScrollArea } from '@tormentnexus/ui';
+import { useEffect, useState } from 'react';
+import { Card } from '@hypernexus/ui';
+import { Input } from '@hypernexus/ui';
+import { Button } from '@hypernexus/ui';
+import { ScrollArea } from '@hypernexus/ui';
+import { toast } from 'sonner';
+
+interface RepoSymbol { name: string; type: string; containerName?: string; fileName: string; line: number }
+
+// lsp.* tRPC is unsupported by the Go kernel; code intelligence is served
+// by the kernel RepoGraph REST surface (/api/code/symbols, /api/repograph).
+async function searchSymbols(term: string): Promise<RepoSymbol[]> {
+    const response = await fetch(`/api/go/api/code/symbols?query=${encodeURIComponent(term)}&limit=100`);
+    const payload = await response.json().catch(() => null) as { success?: boolean; data?: unknown; error?: unknown } | null;
+    if (!response.ok || payload?.success === false) throw new Error(typeof payload?.error === 'string' ? payload.error : `kernel returned ${response.status}`);
+    if (!Array.isArray(payload?.data)) return [];
+    return payload.data.flatMap((raw) => {
+        if (!raw || typeof raw !== 'object') return [];
+        const row = raw as Record<string, unknown>;
+        const path = typeof row.path === 'string' ? row.path : '';
+        return [{
+            name: typeof row.name === 'string' ? row.name : 'unknown',
+            type: typeof row.type === 'string' ? row.type : 'symbol',
+            containerName: typeof row.package === 'string' && row.package ? row.package : undefined,
+            fileName: path.split('/').pop() ?? path,
+            line: typeof row.lineStart === 'number' ? row.lineStart : 0,
+        }];
+    });
+}
+
+function fileStem(path: string): string {
+    const base = path.split('/').pop() ?? path;
+    return base.replace(/\.[^.]+$/, '');
+}
 
 export default function CodeDashboard() {
-    const [filePath, setFilePath] = useState('packages/core/src/MCPServer.ts');
+    const [filePath, setFilePath] = useState('go/internal/httpapi/server.go');
     const [query, setQuery] = useState('');
+    const [results, setResults] = useState<RepoSymbol[] | undefined>(undefined);
+    const [error, setError] = useState<string | null>(null);
+    const [isPending, setIsPending] = useState(false);
+    const [indexing, setIndexing] = useState(false);
+    const [reloadToken, setReloadToken] = useState(0);
 
-    // Determine which query to run based on input state
-    const symbolsQuery = trpc.lsp.getSymbols.useQuery(
-        { filePath },
-        { enabled: !!filePath && !query }
-    );
+    const term = query || fileStem(filePath);
+    useEffect(() => {
+        if (!term) { setResults([]); return; }
+        let cancelled = false;
+        setIsPending(true);
+        searchSymbols(term)
+            .then((rows) => { if (!cancelled) { setResults(rows); setError(null); } })
+            .catch((err: unknown) => { if (!cancelled) { setError(err instanceof Error ? err.message : String(err)); setResults([]); } })
+            .finally(() => { if (!cancelled) setIsPending(false); });
+        return () => { cancelled = true; };
+    }, [term, reloadToken]);
 
-    const searchQuery = trpc.lsp.searchSymbols.useQuery(
-        { query },
-        { enabled: !!query }
-    );
-
-    const indexMutation = trpc.lsp.indexProject.useMutation();
-
-    const results = query ? searchQuery.data : symbolsQuery.data;
-    const isPending = query ? searchQuery.isPending : symbolsQuery.isPending;
+    const indexMutation = {
+        isPending: indexing,
+        mutate: () => {
+            setIndexing(true);
+            fetch('/api/go/api/repograph/build', { method: 'POST' })
+                .then(() => { toast.success('RepoGraph rebuilt'); setReloadToken((n) => n + 1); })
+                .catch((err: unknown) => toast.error(`Re-index failed: ${err instanceof Error ? err.message : String(err)}`))
+                .finally(() => setIndexing(false));
+        },
+    };
 
     return (
         <div className="p-6 space-y-6 h-full flex flex-col">
@@ -73,20 +113,23 @@ export default function CodeDashboard() {
                 <ScrollArea className="flex-1 p-4">
                     {isPending && <div className="text-gray-500 animate-pulse">Loading symbols...</div>}
 
-                    {!isPending && (!results || (Array.isArray(results) && results.length === 0)) && (
+                    {!isPending && error && (
+                        <div className="text-red-400 italic">Code search unavailable — {error}</div>
+                    )}
+
+                    {!isPending && !error && (!results || results.length === 0) && (
                         <div className="text-gray-500 italic">No symbols found. Try indexing the project.</div>
                     )}
 
                     <div className="space-y-2">
-                        {Array.isArray(results) && results.map((symbol: any, idx: number) => (
+                        {Array.isArray(results) && results.map((symbol, idx) => (
                             <div key={idx} className="flex items-center justify-between p-2 rounded hover:bg-gray-700/50 group border border-transparent hover:border-gray-600 transition-colors">
                                 <div className="flex items-center gap-3">
-                                    <span className={`text-xs px-1.5 py-0.5 rounded border ${symbol.kind === 6 ? 'bg-blue-900/30 text-blue-400 border-blue-800' : // Method
-                                        symbol.kind === 5 ? 'bg-yellow-900/30 text-yellow-400 border-yellow-800' : // Class
-                                            symbol.kind === 13 ? 'bg-purple-900/30 text-purple-400 border-purple-800' : // Variable
-                                                'bg-gray-800 text-gray-400 border-gray-700'
+                                    <span className={`text-xs px-1.5 py-0.5 rounded border ${symbol.type === 'function' ? 'bg-blue-900/30 text-blue-400 border-blue-800' :
+                                        symbol.type === 'type' ? 'bg-yellow-900/30 text-yellow-400 border-yellow-800' :
+                                            'bg-gray-800 text-gray-400 border-gray-700'
                                         }`}>
-                                        {getSymbolKindName(symbol.kind)}
+                                        {symbol.type}
                                     </span>
                                     <span className="font-mono text-sm text-gray-200">
                                         {symbol.containerName ? <span className="text-gray-500">{symbol.containerName}.</span> : ''}
@@ -94,7 +137,7 @@ export default function CodeDashboard() {
                                     </span>
                                 </div>
                                 <div className="text-xs text-gray-500 font-mono opacity-50 group-hover:opacity-100">
-                                    {symbol.location?.uri.split('/').pop()}:{symbol.location?.range?.start?.line + 1}
+                                    {symbol.fileName}:{symbol.line}
                                 </div>
                             </div>
                         ))}
@@ -105,11 +148,3 @@ export default function CodeDashboard() {
     );
 }
 
-function getSymbolKindName(kind: number): string {
-    const kinds: Record<number, string> = {
-        1: 'File', 2: 'Module', 3: 'Namespace', 4: 'Package', 5: 'Class',
-        6: 'Method', 7: 'Property', 8: 'Field', 9: 'Constructor', 10: 'Enum',
-        11: 'Interface', 12: 'Function', 13: 'Variable', 14: 'Constant', 15: 'String'
-    };
-    return kinds[kind] || `Kind(${kind})`;
-}

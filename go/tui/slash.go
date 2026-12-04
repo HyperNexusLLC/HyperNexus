@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -94,7 +95,7 @@ func handlePlan(m *model, prompt string) (tea.Model, tea.Cmd) {
 
 func handleRepoMap(m *model) (tea.Model, tea.Cmd) {
 	m.loading = false
-	result, err := foundationrepomap.Generate(foundationrepomap.Options{BaseDir: m.director.WorkingDir, MaxFiles: 12})
+	result, err := foundationrepomap.Generate(context.Background(), foundationrepomap.Options{BaseDir: m.director.WorkingDir, MaxFiles: 12})
 	if err != nil {
 		m.history = append(m.history, fmt.Sprintf("[Error] repomap generation failed: %v", err))
 		return *m, nil

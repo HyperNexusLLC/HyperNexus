@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // ToolSelectionStore persists tool selection telemetry to a JSON file.
@@ -29,6 +30,23 @@ func NewToolSelectionStore(configDir string, maxSize int) *ToolSelectionStore {
 	}
 	store.load()
 	return store
+}
+
+// Record appends a tool selection event and persists it. Without this
+// write path the telemetry read endpoints could only ever report an
+// empty store — the selection learning loop could not close.
+func (s *ToolSelectionStore) Record(event ToolSelectionEvent) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if event.Timestamp == 0 {
+		event.Timestamp = time.Now().UnixMilli()
+	}
+	s.events = append(s.events, event)
+	if len(s.events) > s.maxSize {
+		s.events = s.events[len(s.events)-s.maxSize:]
+	}
+	_ = s.save()
 }
 
 // GetAll returns all recorded events.

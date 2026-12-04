@@ -1,9 +1,9 @@
 "use client";
 
 import Link from 'next/link';
-import { Card, CardContent } from "@tormentnexus/ui";
+import { useEffect, useState } from 'react';
+import { Card, CardContent } from "@hypernexus/ui";
 import { Library, FileCode, Hammer, Brain, BookOpenText, Lightbulb, Layers, ScrollText, ExternalLink, Loader2 } from "lucide-react";
-import { trpc } from '@/utils/trpc';
 
 type ResourceSection = {
     title: string;
@@ -43,18 +43,41 @@ function ResourceCard({ item }: { item: ResourceSection }) {
     );
 }
 
-export default function LibraryDashboard() {
-    const scriptsQuery = trpc.savedScripts.list.useQuery();
-    const skillsQuery = trpc.skills.list.useQuery();
+async function fetchCount(path: string): Promise<number | undefined> {
+    try {
+        const res = await fetch(`/api/go${path}`);
+        const payload = await res.json().catch(() => null);
+        if (!res.ok || payload?.success === false) return undefined;
+        return Array.isArray(payload?.data) ? payload.data.length : undefined;
+    } catch {
+        return undefined;
+    }
+}
 
-    // Normalize counts safely.
-    const scriptCount = Array.isArray(scriptsQuery.data) ? scriptsQuery.data.length : undefined;
-    const skillCount = Array.isArray(skillsQuery.data) ? (skillsQuery.data as unknown[]).length : undefined;
+export default function LibraryDashboard() {
+    // Counts via REST: savedScripts.list and skills.list tRPC procedures
+    // are not supported natively; /api/scripts and /api/skills/summary
+    // serve the same registries. A failed count simply omits the badge.
+    const [scriptCount, setScriptCount] = useState<number | undefined>(undefined);
+    const [skillCount, setSkillCount] = useState<number | undefined>(undefined);
+    const [isLoading, setIsLoading] = useState(true);
+
+    useEffect(() => {
+        let cancelled = false;
+        Promise.all([fetchCount('/api/scripts'), fetchCount('/api/skills/summary')])
+            .then(([scripts, skills]) => {
+                if (cancelled) return;
+                setScriptCount(scripts);
+                setSkillCount(skills);
+            })
+            .finally(() => { if (!cancelled) setIsLoading(false); });
+        return () => { cancelled = true; };
+    }, []);
 
     const sections: ResourceSection[] = [
         {
             title: "Saved Scripts",
-            description: "Reusable automation scripts for common TormentNexus operations and workflows.",
+            description: "Reusable automation scripts for common HyperNexus operations and workflows.",
             href: "/dashboard/mcp/scripts",
             icon: FileCode,
             accentClass: "text-blue-400",
@@ -63,7 +86,7 @@ export default function LibraryDashboard() {
         },
         {
             title: "Skills",
-            description: "Curated skill bundles that extend TormentNexus's reasoning and action capabilities.",
+            description: "Curated skill bundles that extend HyperNexus's reasoning and action capabilities.",
             href: "/dashboard/skills",
             icon: Hammer,
             accentClass: "text-orange-400",
@@ -79,28 +102,28 @@ export default function LibraryDashboard() {
         },
         {
             title: "Memory Bank",
-            description: "Searchable observations, prompts, and session summaries persisted by TormentNexus.",
+            description: "Searchable observations, prompts, and session summaries persisted by HyperNexus.",
             href: "/dashboard/memory",
             icon: Brain,
             accentClass: "text-purple-400",
         },
         {
             title: "Plans",
-            description: "Structured reasoning plans and goal decompositions generated or stored by TormentNexus.",
+            description: "Structured reasoning plans and goal decompositions generated or stored by HyperNexus.",
             href: "/dashboard/plans",
             icon: Lightbulb,
             accentClass: "text-yellow-400",
         },
         {
             title: "Manual",
-            description: "Operator documentation, usage guides, and feature reference for TormentNexus.",
+            description: "Operator documentation, usage guides, and feature reference for HyperNexus.",
             href: "/dashboard/manual",
             icon: BookOpenText,
             accentClass: "text-emerald-400",
         },
         {
             title: "Chronicle",
-            description: "Git commit history and working-tree status for the active TormentNexus workspace.",
+            description: "Git commit history and working-tree status for the active HyperNexus workspace.",
             href: "/dashboard/chronicle",
             icon: ScrollText,
             accentClass: "text-violet-400",
@@ -114,8 +137,6 @@ export default function LibraryDashboard() {
         },
     ];
 
-    const isLoading = scriptsQuery.isLoading || skillsQuery.isLoading;
-
     return (
         <div className="p-8 space-y-8">
             <div className="flex items-start justify-between">
@@ -125,7 +146,7 @@ export default function LibraryDashboard() {
                         Resource Library
                     </h1>
                     <p className="text-zinc-500 mt-2 max-w-2xl">
-                        Central hub for scripts, skills, tool sets, memory, plans, and documentation — all the reusable resources that power TormentNexus workflows.
+                        Central hub for scripts, skills, tool sets, memory, plans, and documentation — all the reusable resources that power HyperNexus workflows.
                     </p>
                 </div>
                 {isLoading && (

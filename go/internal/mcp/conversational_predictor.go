@@ -26,10 +26,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 )
@@ -204,32 +207,132 @@ type PredictorCatalogEntry struct {
 	Loaded      bool   `json:"loaded"`
 }
 
+var (
+	ollamaPredictClientOnce    sync.Once
+	ollamaPredictHTTPClient    *http.Client
+	ollamaUnreachableUntil     sync.Map // map[string]int64 (unix nano)
+	defaultOllamaVerified      atomic.Bool
+	defaultOllamaLastProbeNano atomic.Int64
+	defaultOllamaProbing       atomic.Bool
+)
+
+const defaultOllamaURL = "http://127.0.0.1:11434"
+const ollamaCooldownDuration = 60 * time.Second
+
+func getOllamaPredictClient() *http.Client {
+	ollamaPredictClientOnce.Do(func() {
+		dialer := &net.Dialer{
+			Timeout:   250 * time.Millisecond,
+			KeepAlive: 30 * time.Second,
+		}
+		ollamaPredictHTTPClient = &http.Client{
+			Transport: &http.Transport{
+				DialContext:         dialer.DialContext,
+				MaxIdleConns:        8,
+				MaxIdleConnsPerHost: 4,
+				IdleConnTimeout:     30 * time.Second,
+			},
+		}
+	})
+	return ollamaPredictHTTPClient
+}
+
+func probeOllamaTCP(ollamaURL string) bool {
+	hostPort := strings.TrimPrefix(strings.TrimPrefix(ollamaURL, "http://"), "https://")
+	if idx := strings.IndexByte(hostPort, '/'); idx >= 0 {
+		hostPort = hostPort[:idx]
+	}
+	conn, err := net.DialTimeout("tcp", hostPort, 80*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+func refreshDefaultOllamaEndpoint() {
+	defaultOllamaLastProbeNano.Store(time.Now().UnixNano())
+	if probeOllamaTCP(defaultOllamaURL) {
+		defaultOllamaVerified.Store(true)
+		ollamaUnreachableUntil.Delete(defaultOllamaURL)
+	} else {
+		defaultOllamaVerified.Store(false)
+		ollamaUnreachableUntil.Store(defaultOllamaURL, time.Now().Add(ollamaCooldownDuration).UnixNano())
+	}
+}
+
+func maybeRefreshDefaultOllamaAsync() {
+	lastNano := defaultOllamaLastProbeNano.Load()
+	if lastNano > 0 && time.Since(time.Unix(0, lastNano)) < ollamaCooldownDuration {
+		return
+	}
+	if !defaultOllamaProbing.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer defaultOllamaProbing.Store(false)
+		refreshDefaultOllamaEndpoint()
+	}()
+}
+
+// WarmOllamaEndpoint probes the local Ollama listener on startup so request #1
+// immediately uses the deterministic heuristic when Ollama is offline.
+func WarmOllamaEndpoint() {
+	custom := strings.TrimSpace(os.Getenv("HYPERNEXUS_OLLAMA_URL"))
+	if custom != "" {
+		if !probeOllamaTCP(custom) {
+			ollamaUnreachableUntil.Store(custom, time.Now().Add(ollamaCooldownDuration).UnixNano())
+		}
+		return
+	}
+	refreshDefaultOllamaEndpoint()
+}
+
 // callOllama sends a chat completion request to the local Ollama server.
-// Falls back to a zero-dependency heuristic on connection failure.
+// Unconfigured default Ollama (127.0.0.1:11434) is verified asynchronously in the
+// background so offline Ollama never stalls foreground requests even after cooldown expiry.
 func (p *ConversationalPredictor) callOllama(ctx context.Context, system, user string) ([]string, error) {
-	ollamaURL := os.Getenv("HYPERNEXUS_OLLAMA_URL")
+	custom := strings.TrimSpace(os.Getenv("HYPERNEXUS_OLLAMA_URL"))
+	ollamaURL := custom
 	if ollamaURL == "" {
-		ollamaURL = "http://127.0.0.1:11434"
+		ollamaURL = defaultOllamaURL
+		maybeRefreshDefaultOllamaAsync()
+		if !defaultOllamaVerified.Load() {
+			return nil, fmt.Errorf("ollama unreachable (unconfigured default %s offline)", ollamaURL)
+		}
+	}
+	if v, ok := ollamaUnreachableUntil.Load(ollamaURL); ok {
+		if untilNano, ok := v.(int64); ok && time.Now().UnixNano() < untilNano {
+			return nil, fmt.Errorf("ollama unreachable (cooldown active for %s)", ollamaURL)
+		}
+		ollamaUnreachableUntil.Delete(ollamaURL)
 	}
 	model := os.Getenv("HYPERNEXUS_LOCAL_PREDICT_MODEL")
 	if model == "" {
-		model = "gemma4"
+		model = "qwen3:1.7b" // HYBRID stage-1 router: small + fast (think:false). Generation stays gemma-4-heretic.
 	}
 
 	reqBody, _ := json.Marshal(map[string]any{
 		"model":  model,
 		"stream": false,
+		"think":  false, // disable reasoning for the router; it must be real-time
 		"messages": []map[string]string{
 			{"role": "system", "content": system},
 			{"role": "user", "content": user},
 		},
 		"options": map[string]any{
 			"temperature": 0.1,
-			"num_predict": 128,
+			"num_predict": 80, // router output is a short JSON array of tool names
 		},
 	})
 
-	ctxTimeout, cancel := context.WithTimeout(ctx, 8*time.Second)
+	// The local model is a CPU thinking model (tens of seconds per turn), so the
+	// timeout must be generous or the call dies before the model answers.
+	timeoutSec := 120
+	if v := os.Getenv("HYPERNEXUS_PREDICT_TIMEOUT_SEC"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 { timeoutSec = n }
+	}
+	ctxTimeout, cancel := context.WithTimeout(ctx, time.Duration(timeoutSec)*time.Second)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctxTimeout, http.MethodPost, ollamaURL+"/api/chat", bytes.NewReader(reqBody))
@@ -238,9 +341,11 @@ func (p *ConversationalPredictor) callOllama(ctx context.Context, system, user s
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := getOllamaPredictClient().Do(req)
 	if err != nil {
+		if ctx.Err() == nil {
+			ollamaUnreachableUntil.Store(ollamaURL, time.Now().Add(60*time.Second).UnixNano())
+		}
 		return nil, fmt.Errorf("ollama unreachable: %w", err)
 	}
 	defer resp.Body.Close()

@@ -1472,7 +1472,7 @@
         .catch(function () {});
 
       // ========== CANVAS — TERMINATORS, SPIDER ROBOTS, EYES, PARTICLES ==========
-      var c = document.getElementById("c"),
+      var c = document.getElementById("c") || Object.assign(document.createElement("canvas"), {width:0, height:0}), // detached stub: degrade gracefully if #c is ever removed (same bug class as hypernexus.site particle-canvas)
         ctx = c.getContext("2d"),
         cTop = document.getElementById("c-top"),
         ctxTop = cTop ? cTop.getContext("2d") : null,

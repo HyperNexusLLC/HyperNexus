@@ -142,17 +142,22 @@ func (s Scanner) Scan() ([]Candidate, error) {
 	return candidates, nil
 }
 
-func (s Scanner) ScanValidated() ([]ValidationResult, error) {
+func (s Scanner) ScanWithCandidates() ([]Candidate, []ValidationResult, error) {
 	candidates, err := s.Scan()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	results := make([]ValidationResult, 0, len(candidates))
 	for _, candidate := range candidates {
 		results = append(results, ValidateCandidate(candidate))
 	}
-	return results, nil
+	return candidates, results, nil
+}
+
+func (s Scanner) ScanValidated() ([]ValidationResult, error) {
+	_, results, err := s.ScanWithCandidates()
+	return results, err
 }
 
 func (s Scanner) Roots() []RootStatus {
@@ -330,6 +335,30 @@ func (s Scanner) rules() []discoveryRule {
 			},
 			fileNameHints: []string{"workbench-export", "anthropic-workbench", "workbench_export"},
 		},
+		{
+			sourceTool: "pi",
+			roots: []string{
+				filepath.Join(s.WorkspaceRoot, ".pi", "sessions"),
+				filepath.Join(s.HomeDir, ".pi", "agent", "sessions"),
+			},
+			fileNameHints: []string{"session", "sessions", "chat", "transcript", "pi"},
+		},
+		{
+			sourceTool: "codex",
+			roots: []string{
+				filepath.Join(s.WorkspaceRoot, ".codex", "sessions"),
+				filepath.Join(s.HomeDir, ".codex", "sessions"),
+			},
+			fileNameHints: []string{"session", "sessions", "rollout", "chat", "transcript"},
+		},
+		{
+			sourceTool: "muse-code",
+			roots: []string{
+				filepath.Join(s.WorkspaceRoot, ".muse"),
+				filepath.Join(s.HomeDir, ".muse-code"),
+			},
+			fileNameHints: []string{"session", "sessions", "chat", "transcript", "muse"},
+		},
 	}
 }
 
@@ -341,7 +370,21 @@ func isImportableFile(path string, fileNameHints []string) bool {
 		return false
 	}
 
-	lowerPath := strings.ToLower(path)
+	lowerPath := strings.ToLower(filepath.ToSlash(path))
+
+	// Exclude config/system files that match hints but aren't session transcripts
+	excludePatterns := []string{
+		"mcp/servers.json", "mcp/servers.jsonc", "mcp.json", "mcp.jsonc",
+		"package.json", "package-lock.json", "tsconfig.json", "composer.json",
+		"settings.json", "preferences.json", "config.json", "manifest.json",
+		"node_modules", ".git/", ".next", ".turbo", "lancedb/",
+	}
+	for _, pat := range excludePatterns {
+		if strings.Contains(lowerPath, pat) {
+			return false
+		}
+	}
+
 	defaultHints := []string{"session", "sessions", "chat", "conversation", "transcript", "history", "prompt", "messages", "handoff"}
 	for _, hint := range append(defaultHints, fileNameHints...) {
 		if strings.Contains(lowerPath, strings.ToLower(hint)) {

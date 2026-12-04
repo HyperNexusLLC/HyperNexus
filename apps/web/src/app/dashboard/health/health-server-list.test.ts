@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getConnectedServerKeys, normalizeHealthServers } from './health-server-list';
+import { filterHealthServers, getConnectedServerKeys, normalizeHealthServers } from './health-server-list';
 
 describe('health server list helpers', () => {
     it('normalizes malformed server payloads into safe renderable entries', () => {
@@ -40,6 +40,21 @@ describe('health server list helpers', () => {
     it('returns empty list when servers payload is not an array', () => {
         expect(normalizeHealthServers({ bad: true } as any)).toEqual([]);
         expect(normalizeHealthServers(undefined as any)).toEqual([]);
+    });
+
+    it('filters servers by name, config key, and transport case-insensitively', () => {
+        const servers = normalizeHealthServers([
+            { uuid: '1', configKey: 'hypernexus', name: 'HyperNexus Kernel', transportType: 'stdio' },
+            { uuid: '2', configKey: 'web-search', name: 'Web Search', transportType: 'sse' },
+            { uuid: '3', configKey: 'files', name: 'File Tools', transportType: 'stdio' },
+        ] as any);
+
+        expect(filterHealthServers(servers, '')).toEqual(servers);
+        expect(filterHealthServers(servers, '   ')).toEqual(servers);
+        expect(filterHealthServers(servers, 'KERNEL')).toEqual([servers[0]]);
+        expect(filterHealthServers(servers, 'web-search')).toEqual([servers[1]]);
+        expect(filterHealthServers(servers, 'STDIO')).toEqual([servers[0], servers[2]]);
+        expect(filterHealthServers(servers, 'nonexistent')).toEqual([]);
     });
 
     it('extracts connected server keys only from object-shaped mcp status', () => {

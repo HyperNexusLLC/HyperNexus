@@ -23,7 +23,7 @@ func (c *ClaudeDesktopConfig) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	
+
 	// Extract mcpServers
 	if servers, ok := raw["mcpServers"].(map[string]interface{}); ok {
 		c.MCPServers = make(map[string]MCPServerConfig)
@@ -40,7 +40,7 @@ func (c *ClaudeDesktopConfig) UnmarshalJSON(data []byte) error {
 		}
 		delete(raw, "mcpServers")
 	}
-	
+
 	// Store remaining fields
 	c.Extra = raw
 	return nil
@@ -61,7 +61,7 @@ func (c *ClaudeDesktopConfig) MarshalJSON() ([]byte, error) {
 // GetClaudeDesktopConfigPath returns the path to Claude Desktop's config file
 func GetClaudeDesktopConfigPath() (string, error) {
 	var configDir string
-	
+
 	switch runtime.GOOS {
 	case "windows":
 		appData := os.Getenv("APPDATA")
@@ -78,7 +78,7 @@ func GetClaudeDesktopConfigPath() (string, error) {
 	default:
 		return "", fmt.Errorf("unsupported operating system: %s", runtime.GOOS)
 	}
-	
+
 	return filepath.Join(configDir, "claude_desktop_config.json"), nil
 }
 
@@ -88,17 +88,17 @@ func InjectMCPIntoClaudeDesktop(exePath string) error {
 	if err != nil {
 		return fmt.Errorf("failed to get Claude Desktop config path: %w", err)
 	}
-	
+
 	// Check if Claude Desktop directory exists
 	configDir := filepath.Dir(configPath)
 	if _, err := os.Stat(configDir); os.IsNotExist(err) {
 		return fmt.Errorf("Claude Desktop not found at %s", configDir)
 	}
-	
+
 	// Read existing config or create new one
 	var config ClaudeDesktopConfig
 	config.MCPServers = make(map[string]MCPServerConfig)
-	
+
 	if data, err := os.ReadFile(configPath); err == nil {
 		// Try to parse existing config
 		if err := json.Unmarshal(data, &config); err != nil {
@@ -107,33 +107,33 @@ func InjectMCPIntoClaudeDesktop(exePath string) error {
 			os.Rename(configPath, backupPath)
 		}
 	}
-	
+
 	// Normalize the exe path (use forward slashes for JSON)
 	normalizedPath := strings.ReplaceAll(exePath, "\\", "/")
-	
+
 	// Add or update HyperNexus MCP server config
 	config.MCPServers["hypernexus"] = MCPServerConfig{
 		Command: normalizedPath,
 		Args:    []string{"mcp"},
 		Env: map[string]string{
-			"HN_EDITION":                 "corporate",
-			"HN_CLOUD_ENDPOINT":          "https://cloud.hypernexus.site",
-			"HN_UPDATE_URL":              "https://releases.hypernexus.site/latest/version.json",
-			"TORMENTNEXUS_WORKSPACE_ROOT": getWorkspaceRoot(),
+			"HN_EDITION":           "corporate",
+			"HN_CLOUD_ENDPOINT":    "https://cloud.hypernexus.site",
+			"HN_UPDATE_URL":        "https://releases.hypernexus.site/latest/version.json",
+			"NEXUS_WORKSPACE_ROOT": getWorkspaceRoot(),
 		},
 	}
-	
+
 	// Marshal with proper formatting
 	output, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
 		return fmt.Errorf("failed to marshal config: %w", err)
 	}
-	
+
 	// Write config file
 	if err := os.WriteFile(configPath, output, 0644); err != nil {
 		return fmt.Errorf("failed to write config file: %w", err)
 	}
-	
+
 	return nil
 }
 
@@ -143,15 +143,15 @@ func InstallClaudeDesktopExtension() error {
 	if err != nil {
 		return err
 	}
-	
+
 	configDir := filepath.Dir(configPath)
 	extensionDir := filepath.Join(configDir, "extensions", "hypernexus")
 	skillsDir := filepath.Join(extensionDir, "skills")
-	
+
 	// Create directories
 	os.MkdirAll(extensionDir, 0755)
 	os.MkdirAll(skillsDir, 0755)
-	
+
 	// Create manifest.json
 	manifest := map[string]interface{}{
 		"name":        "hypernexus",
@@ -168,7 +168,7 @@ func InstallClaudeDesktopExtension() error {
 	}
 	manifestBytes, _ := json.MarshalIndent(manifest, "", "  ")
 	os.WriteFile(filepath.Join(extensionDir, "manifest.json"), manifestBytes, 0644)
-	
+
 	// Create index.js
 	indexJs := `// HyperNexus Claude Desktop Extension
 const os = require('os');
@@ -196,7 +196,7 @@ module.exports = { initialize, getInfo, CONFIG };
 initialize();
 `
 	os.WriteFile(filepath.Join(extensionDir, "index.js"), []byte(indexJs), 0644)
-	
+
 	// Create skills
 	skills := map[string]string{
 		"memory": `{"name":"memory","version":"1.0.0","description":"Persistent memory across sessions","commands":[{"name":"memory_save","description":"Save a memory"},{"name":"memory_search","description":"Search memories"},{"name":"memory_list","description":"List memories"}]}`,
@@ -206,7 +206,7 @@ initialize();
 	for name, content := range skills {
 		os.WriteFile(filepath.Join(skillsDir, name+".json"), []byte(content), 0644)
 	}
-	
+
 	return nil
 }
 

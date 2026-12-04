@@ -1,17 +1,45 @@
 "use client";
 
-import { useState } from 'react';
-import { Card, CardHeader, CardTitle, CardContent } from "@tormentnexus/ui";
-import { Button } from "@tormentnexus/ui";
-import { Loader2, Plus, FileCode, Trash2, Play, Edit2 } from "lucide-react";
-import { trpc } from '@/utils/trpc';
+import { useEffect, useState } from 'react';
+import { Card, CardHeader, CardTitle, CardContent } from "@hypernexus/ui";
+import { Button } from "@hypernexus/ui";
+import { AlertTriangle, Loader2, Plus, FileCode, Trash2, Play, Edit2 } from "lucide-react";
 import { toast } from 'sonner';
-import { normalizeSavedScripts } from './scripts-page-normalizers';
+import { normalizeSavedScripts, type SavedScriptRow } from './scripts-page-normalizers';
+
+type ScriptsState = { phase: 'loading' } | { phase: 'ready'; scripts: SavedScriptRow[] } | { phase: 'error'; message: string };
+
+// savedScripts.* tRPC is unsupported by the Go kernel; saved scripts are
+// served by the kernel's REST surface (live-verified CRUD) via /api/go.
+async function fetchScripts(signal: AbortSignal): Promise<SavedScriptRow[]> {
+    const response = await fetch('/api/go/api/scripts', { signal });
+    const payload = await response.json() as { success?: boolean; data?: unknown; error?: unknown };
+    if (!response.ok || payload.success === false) throw new Error(typeof payload.error === 'string' ? payload.error : `Scripts request failed (${response.status})`);
+    return normalizeSavedScripts(payload.data);
+}
+
+async function scriptMutation(path: string, body: unknown): Promise<unknown> {
+    const response = await fetch(`/api/go${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const payload = await response.json() as { success?: boolean; data?: unknown; error?: unknown };
+    if (!response.ok || payload.success === false) throw new Error(typeof payload.error === 'string' ? payload.error : `Request failed (${response.status})`);
+    return payload.data;
+}
+
+interface ScriptsContentState { reloadToken: number; state: ScriptsState }
 
 export default function ScriptsDashboard() {
-    const { data: scripts, isLoading, refetch } = trpc.savedScripts.list.useQuery();
+    const [content, setContent] = useState<ScriptsContentState>({ reloadToken: 0, state: { phase: 'loading' } });
     const [isCreateOpen, setIsCreateOpen] = useState(false);
-    const normalizedScripts = normalizeSavedScripts(scripts);
+    const refetch = () => setContent((current) => ({ reloadToken: current.reloadToken + 1, state: current.state }));
+    useEffect(() => {
+        const controller = new AbortController();
+        let cancelled = false;
+        fetchScripts(controller.signal).then((scripts) => { if (!cancelled) setContent((current) => ({ reloadToken: current.reloadToken, state: { phase: 'ready', scripts } })); }).catch((error: unknown) => { if (!cancelled && !(error instanceof Error && error.name === 'AbortError')) setContent((current) => ({ reloadToken: current.reloadToken, state: { phase: 'error', message: error instanceof Error ? error.message : String(error) } })); });
+        return () => { cancelled = true; controller.abort(); };
+    }, [content.reloadToken]);
+    const state = content.state;
+    const isLoading = state.phase === 'loading';
+    const normalizedScripts = state.phase === 'ready' ? state.scripts : [];
 
     return (
         <div className="p-8 space-y-8">
@@ -33,6 +61,14 @@ export default function ScriptsDashboard() {
                 <CreateScriptForm onSuccess={() => { setIsCreateOpen(false); refetch(); }} />
             )}
 
+            {state.phase === 'error' && (
+                <div className="flex items-center gap-2 rounded-lg border border-red-900 bg-red-950/30 p-4 text-sm text-red-300" role="alert">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    <span className="min-w-0 flex-1">Saved scripts unavailable — {state.message}</span>
+                    <button type="button" className="shrink-0 underline" onClick={refetch}>Retry</button>
+                </div>
+            )}
+
             <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
                 {isLoading ? (
                     <div className="col-span-3 flex justify-center p-12">
@@ -52,27 +88,21 @@ export default function ScriptsDashboard() {
     );
 }
 
-function ScriptCard({ script, onUpdate }: { script: any; onUpdate: () => void }) {
-    const deleteMutation = trpc.savedScripts.delete.useMutation({
-        onSuccess: () => {
-            toast.success("Script deleted");
-            onUpdate();
+function ScriptCard({ script, onUpdate }: { script: SavedScriptRow; onUpdate: () => void }) {
+    const [action, setAction] = useState<null | 'delete' | 'run'>(null);
+    const deleteMutation = {
+        mutate: (_args: { uuid: string }) => {
+            setAction('delete');
+            scriptMutation('/api/scripts/delete', { uuid: script.uuid }).then(() => { toast.success('Script deleted'); onUpdate(); }).catch((err: unknown) => toast.error(`Failed to delete: ${err instanceof Error ? err.message : String(err)}`)).finally(() => setAction(null));
         },
-        onError: (err) => {
-            toast.error(`Failed to delete: ${err.message}`);
-        }
-    });
-
-    const runMutation = trpc.savedScripts.execute.useMutation({
-        onSuccess: (result) => {
-            toast.success("Script executed");
-            console.log("Script Result:", result);
-            // Could show a modal result dialog here
+    };
+    const runMutation = {
+        isPending: action === 'run',
+        mutate: (_args: { uuid: string }) => {
+            setAction('run');
+            scriptMutation('/api/scripts/execute', { uuid: script.uuid }).then((result) => { toast.success('Script executed'); console.log('Script Result:', result); }).catch((err: unknown) => toast.error(`Execution failed: ${err instanceof Error ? err.message : String(err)}`)).finally(() => setAction(null));
         },
-        onError: (err) => {
-            toast.error(`Execution failed: ${err.message}`);
-        }
-    });
+    };
 
     return (
         <Card className="bg-zinc-900 border-zinc-800 hover:border-zinc-700 transition-colors group">
@@ -133,15 +163,14 @@ console.log("Hello World");
 `,
     });
 
-    const createMutation = trpc.savedScripts.create.useMutation({
-        onSuccess: () => {
-            toast.success("Script saved");
-            onSuccess();
+    const [saving, setSaving] = useState(false);
+    const createMutation = {
+        isPending: saving,
+        mutate: (data: { name: string; description: string; code: string }) => {
+            setSaving(true);
+            scriptMutation('/api/scripts/create', data).then(() => { toast.success('Script saved'); onSuccess(); }).catch((err: unknown) => toast.error(`Error saving script: ${err instanceof Error ? err.message : String(err)}`)).finally(() => setSaving(false));
         },
-        onError: (err) => {
-            toast.error(`Error saving script: ${err.message}`);
-        }
-    });
+    };
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();

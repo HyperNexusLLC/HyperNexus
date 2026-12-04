@@ -9,8 +9,8 @@
 !apps/
 !apps/web/
 !apps/web/**
-!apps/tormentnexus-extension/
-!apps/tormentnexus-extension/**
+!apps/nexus-extension/
+!apps/nexus-extension/**
 !packages/
 !packages/adk/
 !packages/adk/**
@@ -20,8 +20,8 @@
 !packages/ai/**
 !packages/enterprise/
 !packages/enterprise/**
-!packages/tormentnexus/
-!packages/tormentnexus/**
+!packages/nexus/
+!packages/nexus/**
 !go/
 !go/**
 !packages/mcp-registry/
@@ -55,3 +55,8 @@
 **/.chunkhound
 *.swp
 *.tmp
+# Tenant web image: keep the standalone's self-contained node_modules + .next
+!apps/web/.next-build/standalone/node_modules/
+!apps/web/.next-build/standalone/node_modules/**
+!apps/web/.next-build/standalone/apps/web/.next/
+!apps/web/.next-build/standalone/apps/web/.next/**

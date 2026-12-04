@@ -1,18 +1,18 @@
 [plugin]
-name = "tormentnexus"
+name = "nexus"
 version = "1.0.0"
-description = "TormentNexus — Persistent AI memory, MCP tools, session import, RBAC"
-author = "TormentNexus"
+description = "Nexus — Persistent AI memory, MCP tools, session import, RBAC"
+author = "Nexus"
 type = ["agent", "skill", "mcp", "memory", "tools"]
 
 [agent]
-entrypoint = "tormentnexus_agent.py"
+entrypoint = "nexus_agent.py"
 auto_load = true
 
 [memory]
-provider = "tormentnexus"
+provider = "nexus"
 auto_harvest = true
 harvest_on_session_start = true
 
 [mcp]
-servers = ["tormentnexus"]
+servers = ["nexus"]

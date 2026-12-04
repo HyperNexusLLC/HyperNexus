@@ -1,4 +1,6 @@
 
+import { nexusStateDir } from "@/lib/nexus-state";
+import { nexusEnv } from "@/lib/nexus-env";
 import { NextResponse } from 'next/server';
 import fs from 'fs/promises';
 import path from 'path';
@@ -6,14 +8,14 @@ import path from 'path';
 // Resolve the monorepo root safely without overly broad path traversals
 // that trigger Turbopack's file pattern analysis
 function getMonorepoRoot(): string {
-    return process.env.TORMENTNEXUS_ROOT || path.resolve(process.cwd(), '..', '..');
+    return nexusEnv("ROOT") || path.resolve(process.cwd(), '..', '..');
 }
 
 export async function GET() {
     try {
         const rootDir = getMonorepoRoot();
 
-        const brainDir = path.join(rootDir, '.tormentnexus', 'brain');
+        const brainDir = path.join(nexusStateDir(rootDir), 'brain');
         let brainCount = 0;
         const recentCount = 0;
 

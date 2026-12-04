@@ -1,7 +1,9 @@
 package repomap
 
 import (
+	"context"
 	"fmt"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
 	"math"
 	"os"
 	"path/filepath"
@@ -11,16 +13,34 @@ import (
 )
 
 var defaultIgnoreDirs = map[string]struct{}{
-	".git":         {},
-	".hg":          {},
-	".svn":         {},
-	"node_modules": {},
-	"dist":         {},
-	"build":        {},
-	"target":       {},
-	".next":        {},
-	"coverage":     {},
+	".git":                     {},
+	".hg":                      {},
+	".svn":                     {},
+	"node_modules":             {},
+	"dist":                     {},
+	"build":                    {},
+	"target":                   {},
+	".next":                    {},
+	".next-dev":                {},
+	".next-build":              {},
+	".turbo":                   {},
+	"coverage":                 {},
+	"vendor":                   {},
+	".hypernexus":              {},
+	config.NexusStateDirectory: {}, config.LegacyNexusStateDirectory: {},
+	".venv":       {},
+	"venv":        {},
+	"__pycache__": {},
+	"lancedb":     {},
+	".cache":      {},
+	"archive":     {},
+	"bin":         {},
+	"mcpimpl":     {},
+	"_disabled":   {},
+	"_pending":    {},
 }
+
+const maxSourceFileBytes = 512 * 1024
 
 var sourceExtensions = map[string]struct{}{
 	".go":   {},
@@ -89,7 +109,8 @@ type fileData struct {
 	Identifiers map[string]int
 }
 
-func Generate(options Options) (Result, error) {
+// Generate condenses the repository tree into a ranked LLM-optimized map.
+func Generate(ctx context.Context, options Options) (Result, error) {
 	baseDir := options.BaseDir
 	if strings.TrimSpace(baseDir) == "" {
 		baseDir = "."
@@ -101,20 +122,37 @@ func Generate(options Options) (Result, error) {
 	mentionedFiles := normalizeSet(options.MentionedFiles)
 	mentionedIdents := normalizeSet(options.MentionedIdents)
 
+	maxWalk := options.MaxFiles * 10 // Stop walking after 10x the requested output limit
+	if maxWalk <= 0 {
+		maxWalk = 400
+	}
+
 	files := make([]fileData, 0, 64)
+	fileCount := 0
 	err = filepath.Walk(absBase, func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil {
-			return walkErr
+			if path == absBase {
+				return walkErr
+			}
+			return nil
+		}
+		// Check context cancellation every iteration
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 		name := info.Name()
 		if info.IsDir() {
-			if _, skip := defaultIgnoreDirs[name]; skip {
+			if _, skip := defaultIgnoreDirs[name]; skip && path != absBase {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if !isSourceFile(name, options.IncludeTests) {
+		if info.Size() > maxSourceFileBytes || !isSourceFile(name, options.IncludeTests) {
 			return nil
+		}
+		fileCount++
+		if fileCount > maxWalk {
+			return filepath.SkipAll
 		}
 		rel, err := filepath.Rel(absBase, path)
 		if err != nil {

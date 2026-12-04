@@ -6,7 +6,7 @@ interface User {
 	id: string;
 	email: string;
 	name: string;
-	apiKey: string;
+	apiKey?: string;
 }
 
 interface License {
@@ -39,39 +39,32 @@ export default function AccountPage() {
 
 	async function loadAccountData() {
 		try {
-			const token = localStorage.getItem("token");
-			if (!token) {
-				window.location.href = "/auth/login";
+			const userRes = await fetch("/api/auth/me");
+			if (userRes.status === 401) {
+				window.location.replace("/login");
 				return;
 			}
+			if (!userRes.ok) throw new Error("Account lookup failed");
 
-			// Load user data
-			const userRes = await fetch("/api/auth/me", {
-				headers: { Authorization: `Bearer ${token}` },
-			});
-			if (userRes.ok) {
-				const userData = await userRes.json();
-				setUser(userData);
-
-				// Load license
-				const licenseRes = await fetch(`/api/license/validate`, {
+			const { user: account } = await userRes.json() as { user: User };
+			setUser(account);
+			if (account.apiKey) {
+				const licenseRes = await fetch("/api/license/validate", {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ licenseKey: userData.apiKey }),
+					body: JSON.stringify({ licenseKey: account.apiKey }),
 				});
 				if (licenseRes.ok) {
 					const licenseData = await licenseRes.json();
 					setLicense(licenseData.license);
 				}
-
-				// Load subscription
-				const subRes = await fetch(`/api/subscription?userId=${userData.id}`);
-				if (subRes.ok) {
-					const subData = await subRes.json();
-					setSubscription(subData.subscription);
-				}
 			}
-		} catch (err) {
+
+			const subRes = await fetch("/api/subscription");
+			if (!subRes.ok) throw new Error("Subscription lookup failed");
+			const subData = await subRes.json();
+			setSubscription(subData.subscription);
+		} catch {
 			setError("Failed to load account data");
 		} finally {
 			setLoading(false);
@@ -393,7 +386,7 @@ export default function AccountPage() {
 							No active subscription
 						</p>
 						<a
-							href="/get-started"
+							href="/pricing"
 							style={{
 								display: "inline-block",
 								padding: "0.75rem 1.5rem",
@@ -404,7 +397,7 @@ export default function AccountPage() {
 								fontWeight: 600,
 							}}
 						>
-							Get Started
+							View Plans
 						</a>
 					</div>
 				)}

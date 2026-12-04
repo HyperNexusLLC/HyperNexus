@@ -176,7 +176,7 @@ importers:
         specifier: ^2.2.0
         version: 2.2.0
 
-  apps/tormentnexus-extension:
+  apps/nexus-extension:
     dependencies:
       firebase:
         specifier: ^11.9.1
@@ -775,9 +775,9 @@ importers:
         specifier: ^5.3.3
         version: 5.9.3
 
-  packages/tormentnexus: {}
+  packages/nexus: {}
 
-  packages/tormentnexus-supervisor:
+  packages/nexus-supervisor:
     dependencies:
       '@modelcontextprotocol/sdk':
         specifier: '>=1.29.0'

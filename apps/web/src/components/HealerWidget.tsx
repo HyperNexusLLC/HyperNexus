@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { trpc } from '@/utils/trpc';
 
 interface HealerEvent {
     type: string;
@@ -9,33 +8,39 @@ interface HealerEvent {
     error?: string;
 }
 
+// Healer history comes from the Go kernel's REST surface. The old
+// trpc.healer.getHistory/subscribe contracts return -32601 (unsupported), so
+// this polls /api/go/api/healer/history and renders the honest empty state
+// when the healer runtime is unavailable.
 export function HealerWidget() {
     const [eventList, setEventList] = useState<HealerEvent[]>([]);
-
-    // 1. Initial Load: Fetch History
-    // @ts-ignore
-    const { data: history, isLoading } = trpc.healer.getHistory.useQuery(undefined, {
-        refetchOnWindowFocus: false,
-        refetchOnMount: true
-    });
+    const [isLoading, setIsLoading] = useState(true);
 
     useEffect(() => {
-        if (history) {
-            setEventList(history as HealerEvent[]);
-        }
-    }, [history]);
-
-    // 2. Real-time Subscription (Live Events)
-    // @ts-ignore
-    trpc.healer.subscribe.useSubscription(undefined, {
-        onData(data: unknown) {
-            const event = data as HealerEvent;
-            setEventList(prev => [event, ...prev]);
-        },
-        onError(err: unknown) {
-            console.error('[HealerWidget] Subscription error:', err);
-        }
-    });
+        let cancelled = false;
+        const load = async () => {
+            try {
+                const res = await fetch('/api/go/api/healer/history', {
+                    headers: { accept: 'application/json' },
+                    signal: AbortSignal.timeout(5000),
+                });
+                const json = res.ok ? await res.json() : null;
+                const events = (json?.data ?? []) as HealerEvent[];
+                if (!cancelled) {
+                    setEventList(Array.isArray(events) ? events : []);
+                    setIsLoading(false);
+                }
+            } catch {
+                if (!cancelled) setIsLoading(false);
+            }
+        };
+        void load();
+        const id = setInterval(load, 10000);
+        return () => {
+            cancelled = true;
+            clearInterval(id);
+        };
+    }, []);
 
     if (isLoading && eventList.length === 0) return <div className="text-sm text-gray-500 p-4">Loading Healer History...</div>;
 

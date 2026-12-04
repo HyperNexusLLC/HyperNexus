@@ -24,9 +24,12 @@ export default function ColdArchivePage() {
   const search = useCallback(async (searchQuery = "") => {
     setLoading(true);
     try {
+      // No query = browse mode: the LIST endpoint serves recent entries.
+      // Calling search without q correctly 400s (it requires a query) — use the
+      // right surface instead of abusing search as a list.
       const url = searchQuery.trim()
         ? `/api/go/api/memory/cold-archive/search?q=${encodeURIComponent(searchQuery)}&limit=50`
-        : "/api/go/api/memory/cold-archive/search?limit=50";
+        : "/api/go/api/memory/cold-archive?limit=50";
       const res = await fetch(url);
       const d = await res.json();
       setResults(d.data ?? []);

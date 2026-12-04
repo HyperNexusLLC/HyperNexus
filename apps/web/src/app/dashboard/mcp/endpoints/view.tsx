@@ -1,16 +1,51 @@
 "use client";
 
-import { useState } from 'react';
-import { Card, CardHeader, CardTitle, CardContent } from "@tormentnexus/ui";
-import { Button } from "@tormentnexus/ui";
+import { useCallback, useEffect, useState } from 'react';
+import { Card, CardHeader, CardTitle, CardContent } from "@hypernexus/ui";
+import { Button } from "@hypernexus/ui";
 import { Loader2, Plus, Globe, Trash2, Key, Shield } from "lucide-react";
-import { trpc } from '@/utils/trpc';
 import { toast } from 'sonner';
 
+async function endpointRequest(path: string, body?: unknown) {
+    const res = await fetch(`/api/go${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const payload = await res.json().catch(() => null);
+    if (!res.ok || payload?.success === false) {
+        throw new Error(payload?.error ?? `kernel returned ${res.status}`);
+    }
+    return payload?.data;
+}
+
 export default function EndpointsDashboard() {
-    const { data: endpoints, isLoading, refetch } = trpc.endpoints.list.useQuery();
-    const { data: namespaces } = trpc.namespaces.list.useQuery(); // Needed for creation
+    const [endpoints, setEndpoints] = useState<any[]>([]);
+    const [namespaces, setNamespaces] = useState<any[]>([]);
+    const [isLoading, setIsLoading] = useState(true);
     const [isCreateOpen, setIsCreateOpen] = useState(false);
+
+    const refetch = useCallback(async () => {
+        setIsLoading(true);
+        try {
+            const [endpointData, namespaceData] = await Promise.all([
+                endpointRequest('/api/endpoints'),
+                endpointRequest('/api/namespaces'),
+            ]);
+            setEndpoints(Array.isArray(endpointData) ? endpointData : []);
+            setNamespaces(Array.isArray(namespaceData) ? namespaceData : []);
+        } catch (err) {
+            toast.error(`Failed to load endpoints: ${err instanceof Error ? err.message : String(err)}`);
+            setEndpoints([]);
+            setNamespaces([]);
+        } finally {
+            setIsLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        void refetch();
+    }, [refetch]);
 
     return (
         <div className="p-8 space-y-8">
@@ -54,16 +89,21 @@ export default function EndpointsDashboard() {
     );
 }
 
-function EndpointCard({ endpoint, onUpdate }: { endpoint: any; onUpdate: () => void }) {
-    const deleteMutation = trpc.endpoints.delete.useMutation({
-        onSuccess: () => {
+function EndpointCard({ endpoint, onUpdate }: { endpoint: any; onUpdate: () => void | Promise<void> }) {
+    const [isDeleting, setIsDeleting] = useState(false);
+
+    const handleDelete = async () => {
+        setIsDeleting(true);
+        try {
+            await endpointRequest('/api/endpoints/delete', { uuid: endpoint.uuid });
             toast.success("Endpoint deleted");
-            onUpdate();
-        },
-        onError: (err) => {
-            toast.error(`Failed to delete: ${err.message}`);
+            await onUpdate();
+        } catch (err) {
+            toast.error(`Failed to delete: ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+            setIsDeleting(false);
         }
-    });
+    };
 
     return (
         <Card className="bg-zinc-900 border-zinc-800 hover:border-zinc-700 transition-colors group">
@@ -76,8 +116,8 @@ function EndpointCard({ endpoint, onUpdate }: { endpoint: any; onUpdate: () => v
                     <button
                         onClick={(e) => {
                             e.stopPropagation();
-                            if (confirm(`Delete endpoint "${endpoint.path}"?`)) {
-                                deleteMutation.mutate({ uuid: endpoint.uuid });
+                            if (!isDeleting && confirm(`Delete endpoint "${endpoint.path}"?`)) {
+                                void handleDelete();
                             }
                         }}
                         className="text-zinc-600 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100"
@@ -113,7 +153,7 @@ function EndpointCard({ endpoint, onUpdate }: { endpoint: any; onUpdate: () => v
     );
 }
 
-function CreateEndpointForm({ namespaces, onSuccess }: { namespaces: any[]; onSuccess: () => void }) {
+function CreateEndpointForm({ namespaces, onSuccess }: { namespaces: any[]; onSuccess: () => void | Promise<void> }) {
     const [formData, setFormData] = useState({
         path: '',
         method: 'POST',
@@ -121,26 +161,35 @@ function CreateEndpointForm({ namespaces, onSuccess }: { namespaces: any[]; onSu
         authType: 'api-key', // default
     });
 
-    const createMutation = trpc.endpoints.create.useMutation({
-        onSuccess: () => {
-            toast.success("Endpoint created");
-            onSuccess();
-        },
-        onError: (err) => {
-            toast.error(`Error creating endpoint: ${err.message}`);
+    const [isCreating, setIsCreating] = useState(false);
+
+    useEffect(() => {
+        if (!formData.namespaceUuid && namespaces[0]?.uuid) {
+            setFormData((current) => ({ ...current, namespaceUuid: namespaces[0].uuid }));
         }
-    });
+    }, [formData.namespaceUuid, namespaces]);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        createMutation.mutate({
-            name: formData.path,
-            namespace_uuid: formData.namespaceUuid,
-            enable_api_key_auth: formData.authType === 'api-key',
-            enable_oauth: formData.authType === 'oauth2',
-            enable_max_rate: false,
-            enable_client_max_rate: false,
-        });
+        if (isCreating) return;
+        setIsCreating(true);
+        try {
+            await endpointRequest('/api/endpoints/create', {
+                path: formData.path,
+                method: formData.method,
+                namespace_uuid: formData.namespaceUuid,
+                auth_config: {
+                    enabled: formData.authType !== 'none',
+                    type: formData.authType,
+                },
+            });
+            toast.success("Endpoint created");
+            await onSuccess();
+        } catch (err) {
+            toast.error(`Error creating endpoint: ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+            setIsCreating(false);
+        }
     };
 
     return (
@@ -212,8 +261,8 @@ function CreateEndpointForm({ namespaces, onSuccess }: { namespaces: any[]; onSu
                     </div>
 
                     <div className="flex justify-end pt-2">
-                        <Button type="submit" disabled={createMutation.isPending} className="bg-green-600 hover:bg-green-500 text-white font-medium">
-                            {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        <Button type="submit" disabled={isCreating} className="bg-green-600 hover:bg-green-500 text-white font-medium">
+                            {isCreating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                             Create Endpoint
                         </Button>
                     </div>

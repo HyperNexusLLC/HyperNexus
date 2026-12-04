@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 export default function RedirectPage() {
     const router = useRouter();
     useEffect(() => {
-        router.replace('/dashboard?tab=cloud-orchestrator');
+        router.replace('/dashboard#workflow-orchestration');
     }, [router]);
     return null;
 }

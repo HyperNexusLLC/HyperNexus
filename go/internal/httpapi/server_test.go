@@ -54,7 +54,30 @@ func TestMain(m *testing.M) {
 	// Individual tests that need a real or mock upstream override this.
 	os.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
 	os.Setenv("HYPERNEXUS_LOCK_PATH", os.TempDir() + "/hypernexus-test-nonexistent.lock")
-	os.Exit(m.Run())
+	// Skip heavy background loops (mesh/gossip/catalog/session/maintenance):
+	// ~200 servers are constructed per run and every New() used to leak a full
+	// kernel's goroutines (~45k accumulated, suite outgrew go-test timeouts).
+	os.Setenv("HYPERNEXUS_DISABLE_BACKGROUND_SERVICES", "1")
+	// Hermetic storage: config.Default() otherwise resolves to the real
+	// ~/.hypernexus and every test opened the PRODUCTION memory.db (1-conn
+	// sqlite pool contending with the live kernel's writes -> 20s busy waits,
+	// a 5m+ hang in TestMemorySearchIntegration, and "file is not a database"
+	// noise from concurrent schema writes).
+	tmpCfg, err := os.MkdirTemp("", "hypernexus-test-cfg-*")
+	if err != nil {
+		panic(err)
+	}
+	tmpWs, err := os.MkdirTemp("", "hypernexus-test-ws-*")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("HYPERNEXUS_CONFIG_DIR", tmpCfg)
+	os.Setenv("HYPERNEXUS_MAIN_CONFIG_DIR", tmpCfg)
+	os.Setenv("HYPERNEXUS_WORKSPACE_ROOT", tmpWs)
+	code := m.Run()
+	os.RemoveAll(tmpCfg)
+	os.RemoveAll(tmpWs)
+	os.Exit(code)
 }
 
 func TestHealthEndpoint(t *testing.T) {
@@ -4243,26 +4266,39 @@ func TestMetricsReadEndpointsFallBackToLocalPreview(t *testing.T) {
 	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
 	t.Setenv("OPENAI_API_KEY", "test-openai-key")
 
-	server := New(config.Default(), stubDetector{})
+	cfg := config.Default()
+	cfg.MainConfigDir = t.TempDir()
+	server := New(cfg, stubDetector{})
+
+	// Seed local store: one generic event plus a routing-shaped event.
+	trackRecorder := httptest.NewRecorder()
+	trackRequest := httptest.NewRequest(http.MethodPost, "/api/metrics/track", strings.NewReader(
+		`{"type":"requests","value":1,"tags":{"route":"/api/test"},"provider":"OpenAI","toolName":"codebase_search","model":"gpt-4o","strategy":"auto","success":true}`,
+	))
+	trackRequest.Header.Set("Content-Type", "application/json")
+	server.Handler().ServeHTTP(trackRecorder, trackRequest)
+	if trackRecorder.Code != http.StatusOK {
+		t.Fatalf("expected metrics track 200, got %d with body %s", trackRecorder.Code, trackRecorder.Body.String())
+	}
 
 	statsRecorder := httptest.NewRecorder()
 	statsRequest := httptest.NewRequest(http.MethodGet, "/api/metrics/stats?windowMs=60000", nil)
 	server.Handler().ServeHTTP(statsRecorder, statsRequest)
-	if statsRecorder.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected metrics stats fallback 503, got %d with body %s", statsRecorder.Code, statsRecorder.Body.String())
+	if statsRecorder.Code != http.StatusOK {
+		t.Fatalf("expected metrics stats fallback 200, got %d with body %s", statsRecorder.Code, statsRecorder.Body.String())
 	}
-	if !strings.Contains(statsRecorder.Body.String(), `"success":false`) || !strings.Contains(statsRecorder.Body.String(), `"fallback":"go-local-metrics-preview"`) || !strings.Contains(statsRecorder.Body.String(), `"windowMs":60000`) || !strings.Contains(statsRecorder.Body.String(), `"totalEvents":0`) {
-		t.Fatalf("expected metrics stats local preview, got %s", statsRecorder.Body.String())
+	if !strings.Contains(statsRecorder.Body.String(), `"success":true`) || !strings.Contains(statsRecorder.Body.String(), `"fallback":"go-local-metrics"`) || !strings.Contains(statsRecorder.Body.String(), `"windowMs":60000`) || !strings.Contains(statsRecorder.Body.String(), `"totalEvents":1`) {
+		t.Fatalf("expected metrics stats local store, got %s", statsRecorder.Body.String())
 	}
 
 	timelineRecorder := httptest.NewRecorder()
 	timelineRequest := httptest.NewRequest(http.MethodGet, "/api/metrics/timeline?windowMs=60000&buckets=10&metricType=requests", nil)
 	server.Handler().ServeHTTP(timelineRecorder, timelineRequest)
-	if timelineRecorder.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected metrics timeline fallback 503, got %d with body %s", timelineRecorder.Code, timelineRecorder.Body.String())
+	if timelineRecorder.Code != http.StatusOK {
+		t.Fatalf("expected metrics timeline fallback 200, got %d with body %s", timelineRecorder.Code, timelineRecorder.Body.String())
 	}
-	if !strings.Contains(timelineRecorder.Body.String(), `"success":false`) || !strings.Contains(timelineRecorder.Body.String(), `"fallback":"go-local-metrics-preview"`) || !strings.Contains(timelineRecorder.Body.String(), `"buckets":10`) || !strings.Contains(timelineRecorder.Body.String(), `"metricType":"requests"`) {
-		t.Fatalf("expected metrics timeline local preview, got %s", timelineRecorder.Body.String())
+	if !strings.Contains(timelineRecorder.Body.String(), `"success":true`) || !strings.Contains(timelineRecorder.Body.String(), `"fallback":"go-local-metrics"`) || !strings.Contains(timelineRecorder.Body.String(), `"buckets":10`) || !strings.Contains(timelineRecorder.Body.String(), `"metricType":"requests"`) {
+		t.Fatalf("expected metrics timeline local store, got %s", timelineRecorder.Body.String())
 	}
 
 	providerBreakdownRecorder := httptest.NewRecorder()
@@ -4271,18 +4307,32 @@ func TestMetricsReadEndpointsFallBackToLocalPreview(t *testing.T) {
 	if providerBreakdownRecorder.Code != http.StatusOK {
 		t.Fatalf("expected provider breakdown fallback 200, got %d with body %s", providerBreakdownRecorder.Code, providerBreakdownRecorder.Body.String())
 	}
-	if !strings.Contains(providerBreakdownRecorder.Body.String(), `"fallback":"go-local-metrics-preview"`) || !strings.Contains(providerBreakdownRecorder.Body.String(), `"provider":"OpenAI"`) || !strings.Contains(providerBreakdownRecorder.Body.String(), `"requests":0`) {
-		t.Fatalf("expected provider breakdown local preview, got %s", providerBreakdownRecorder.Body.String())
+	if !strings.Contains(providerBreakdownRecorder.Body.String(), `"fallback":"go-local-metrics"`) || !strings.Contains(providerBreakdownRecorder.Body.String(), `"provider":"OpenAI"`) || !strings.Contains(providerBreakdownRecorder.Body.String(), `"requestCount":1`) {
+		t.Fatalf("expected provider breakdown from local routing history, got %s", providerBreakdownRecorder.Body.String())
 	}
 
 	routingHistoryRecorder := httptest.NewRecorder()
 	routingHistoryRequest := httptest.NewRequest(http.MethodGet, "/api/metrics/routing-history?limit=7", nil)
 	server.Handler().ServeHTTP(routingHistoryRecorder, routingHistoryRequest)
-	if routingHistoryRecorder.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected routing history fallback 503, got %d with body %s", routingHistoryRecorder.Code, routingHistoryRecorder.Body.String())
+	if routingHistoryRecorder.Code != http.StatusOK {
+		t.Fatalf("expected routing history fallback 200, got %d with body %s", routingHistoryRecorder.Code, routingHistoryRecorder.Body.String())
 	}
-	if !strings.Contains(routingHistoryRecorder.Body.String(), `"success":false`) || !strings.Contains(routingHistoryRecorder.Body.String(), `"fallback":"go-local-metrics-preview"`) || !strings.Contains(routingHistoryRecorder.Body.String(), `"data":[]`) {
-		t.Fatalf("expected routing history local preview, got %s", routingHistoryRecorder.Body.String())
+	body := routingHistoryRecorder.Body.String()
+	if !strings.Contains(body, `"fallback":"go-local-metrics"`) || !strings.Contains(body, `"provider":"OpenAI"`) || !strings.Contains(body, `"toolName":"codebase_search"`) {
+		t.Fatalf("expected routing history local store, got %s", body)
+	}
+
+	// Routing history must be persisted so it survives kernel restarts.
+	persistPath := filepath.Join(cfg.MainConfigDir, "metrics", "routing-history.json")
+	if _, err := os.Stat(persistPath); err != nil {
+		t.Fatalf("expected routing history persist file at %s: %v", persistPath, err)
+	}
+	persisted, err := os.ReadFile(persistPath)
+	if err != nil {
+		t.Fatalf("failed to read persist file: %v", err)
+	}
+	if !strings.Contains(string(persisted), `"provider":"OpenAI"`) {
+		t.Fatalf("expected persisted routing to include OpenAI, got %s", string(persisted))
 	}
 }
 
@@ -4458,7 +4508,12 @@ func TestBrowserBridgeRoutes(t *testing.T) {
 	}
 }
 
-func TestBrowserStatusFallsBackToExplicitUnavailableState(t *testing.T) {
+// TestBrowserStatusFallsBackToTruthfulDisconnectedState pins the honesty
+// policy: "no browser attached" is a VALID disconnected state, not a service
+// failure. The old contract returned 503 here, which made every dashboard page
+// log console errors for an accurate empty state ("empty is not an error").
+// Degradation is surfaced via the explicit `degraded` field instead.
+func TestBrowserStatusFallsBackToTruthfulDisconnectedState(t *testing.T) {
 	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
 
 	cfg := config.Default()
@@ -4469,16 +4524,16 @@ func TestBrowserStatusFallsBackToExplicitUnavailableState(t *testing.T) {
 
 	recorder := httptest.NewRecorder()
 	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/browser/status", nil))
-	if recorder.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected browser status 503, got %d with body %s", recorder.Code, recorder.Body.String())
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected browser status 200 (truthful disconnected state), got %d with body %s", recorder.Code, recorder.Body.String())
 	}
 
 	for _, needle := range []string{
-		`"success":false`,
-		`Browser runtime is unavailable`,
+		`"success":true`,
+		`"degraded"`,
+		`truthful disconnected state`,
 		`"fallback":"go-local-browser"`,
 		`"procedure":"browser.status"`,
-		`browser service is not available locally`,
 		`"available":false`,
 		`"active":false`,
 		`"pageCount":0`,
@@ -6748,17 +6803,25 @@ func TestAPIKeysGetFallsBackToLocalDB(t *testing.T) {
 		t.Fatalf("expected 200, got %d with body %s", recorder.Code, recorder.Body.String())
 	}
 
+	// Security contract (owner-directed enclave work, v1.0.84): stored
+	// keys are hash-at-rest and get/list responses are masked — the
+	// plaintext is shown exactly once, at creation. This test previously
+	// asserted the plaintext echo; it now asserts the masked form and
+	// that the plaintext never leaves the kernel.
 	for _, needle := range []string{
 		`"fallback":"go-local-policy-db"`,
 		`"procedure":"apiKeys.get"`,
 		`using local hypernexus api key record`,
 		`"uuid":"key-1"`,
 		`"name":"Primary"`,
-		`"key":"sk_public_123"`,
+		`"key":"sk_publ…_123"`,
 	} {
 		if !strings.Contains(recorder.Body.String(), needle) {
 			t.Fatalf("expected api key fallback to contain %s, got %s", needle, recorder.Body.String())
 		}
+	}
+	if strings.Contains(recorder.Body.String(), "sk_public_123") {
+		t.Fatalf("expected api key fallback to never echo plaintext keys, got %s", recorder.Body.String())
 	}
 	if strings.Contains(recorder.Body.String(), "key-2") || strings.Contains(recorder.Body.String(), "sk_private_456") {
 		t.Fatalf("expected api key fallback to exclude non-public keys, got %s", recorder.Body.String())
@@ -8851,7 +8914,7 @@ func TestGraphFileReadsFallBackToEmptyLists(t *testing.T) {
 	}
 }
 
-func TestWorkflowReadRoutesFallBackToEngineZeroState(t *testing.T) {
+func TestWorkflowReadRoutesFallBackToLocalEngine(t *testing.T) {
 	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
 
 	cfg := config.Default()
@@ -8861,32 +8924,45 @@ func TestWorkflowReadRoutesFallBackToEngineZeroState(t *testing.T) {
 	server := New(cfg, stubDetector{})
 	defer server.Close()
 
+	// Behavior change (v1.0.88): the local workflow engine IS
+	// initialized (built-ins registered in New), so executions,
+	// execution, history, and graph now fall back to real local run
+	// state with 200 instead of the old false "engine is not
+	// initialized" 503. Unknown workflow ids report 404. This test
+	// previously asserted the 503 zero-state contract.
 	cases := []struct {
 		name      string
 		path      string
 		procedure string
+		status    int
 		contains  []string
 	}{
-		{name: "list", path: "/api/workflows", procedure: "workflow.list", contains: []string{`"data":[]`}},
-		{name: "graph", path: "/api/workflows/graph?workflowId=wf-1", procedure: "workflow.getGraph", contains: []string{`"nodes":[]`, `"edges":[]`}},
-		{name: "executions", path: "/api/workflows/executions", procedure: "workflow.listExecutions", contains: []string{`"data":[]`}},
-		{name: "execution", path: "/api/workflows/execution?executionId=exec-1", procedure: "workflow.getExecution", contains: []string{`"data":null`}},
-		{name: "history", path: "/api/workflows/history?executionId=exec-1", procedure: "workflow.getHistory", contains: []string{`"data":[]`}},
+		// The local engine seeds built-in workflows (go/internal/workflow/builtins.go),
+		// so list falls back to 200 with data rather than a zero state.
+		{name: "list", path: "/api/workflows", procedure: "workflow.list", status: http.StatusOK, contains: []string{`"id":`}},
+		{name: "graph", path: "/api/workflows/graph?workflowId=full-build", procedure: "workflow.getGraph", status: http.StatusOK, contains: []string{`"nodes":[`, `"edges":[`}},
+		{name: "graph-missing", path: "/api/workflows/graph?workflowId=wf-1", procedure: "workflow.getGraph", status: http.StatusNotFound, contains: []string{`"success":false`, `workflow not found`}},
+		{name: "executions", path: "/api/workflows/executions", procedure: "workflow.listExecutions", status: http.StatusOK, contains: []string{`"id":"full-build"`, `"currentNode"`}},
+		{name: "execution", path: "/api/workflows/execution?executionId=full-build", procedure: "workflow.getExecution", status: http.StatusOK, contains: []string{`"name":"Full Monorepo Build"`}},
+		{name: "execution-missing", path: "/api/workflows/execution?executionId=exec-1", procedure: "workflow.getExecution", status: http.StatusNotFound, contains: []string{`"success":false`, `not found`}},
+		{name: "history", path: "/api/workflows/history?executionId=full-build", procedure: "workflow.getHistory", status: http.StatusOK, contains: []string{`"stepId"`}},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, tc.path, nil))
-			if recorder.Code != http.StatusServiceUnavailable {
-				t.Fatalf("expected %s 503, got %d with body %s", tc.name, recorder.Code, recorder.Body.String())
+			if recorder.Code != tc.status {
+				t.Fatalf("expected %s %d, got %d with body %s", tc.name, tc.status, recorder.Code, recorder.Body.String())
 			}
 
 			baseNeedles := []string{
-				`"success":false`,
 				`"fallback":"go-local-workflow"`,
 				`"procedure":"` + tc.procedure + `"`,
-				`workflow engine is not initialized`,
+			}
+			if tc.status == http.StatusServiceUnavailable {
+				// Engine-zero-state routes report why they degraded.
+				baseNeedles = append(baseNeedles, `"success":false`, `workflow engine is not initialized`)
 			}
 			for _, needle := range append(baseNeedles, tc.contains...) {
 				if !strings.Contains(recorder.Body.String(), needle) {
@@ -9383,8 +9459,22 @@ func TestToolsRuntimeDetectionFallsBackLocally(t *testing.T) {
 	}
 }
 
+func registerGitTempDirCleanup(t *testing.T, root string) {
+	t.Helper()
+	t.Cleanup(func() {
+		gitDir := filepath.Join(root, ".git")
+		_ = filepath.WalkDir(gitDir, func(path string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				_ = os.Chmod(path, 0o666)
+			}
+			return nil
+		})
+	})
+}
+
 func TestGitStatusFallsBackLocally(t *testing.T) {
 	workspaceRoot := t.TempDir()
+	registerGitTempDirCleanup(t, workspaceRoot)
 	initRepo := exec.Command("git", "init", "-b", "main")
 	initRepo.Dir = workspaceRoot
 	if output, err := initRepo.CombinedOutput(); err != nil {
@@ -9457,7 +9547,14 @@ func TestGitStatusFallsBackLocally(t *testing.T) {
 }
 
 func TestGitLogFallsBackLocally(t *testing.T) {
+	// Override git identity env vars to match test expectations
+	t.Setenv("GIT_AUTHOR_NAME", "hypernexus Test")
+	t.Setenv("GIT_AUTHOR_EMAIL", "test@hypernexus.local")
+	t.Setenv("GIT_COMMITTER_NAME", "hypernexus Test")
+	t.Setenv("GIT_COMMITTER_EMAIL", "test@hypernexus.local")
+
 	workspaceRoot := t.TempDir()
+	registerGitTempDirCleanup(t, workspaceRoot)
 	initRepo := exec.Command("git", "init", "-b", "main")
 	initRepo.Dir = workspaceRoot
 	if output, err := initRepo.CombinedOutput(); err != nil {
@@ -9876,6 +9973,235 @@ func TestMCPRegistrySnapshotFallsBackToMasterIndex(t *testing.T) {
 	}
 	if strings.Contains(recorder.Body.String(), `"name":"Not MCP"`) {
 		t.Fatalf("expected non-MCP entry to be filtered, got %s", recorder.Body.String())
+	}
+}
+
+func TestMCPRegistrySnapshotAbsentReturnsEmptySnapshot(t *testing.T) {
+	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
+
+	cfg := config.Default()
+	cfg.WorkspaceRoot = t.TempDir()
+	cfg.MainConfigDir = t.TempDir()
+	server := New(cfg, stubDetector{})
+	defer server.Close()
+
+	request := httptest.NewRequest(http.MethodGet, "/api/mcp/servers/registry-snapshot", nil)
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected absent-index status 200, got %d with body %s", recorder.Code, recorder.Body.String())
+	}
+	if !strings.Contains(recorder.Body.String(), `"fallback":"go-master-index-empty"`) {
+		t.Fatalf("expected empty master index fallback metadata, got %s", recorder.Body.String())
+	}
+	if !strings.Contains(recorder.Body.String(), `"data":[]`) {
+		t.Fatalf("expected empty registry snapshot, got %s", recorder.Body.String())
+	}
+}
+
+func TestPoliciesCreateDeleteFallBackToLocalDB(t *testing.T) {
+	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
+
+	cfg := config.Default()
+	cfg.WorkspaceRoot = t.TempDir()
+	cfg.MainConfigDir = t.TempDir()
+	server := New(cfg, stubDetector{})
+	defer server.Close()
+
+	createReq := httptest.NewRequest(http.MethodPost, "/api/policies/create", strings.NewReader(`{"name":"Probe Policy","description":"local fallback","rules":{"allow":["probe:read"],"deny":[]}}`))
+	createReq.Header.Set("Content-Type", "application/json")
+	createRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(createRec, createReq)
+	if createRec.Code != http.StatusOK {
+		t.Fatalf("expected local policy create 200, got %d with body %s", createRec.Code, createRec.Body.String())
+	}
+	if !strings.Contains(createRec.Body.String(), `"fallback":"go-local-policy-db"`) || !strings.Contains(createRec.Body.String(), `"name":"Probe Policy"`) {
+		t.Fatalf("expected local policy create payload, got %s", createRec.Body.String())
+	}
+
+	var created struct {
+		Data struct {
+			UUID string `json:"uuid"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(createRec.Body.Bytes(), &created); err != nil || created.Data.UUID == "" {
+		t.Fatalf("expected created policy uuid, err=%v body=%s", err, createRec.Body.String())
+	}
+
+	listRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, "/api/policies", nil))
+	if listRec.Code != http.StatusOK || !strings.Contains(listRec.Body.String(), `"name":"Probe Policy"`) {
+		t.Fatalf("expected created policy in list, got %d with body %s", listRec.Code, listRec.Body.String())
+	}
+
+	deleteReq := httptest.NewRequest(http.MethodPost, "/api/policies/delete", strings.NewReader(`{"uuid":"`+created.Data.UUID+`"}`))
+	deleteReq.Header.Set("Content-Type", "application/json")
+	deleteRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(deleteRec, deleteReq)
+	if deleteRec.Code != http.StatusOK || !strings.Contains(deleteRec.Body.String(), `"ok":true`) {
+		t.Fatalf("expected local policy delete ok, got %d with body %s", deleteRec.Code, deleteRec.Body.String())
+	}
+
+	listAfterRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(listAfterRec, httptest.NewRequest(http.MethodGet, "/api/policies", nil))
+	if strings.Contains(listAfterRec.Body.String(), `"name":"Probe Policy"`) {
+		t.Fatalf("expected policy removed from list, got %s", listAfterRec.Body.String())
+	}
+}
+
+func TestNamespacesCreateUpdateDeleteFallBackToLocalDB(t *testing.T) {
+	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
+
+	cfg := config.Default()
+	cfg.WorkspaceRoot = t.TempDir()
+	cfg.MainConfigDir = t.TempDir()
+	server := New(cfg, stubDetector{})
+	defer server.Close()
+
+	post := func(path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		server.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+
+	createRec := post("/api/namespaces/create", `{"name":"Probe Namespace","description":"local fallback"}`)
+	if createRec.Code != http.StatusOK || !strings.Contains(createRec.Body.String(), `"fallback":"go-local-namespace-db"`) {
+		t.Fatalf("expected local namespace create, got %d with body %s", createRec.Code, createRec.Body.String())
+	}
+	var created struct {
+		Data struct {
+			UUID string `json:"uuid"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(createRec.Body.Bytes(), &created); err != nil || created.Data.UUID == "" {
+		t.Fatalf("expected created namespace uuid, err=%v body=%s", err, createRec.Body.String())
+	}
+
+	updateRec := post("/api/namespaces/update", `{"uuid":"`+created.Data.UUID+`","name":"Probe Namespace Updated","description":"updated"}`)
+	if updateRec.Code != http.StatusOK || !strings.Contains(updateRec.Body.String(), `"name":"Probe Namespace Updated"`) {
+		t.Fatalf("expected local namespace update, got %d with body %s", updateRec.Code, updateRec.Body.String())
+	}
+
+	deleteRec := post("/api/namespaces/delete", `{"uuid":"`+created.Data.UUID+`"}`)
+	if deleteRec.Code != http.StatusOK || !strings.Contains(deleteRec.Body.String(), `"ok":true`) {
+		t.Fatalf("expected local namespace delete, got %d with body %s", deleteRec.Code, deleteRec.Body.String())
+	}
+
+	listRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, "/api/namespaces", nil))
+	if strings.Contains(listRec.Body.String(), `"name":"Probe Namespace Updated"`) {
+		t.Fatalf("expected namespace removed from list, got %s", listRec.Body.String())
+	}
+}
+
+func TestEndpointsCreateUpdateDeleteFallBackToLocalDB(t *testing.T) {
+	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
+
+	cfg := config.Default()
+	cfg.WorkspaceRoot = t.TempDir()
+	cfg.MainConfigDir = t.TempDir()
+	server := New(cfg, stubDetector{})
+	defer server.Close()
+
+	post := func(path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		server.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+
+	namespaceRec := post("/api/namespaces/create", `{"name":"Endpoint Probe Namespace","description":"probe"}`)
+	var namespaceCreated struct {
+		Data struct {
+			UUID string `json:"uuid"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(namespaceRec.Body.Bytes(), &namespaceCreated); err != nil || namespaceCreated.Data.UUID == "" {
+		t.Fatalf("expected namespace for endpoint test, err=%v body=%s", err, namespaceRec.Body.String())
+	}
+
+	createRec := post("/api/endpoints/create", `{"name":"loop-tools","namespace_uuid":"`+namespaceCreated.Data.UUID+`","enable_api_key_auth":true,"enable_oauth":false}`)
+	if createRec.Code != http.StatusOK || !strings.Contains(createRec.Body.String(), `"fallback":"go-local-endpoint-db"`) {
+		t.Fatalf("expected local endpoint create, got %d with body %s", createRec.Code, createRec.Body.String())
+	}
+	var created struct {
+		Data struct {
+			UUID string `json:"uuid"`
+			Path string `json:"path"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(createRec.Body.Bytes(), &created); err != nil || created.Data.UUID == "" || created.Data.Path != "loop-tools" {
+		t.Fatalf("expected created endpoint, err=%v body=%s", err, createRec.Body.String())
+	}
+
+	updateRec := post("/api/endpoints/update", `{"uuid":"`+created.Data.UUID+`","path":"loop-tools-v2","method":"GET","auth_config":{"enabled":false,"type":"none"}}`)
+	if updateRec.Code != http.StatusOK || !strings.Contains(updateRec.Body.String(), `"path":"loop-tools-v2"`) {
+		t.Fatalf("expected local endpoint update, got %d with body %s", updateRec.Code, updateRec.Body.String())
+	}
+
+	deleteRec := post("/api/endpoints/delete", `{"uuid":"`+created.Data.UUID+`"}`)
+	if deleteRec.Code != http.StatusOK || !strings.Contains(deleteRec.Body.String(), `"ok":true`) {
+		t.Fatalf("expected local endpoint delete, got %d with body %s", deleteRec.Code, deleteRec.Body.String())
+	}
+
+	listRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, "/api/endpoints", nil))
+	if strings.Contains(listRec.Body.String(), `"path":"loop-tools-v2"`) {
+		t.Fatalf("expected endpoint removed from list, got %s", listRec.Body.String())
+	}
+
+	_ = post("/api/namespaces/delete", `{"uuid":"`+namespaceCreated.Data.UUID+`"}`)
+}
+
+func TestToolSetsCreateUpdateDeleteFallBackToLocalDB(t *testing.T) {
+	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
+
+	cfg := config.Default()
+	cfg.WorkspaceRoot = t.TempDir()
+	cfg.MainConfigDir = t.TempDir()
+	server := New(cfg, stubDetector{})
+	defer server.Close()
+
+	post := func(path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		server.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+
+	createRec := post("/api/tool-sets/create", `{"name":"Probe Tools","description":"local fallback","tools":["search_memory","workflow_list"]}`)
+	if createRec.Code != http.StatusOK || !strings.Contains(createRec.Body.String(), `"fallback":"go-local-toolset-db"`) {
+		t.Fatalf("expected local tool set create, got %d with body %s", createRec.Code, createRec.Body.String())
+	}
+	var created struct {
+		Data struct {
+			UUID  string   `json:"uuid"`
+			Tools []string `json:"tools"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(createRec.Body.Bytes(), &created); err != nil || created.Data.UUID == "" || len(created.Data.Tools) != 2 {
+		t.Fatalf("expected created tool set with tools, err=%v body=%s", err, createRec.Body.String())
+	}
+
+	updateRec := post("/api/tool-sets/update", `{"uuid":"`+created.Data.UUID+`","name":"Probe Tools Updated","tools":["search_memory"]}`)
+	if updateRec.Code != http.StatusOK || !strings.Contains(updateRec.Body.String(), `"name":"Probe Tools Updated"`) {
+		t.Fatalf("expected local tool set update, got %d with body %s", updateRec.Code, updateRec.Body.String())
+	}
+
+	deleteRec := post("/api/tool-sets/delete", `{"uuid":"`+created.Data.UUID+`"}`)
+	if deleteRec.Code != http.StatusOK || !strings.Contains(deleteRec.Body.String(), `"ok":true`) {
+		t.Fatalf("expected local tool set delete, got %d with body %s", deleteRec.Code, deleteRec.Body.String())
+	}
+
+	listRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, "/api/tool-sets", nil))
+	if strings.Contains(listRec.Body.String(), `"name":"Probe Tools Updated"`) {
+		t.Fatalf("expected tool set removed from list, got %s", listRec.Body.String())
 	}
 }
 

@@ -1,5 +1,7 @@
 # Product Hunt Launch — HyperNexus
 
+> 🛑 **OUTREACH HOLD (owner direction 2026-11-27; consensus 2026-12-01)** — do NOT launch. Prepared kit only; launch only when Robert directs.
+
 > **Launch Date:** TBD (ready when pricing is implemented)
 > **Tagline:** Your AI finally remembers everything
 

@@ -1,6 +1,10 @@
 package tools
 
-import foundationrepomap "gitlab.com/HyperNexusLLC/HyperNexus/foundation/repomap"
+import (
+	"context"
+
+	foundationrepomap "gitlab.com/HyperNexusLLC/HyperNexus/foundation/repomap"
+)
 
 // RepoMapTool wraps the native foundation repomap package for legacy callers.
 type RepoMapTool struct {
@@ -17,7 +21,7 @@ func NewRepoMapTool(baseDir string) *RepoMapTool {
 
 // Generate condenses the repository tree into a ranked LLM-optimized map.
 func (r *RepoMapTool) Generate() (string, error) {
-	result, err := foundationrepomap.Generate(foundationrepomap.Options{
+	result, err := foundationrepomap.Generate(context.Background(), foundationrepomap.Options{
 		BaseDir:         r.BaseDir,
 		MentionedFiles:  r.MentionedFiles,
 		MentionedIdents: r.MentionedIdents,

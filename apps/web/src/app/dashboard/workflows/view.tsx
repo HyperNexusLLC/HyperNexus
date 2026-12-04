@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@tormentnexus/ui";
-import { Button } from "@tormentnexus/ui";
-import { Badge } from "@tormentnexus/ui";
-import { WorkflowVisualizer } from "@tormentnexus/ui";
-import { trpc } from '@/utils/trpc';
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@hypernexus/ui";
+import { Button } from "@hypernexus/ui";
+import { Input } from "@hypernexus/ui";
+import { filterWorkflows } from "./workflows-filter";
+import { Badge } from "@hypernexus/ui";
+import { WorkflowVisualizer } from "@hypernexus/ui";
 import { Play, Pause, RotateCcw, Activity } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -87,44 +88,94 @@ function getStartResultId(value: unknown): string | null {
 export default function WorkflowsPage() {
     const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | null>(null);
     const [activeExecutionId, setActiveExecutionId] = useState<string | null>(null);
+    const [workflowFilter, setWorkflowFilter] = useState("");
 
-    // 1. List Workflows (Mocked for now as engine returns empty)
-    // Actually, let's try to fetch graph for hardcoded IDs if list is empty?
-    // Or assume we have some.
-    // Let's rely on trpc.workflow.list
-    const { data: workflows } = trpc.workflow.list.useQuery();
+    // Data via REST: the kernel's tRPC workflow.* procedures are not
+    // supported natively (they error -32601), while /api/workflows*
+    // serves the local workflow engine.
+    const [workflowsRaw, setWorkflowsRaw] = useState<unknown>(null);
+    const [graphRaw, setGraphRaw] = useState<unknown>(null);
+    const [executionsRaw, setExecutionsRaw] = useState<unknown>(null);
 
-    // 2. Get Graph
-    const { data: graphData } = trpc.workflow.getGraph.useQuery(
-        { workflowId: selectedWorkflowId! },
-        { enabled: !!selectedWorkflowId }
-    );
+    React.useEffect(() => {
+        let cancelled = false;
+        fetch("/api/go/api/workflows")
+            .then((r) => r.json())
+            .then((body) => { if (!cancelled) setWorkflowsRaw(body?.data ?? body); })
+            .catch(() => { if (!cancelled) setWorkflowsRaw([]); });
+        return () => { cancelled = true; };
+    }, []);
 
-    // 3. List Executions
-    const { data: executions, refetch: refetchExecutions } = trpc.workflow.listExecutions.useQuery(undefined, {
-        refetchInterval: 2000 // Poll for updates
-    });
+    React.useEffect(() => {
+        if (!selectedWorkflowId) { setGraphRaw(null); return; }
+        let cancelled = false;
+        fetch(`/api/go/api/workflows/graph?workflowId=${encodeURIComponent(selectedWorkflowId)}`)
+            .then((r) => r.json())
+            .then((body) => { if (!cancelled) setGraphRaw(body?.data ?? body); })
+            .catch(() => { if (!cancelled) setGraphRaw(null); });
+        return () => { cancelled = true; };
+    }, [selectedWorkflowId]);
 
-    const workflowList = normalizeWorkflows(workflows);
-    const executionList = normalizeExecutions(executions);
-    const normalizedGraphData = normalizeGraphData(graphData);
+    const refetchExecutions = React.useCallback(async () => {
+        try {
+            const r = await fetch("/api/go/api/workflows/executions");
+            const body = await r.json().catch(() => null);
+            setExecutionsRaw(r.ok ? (body?.data ?? body) : []);
+        } catch {
+            setExecutionsRaw([]);
+        }
+    }, []);
 
-    const startMutation = trpc.workflow.start.useMutation({
-        onSuccess: (data) => {
-            const executionId = getStartResultId(data);
+    React.useEffect(() => {
+        void refetchExecutions();
+        const t = setInterval(() => void refetchExecutions(), 2000);
+        return () => clearInterval(t);
+    }, [refetchExecutions]);
+
+    const workflowList = normalizeWorkflows(workflowsRaw);
+    const filteredWorkflows = filterWorkflows(workflowList, workflowFilter);
+    const executionList = normalizeExecutions(executionsRaw);
+    const normalizedGraphData = normalizeGraphData(graphRaw);
+
+    const startWorkflow = async (workflowId: string) => {
+        try {
+            const r = await fetch("/api/go/api/workflows/start", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ workflowId }),
+            });
+            const body = await r.json().catch(() => null);
+            const executionId = getStartResultId(body?.data ?? body);
+            if (!r.ok) {
+                toast.error(`Workflow start failed: kernel returned ${r.status}.`);
+                return;
+            }
             if (!executionId) {
                 toast.error("Workflow started, but execution ID was missing in response.");
                 return;
             }
-
             toast.success("Workflow started: " + executionId);
             setActiveExecutionId(executionId);
-            refetchExecutions();
+            void refetchExecutions();
+        } catch {
+            toast.error("Workflow start failed: kernel unreachable.");
         }
-    });
+    };
 
-    const resumeMutation = trpc.workflow.resume.useMutation();
-    const pauseMutation = trpc.workflow.pause.useMutation();
+    const pauseExecution = (executionId: string) => {
+        void fetch("/api/go/api/workflows/pause", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ executionId }),
+        }).catch(() => undefined);
+    };
+    const resumeExecution = (executionId: string) => {
+        void fetch("/api/go/api/workflows/resume", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ executionId }),
+        }).catch(() => undefined);
+    };
 
     // Determine active node from active execution
     const activeExecution = executionList.find((execution) => execution.id === activeExecutionId);
@@ -148,10 +199,30 @@ export default function WorkflowsPage() {
                         <CardTitle>Library</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-2">
+                        <div className="space-y-1">
+                            <label htmlFor="workflow-library-filter" className="text-xs font-medium" title="Filter the workflow Library by name or id without reloading from the kernel">
+                                Filter workflows
+                            </label>
+                            <Input
+                                id="workflow-library-filter"
+                                data-testid="workflow-library-filter"
+                                aria-label="Filter workflows by name or id"
+                                title="Type to narrow the workflow Library list. Clearing the filter restores the full list."
+                                placeholder="Filter by name or id…"
+                                value={workflowFilter}
+                                onChange={(e) => setWorkflowFilter(e.target.value)}
+                            />
+                            <p className="text-xs text-muted-foreground" aria-live="polite">
+                                Showing {filteredWorkflows.length} of {workflowList.length} workflows
+                            </p>
+                        </div>
                         {workflowList.length === 0 && (
                             <div className="text-sm text-muted-foreground">No workflows found.</div>
                         )}
-                        {workflowList.map((workflow) => (
+                        {workflowList.length > 0 && filteredWorkflows.length === 0 && (
+                            <div className="text-sm text-muted-foreground">No workflows match &ldquo;{workflowFilter.trim()}&rdquo;.</div>
+                        )}
+                        {filteredWorkflows.map((workflow) => (
                             <Button
                                 key={workflow.id}
                                 variant={selectedWorkflowId === workflow.id ? "secondary" : "ghost"}
@@ -186,7 +257,7 @@ export default function WorkflowsPage() {
                             <div className="flex gap-2">
                                 <Button
                                     size="sm"
-                                    onClick={() => selectedWorkflowId && startMutation.mutate({ workflowId: selectedWorkflowId })}
+                                    onClick={() => selectedWorkflowId && void startWorkflow(selectedWorkflowId)}
                                     disabled={!selectedWorkflowId}
                                 >
                                     <Play className="w-4 h-4 mr-2" /> Run
@@ -226,12 +297,12 @@ export default function WorkflowsPage() {
                                         </div>
                                         <div className="flex gap-1">
                                             {exec.status === 'running' && (
-                                                <Button size="icon" variant="ghost" onClick={(e) => { e.stopPropagation(); pauseMutation.mutate({ executionId: exec.id }); }}>
+                                                <Button size="icon" variant="ghost" onClick={(e) => { e.stopPropagation(); pauseExecution(exec.id); }}>
                                                     <Pause className="w-4 h-4" />
                                                 </Button>
                                             )}
                                             {exec.status === 'paused' && (
-                                                <Button size="icon" variant="ghost" onClick={(e) => { e.stopPropagation(); resumeMutation.mutate({ executionId: exec.id }); }}>
+                                                <Button size="icon" variant="ghost" onClick={(e) => { e.stopPropagation(); resumeExecution(exec.id); }}>
                                                     <Play className="w-4 h-4" />
                                                 </Button>
                                             )}

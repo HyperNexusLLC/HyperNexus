@@ -7,7 +7,7 @@ const { execSync, spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
-const VERSION = "1.0.1";
+const VERSION = "1.0.11";
 const PLATFORMS = [
 	{ goos: "windows", goarch: "amd64", ext: ".exe" },
 	{ goos: "darwin", goarch: "amd64", ext: "" },
@@ -113,34 +113,34 @@ function buildExtensions() {
 
 	// Build TormentNexus extension
 	console.log("\nBuilding TormentNexus extension...");
-	if (!fs.existsSync("extensions/vscode-tormentnexus")) {
+	if (!fs.existsSync("extensions/vscode-nexus")) {
 		if (fs.existsSync("extensions/vscode-hypernexus")) {
 			fs.cpSync(
 				"extensions/vscode-hypernexus",
-				"extensions/vscode-tormentnexus",
+				"extensions/vscode-nexus",
 				{ recursive: true },
 			);
 		}
 	}
 
-	if (fs.existsSync("extensions/vscode-tormentnexus/package.json")) {
+	if (fs.existsSync("extensions/vscode-nexus/package.json")) {
 		// Update branding
 		const pkg = JSON.parse(
-			fs.readFileSync("extensions/vscode-tormentnexus/package.json", "utf-8"),
+			fs.readFileSync("extensions/vscode-nexus/package.json", "utf-8"),
 		);
 		pkg.name = "tormentnexus";
 		pkg.displayName = "TormentNexus - Universal AI Control Plane";
 		pkg.publisher = "tormentnexus";
 		fs.writeFileSync(
-			"extensions/vscode-tormentnexus/package.json",
+			"extensions/vscode-nexus/package.json",
 			JSON.stringify(pkg, null, 2),
 		);
 
-		run("cd extensions/vscode-tormentnexus && npm install && npm run compile", {
+		run("cd extensions/vscode-nexus && npm install && npm run compile", {
 			continueOnError: true,
 		});
 		run(
-			"cd extensions/vscode-tormentnexus && npx vsce package --allow-missing-releases",
+			"cd extensions/vscode-nexus && npx vsce package --allow-missing-releases",
 			{ continueOnError: true },
 		);
 	}
@@ -164,7 +164,7 @@ function copyExtensions() {
 
 	// Copy TormentNexus VSIX
 	const tnVsix = runSilent(
-		'ls extensions/vscode-tormentnexus/*.vsix 2>/dev/null || echo ""',
+		'ls extensions/vscode-nexus/*.vsix 2>/dev/null || echo ""',
 	);
 	if (tnVsix) {
 		const dest = `dist/releases/tormentnexus-${VERSION}.vsix`;
@@ -197,7 +197,7 @@ function publishExtensions() {
 	// Publish TormentNexus
 	console.log("\nPublishing TormentNexus extension...");
 	run(
-		`cd extensions/vscode-tormentnexus && npx vsce publish --pat ${vsceToken}`,
+		`cd extensions/vscode-nexus && npx vsce publish --pat ${vsceToken}`,
 		{ continueOnError: true },
 	);
 
@@ -209,7 +209,7 @@ function publishExtensions() {
 			{ continueOnError: true },
 		);
 		run(
-			`cd extensions/vscode-tormentnexus && npx ovsx publish --pat ${ovsxToken}`,
+			`cd extensions/vscode-nexus && npx ovsx publish --pat ${ovsxToken}`,
 			{ continueOnError: true },
 		);
 	}

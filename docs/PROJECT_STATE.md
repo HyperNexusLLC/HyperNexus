@@ -1,4 +1,6 @@
 # HyperNexus Project State Analysis
+
+> ⚠️ **HISTORICAL (2026-07-27 snapshot)** — kept for reference. Current verified state: see `docs/ROADMAP.md` (v1.0.89, 2026-12-01) and root `HANDOFF.md`.
 >
 > Generated: 2026-07-27 22:00 UTC
 > Version: 1.0.0-b2
@@ -22,7 +24,7 @@ HyperNexus is a **Universal AI Control Plane** that combines:
 
 ### Backend (Go)
 
-- **Main Kernel:** `go/cmd/tormentnexus/` - Port 7778
+- **Main Kernel:** `go/cmd/nexus/` - Port 7778
 - **Cloud Server:** `go/cmd/cloud/` - Port 7780
 - **Features:** 446 HTTP handlers, goroutines, sqlite-vec, knowledge graph
 

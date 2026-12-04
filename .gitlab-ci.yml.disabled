@@ -37,7 +37,7 @@ build-go-linux:
       go build -buildvcs=false
       -ldflags "-s -w -X main.Version=${VERSION}"
       -o ../bin/hypernexus-linux-amd64
-      ./cmd/tormentnexus
+      ./cmd/nexus
     - >
       CGO_ENABLED=0 GOOS=linux GOARCH=amd64
       go build -buildvcs=false
@@ -65,7 +65,7 @@ build-go-windows:
       go build -buildvcs=false
       -ldflags "-s -w -X main.Version=${VERSION} -H windowsgui"
       -o ../bin/hypernexus.exe
-      ./cmd/tormentnexus
+      ./cmd/nexus
     - >
       CGO_ENABLED=0 GOOS=windows GOARCH=amd64
       go build -buildvcs=false
@@ -92,13 +92,13 @@ build-go-darwin:
       go build -buildvcs=false
       -ldflags "-s -w -X main.Version=${VERSION}"
       -o ../bin/hypernexus-darwin-amd64
-      ./cmd/tormentnexus
+      ./cmd/nexus
     - >
       CGO_ENABLED=0 GOOS=darwin GOARCH=arm64
       go build -buildvcs=false
       -ldflags "-s -w -X main.Version=${VERSION}"
       -o ../bin/hypernexus-darwin-arm64
-      ./cmd/tormentnexus
+      ./cmd/nexus
   artifacts:
     paths:
       - bin/hypernexus-darwin-amd64

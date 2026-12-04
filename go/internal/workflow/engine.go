@@ -110,6 +110,67 @@ func (w *Workflow) topologicalSort() ([]*Step, error) {
 	return sorted, nil
 }
 
+// StepSnapshot is a thread-safe copy of a step's public state.
+type StepSnapshot struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	Status     StepStatus `json:"status"`
+	StartedAt  *time.Time `json:"startedAt,omitempty"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+	Error      string     `json:"error,omitempty"`
+}
+
+// Snapshot is a thread-safe copy of a workflow's public state. The
+// engine mutates workflows in place while running, so HTTP handlers
+// must read through here rather than touching Workflow fields directly.
+type Snapshot struct {
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	Status     StepStatus     `json:"status"`
+	StartedAt  *time.Time     `json:"startedAt,omitempty"`
+	FinishedAt *time.Time     `json:"finishedAt,omitempty"`
+	Steps      []StepSnapshot `json:"steps"`
+}
+
+// Snapshot returns a consistent read of the workflow's state.
+func (w *Workflow) Snapshot() Snapshot {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	snap := Snapshot{
+		ID: w.ID, Name: w.Name, Status: w.Status,
+		StartedAt: w.StartedAt, FinishedAt: w.FinishedAt,
+		Steps: make([]StepSnapshot, 0, len(w.Steps)),
+	}
+	for _, s := range w.Steps {
+		snap.Steps = append(snap.Steps, StepSnapshot{
+			ID: s.ID, Name: s.Name, Status: s.Status,
+			StartedAt: s.StartedAt, FinishedAt: s.FinishedAt, Error: s.Error,
+		})
+	}
+	return snap
+}
+
+// CurrentNode names the step a snapshot is currently on: the running
+// step, else the first failed step, else the last completed step.
+func (s Snapshot) CurrentNode() string {
+	lastCompleted := ""
+	for _, step := range s.Steps {
+		if step.Status == StatusRunning {
+			return step.Name
+		}
+		if step.Status == StatusFailed {
+			return step.Name
+		}
+		if step.Status == StatusCompleted {
+			lastCompleted = step.Name
+		}
+	}
+	if lastCompleted != "" {
+		return lastCompleted
+	}
+	return "pending"
+}
+
 // Run executes all steps in topological order, running independent steps concurrently
 func (w *Workflow) Run(ctx context.Context) error {
 	w.mu.Lock()

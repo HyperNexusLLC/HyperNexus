@@ -94,6 +94,18 @@ func NewRepoGraphService(root string) *RepoGraphService {
 	}
 }
 
+// isExcludedDir reports whether a directory is skipped by both Build passes
+// (dependency, VCS, and generated trees that must never be indexed).
+func isExcludedDir(name string) bool {
+	switch strings.ToLower(name) {
+	case "node_modules", ".git", ".hypernexus", "deploy-artifacts", "dist", "build", "coverage", "vendor",
+		"__pycache__", ".next", ".cache", "target", "bin",
+		"_disabled", "archive", "mcpimpl", ".turbo", ".next-dev", ".next-build":
+		return true
+	}
+	return false
+}
+
 // Build scans the repository and builds the dependency graph.
 func (rgs *RepoGraphService) Build(ctx context.Context) (*Graph, error) {
 	graph := &Graph{
@@ -103,16 +115,22 @@ func (rgs *RepoGraphService) Build(ctx context.Context) (*Graph, error) {
 	}
 
 	// 1. First pass: index all files to build the node map
+	fileCount := 0
+	// 2500 covers the whole workspace's real source (measured 2026-11-14:
+	// ~1600 files in apps/go/packages/addons/scripts after exclusions) at
+	// ~40s background-build time, inside the 2-minute budget. The old 500
+	// cap filled in walk order and never reached go/ or packages/.
+	const maxFiles = 2500
 	err := filepath.WalkDir(rgs.root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 
 		if d.IsDir() {
-			name := strings.ToLower(d.Name())
-			switch name {
-			case "node_modules", ".git", "dist", "build", "coverage", "vendor",
-				"__pycache__", ".next", ".cache", "target", "bin":
+			if isExcludedDir(d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -121,6 +139,10 @@ func (rgs *RepoGraphService) Build(ctx context.Context) (*Graph, error) {
 		ext := strings.ToLower(filepath.Ext(path))
 		switch ext {
 		case ".go", ".ts", ".tsx", ".js", ".jsx", ".py", ".rs":
+			fileCount++
+			if fileCount > maxFiles {
+				return filepath.SkipAll
+			}
 			relPath, _ := filepath.Rel(rgs.root, path)
 			relPath = filepath.ToSlash(relPath)
 			fileID := "file:" + relPath
@@ -138,16 +160,23 @@ func (rgs *RepoGraphService) Build(ctx context.Context) (*Graph, error) {
 		return nil, err
 	}
 
-	rgs.mu.Lock()
-	rgs.graph = graph
-	rgs.mu.Unlock()
+	// NOTE: the graph is published only AFTER both passes complete. Pass 2 keeps
+	// writing the same Nodes/Edges maps, and publishing mid-build raced concurrent
+	// readers (SearchSymbols et al.) with "fatal error: concurrent map iteration
+	// and map write" — an unrecoverable runtime fatal that killed the whole kernel.
 
 	// 2. Second pass: parse content and resolve imports
 	err = filepath.WalkDir(rgs.root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if d.IsDir() {
+			if isExcludedDir(d.Name()) {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 
@@ -156,6 +185,13 @@ func (rgs *RepoGraphService) Build(ctx context.Context) (*Graph, error) {
 		case ".go", ".ts", ".tsx", ".js", ".jsx", ".py", ".rs":
 			relPath, _ := filepath.Rel(rgs.root, path)
 			relPath = filepath.ToSlash(relPath)
+			// Only parse files indexed in pass 1: this keeps the parse pass
+			// inside the same exclusions and maxFiles bound. Walking the
+			// whole tree again (node_modules included) made Build exceed
+			// the background-build timeout on large workspaces.
+			if _, indexed := graph.Nodes["file:"+relPath]; !indexed {
+				return nil
+			}
 			data, err := os.ReadFile(path)
 			if err != nil {
 				return nil
@@ -192,6 +228,11 @@ func (rgs *RepoGraphService) Build(ctx context.Context) (*Graph, error) {
 		TotalEdges:     len(graph.Edges),
 	}
 
+	// Publish the fully-built graph atomically.
+	rgs.mu.Lock()
+	rgs.graph = graph
+	rgs.mu.Unlock()
+
 	return graph, nil
 }
 
@@ -204,6 +245,19 @@ func (rgs *RepoGraphService) GetNodeByID(id string) *Node {
 	return rgs.graph.Nodes[id]
 }
 
+// GraphSummary describes RepoGraph readiness and aggregate counts without
+// serializing the full multi-megabyte node/edge payload.
+type GraphSummary struct {
+	Ready       bool       `json:"ready"`
+	Built       bool       `json:"built"`
+	RootPath    string     `json:"rootPath"`
+	BuiltAt     *time.Time `json:"builtAt,omitempty"`
+	FileCount   int        `json:"fileCount"`
+	SymbolCount int        `json:"symbolCount"`
+	EdgeCount   int        `json:"edgeCount"`
+	Stats       GraphStats `json:"stats"`
+}
+
 func (rgs *RepoGraphService) GetStats() GraphStats {
 	rgs.mu.RLock()
 	defer rgs.mu.RUnlock()
@@ -211,6 +265,30 @@ func (rgs *RepoGraphService) GetStats() GraphStats {
 		return GraphStats{}
 	}
 	return rgs.graph.Stats
+}
+
+func (rgs *RepoGraphService) GetSummary() GraphSummary {
+	rgs.mu.RLock()
+	defer rgs.mu.RUnlock()
+	if rgs.graph == nil {
+		return GraphSummary{
+			Ready:    false,
+			Built:    false,
+			RootPath: rgs.root,
+		}
+	}
+	builtAt := rgs.graph.BuiltAt
+	stats := rgs.graph.Stats
+	return GraphSummary{
+		Ready:       true,
+		Built:       true,
+		RootPath:    rgs.graph.RootPath,
+		BuiltAt:     &builtAt,
+		FileCount:   stats.TotalFiles,
+		SymbolCount: stats.TotalFunctions + stats.TotalTypes,
+		EdgeCount:   stats.TotalEdges,
+		Stats:       stats,
+	}
 }
 
 func (rgs *RepoGraphService) FindDefinitions(symbolName string) []*Node {
@@ -340,43 +418,167 @@ func (rgs *RepoGraphService) GetGraph() *Graph {
 	return rgs.graph
 }
 
-// FindReferences finds all nodes that reference the given symbol.
+// FindReferences finds all nodes and call/usage sites that reference the given symbol.
 func (rgs *RepoGraphService) FindReferences(symbolName string) []*Node {
-	rgs.mu.RLock()
-	defer rgs.mu.RUnlock()
+	symbolName = strings.TrimSpace(symbolName)
+	if symbolName == "" {
+		return nil
+	}
 
+	rgs.mu.RLock()
 	if rgs.graph == nil {
+		rgs.mu.RUnlock()
 		return nil
 	}
 
 	var refs []*Node
-	// 1. Find the target node(s) with this name (the definitions)
+	seen := make(map[string]bool)
+	defLines := make(map[string]bool)
 	var targets []string
+	fileSymbols := make(map[string][]*Node)
+	var fileNodes []*Node
+
 	for id, node := range rgs.graph.Nodes {
-		if node.Type != NodeFile && node.Type != NodeImport && node.Name == symbolName {
+		if node.Type == NodeFile {
+			fileNodes = append(fileNodes, node)
+			continue
+		}
+		if node.Type == NodeImport {
+			continue
+		}
+		fileSymbols[node.Path] = append(fileSymbols[node.Path], node)
+		if node.Name == symbolName {
 			targets = append(targets, id)
+			if node.LineStart > 0 {
+				defLines[node.Path+":"+itoa(node.LineStart)] = true
+			}
 		}
 	}
 
-	if len(targets) == 0 {
-		return nil
-	}
-
-	// 2. Find all edges that point to these targets
-	seen := make(map[string]bool)
+	// 1. Include explicit graph edges pointing directly to target symbol IDs.
 	for _, targetID := range targets {
 		for _, edge := range rgs.graph.Edges {
 			if edge.To == targetID {
-				if fromNode, ok := rgs.graph.Nodes[edge.From]; ok {
-					if !seen[edge.From] {
-						refs = append(refs, fromNode)
-						seen[edge.From] = true
-					}
+				if fromNode, ok := rgs.graph.Nodes[edge.From]; ok && !seen[edge.From] {
+					refs = append(refs, fromNode)
+					seen[edge.From] = true
 				}
 			}
 		}
 	}
+	root := rgs.root
+	rgs.mu.RUnlock()
+
+	if root == "" || len(fileNodes) == 0 {
+		return refs
+	}
+
+	sort.Slice(fileNodes, func(i, j int) bool {
+		return fileNodes[i].Path < fileNodes[j].Path
+	})
+	for p := range fileSymbols {
+		syms := fileSymbols[p]
+		sort.Slice(syms, func(i, j int) bool {
+			return syms[i].LineStart < syms[j].LineStart
+		})
+	}
+
+	wordRe, err := regexp.Compile(`\b` + regexp.QuoteMeta(symbolName) + `\b`)
+	if err != nil {
+		return refs
+	}
+
+	const maxRefs = 200
+	for _, fNode := range fileNodes {
+		if len(refs) >= maxRefs {
+			break
+		}
+		absPath := filepath.Join(root, filepath.FromSlash(fNode.Path))
+		raw, readErr := os.ReadFile(absPath)
+		if readErr != nil {
+			continue
+		}
+		content := string(raw)
+		if !strings.Contains(content, symbolName) {
+			continue
+		}
+
+		scanner := bufio.NewScanner(strings.NewReader(content))
+		lineNum := 0
+		for scanner.Scan() && len(refs) < maxRefs {
+			lineNum++
+			line := scanner.Text()
+			if !strings.Contains(line, symbolName) {
+				continue
+			}
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "* ") {
+				continue
+			}
+			lineKey := fNode.Path + ":" + itoa(lineNum)
+			if defLines[lineKey] {
+				continue
+			}
+			if !wordRe.MatchString(line) {
+				continue
+			}
+			refID := lineKey + "#" + symbolName
+			if seen[refID] {
+				continue
+			}
+			seen[refID] = true
+
+			enclosingName := symbolName
+			refType := NodeType("reference")
+			for _, sym := range fileSymbols[fNode.Path] {
+				if sym.LineStart <= lineNum {
+					enclosingName = sym.Name
+					refType = sym.Type
+				} else {
+					break
+				}
+			}
+			snippet := trimmed
+			if len(snippet) > 140 {
+				snippet = snippet[:140]
+			}
+			refs = append(refs, &Node{
+				ID:         refID,
+				Type:       refType,
+				Name:       enclosingName,
+				Path:       fNode.Path,
+				Package:    fNode.Package,
+				Language:   fNode.Language,
+				LineStart:  lineNum,
+				DocComment: snippet,
+			})
+		}
+	}
+
 	return refs
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := false
+	if n < 0 {
+		neg = true
+		n = -n
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
 }
 
 // FindDependents returns all files that depend on the given file.
@@ -409,7 +611,9 @@ func (rgs *RepoGraphService) FindDependents(filePath string) []string {
 	return dependents
 }
 
-// SearchSymbols finds symbols matching a query.
+// SearchSymbols finds symbols matching a query, ranking exact matches ahead of
+// prefix matches and substring matches so Go map iteration order never hides
+// an exact definition under a small limit.
 func (rgs *RepoGraphService) SearchSymbols(query string, limit int) []*Node {
 	rgs.mu.RLock()
 	defer rgs.mu.RUnlock()
@@ -417,22 +621,113 @@ func (rgs *RepoGraphService) SearchSymbols(query string, limit int) []*Node {
 	if rgs.graph == nil {
 		return nil
 	}
+	if limit <= 0 {
+		limit = 50
+	}
 
-	q := strings.ToLower(query)
-	var results []*Node
+	q := strings.ToLower(strings.TrimSpace(query))
+
+	// Multi-token phrase queries (e.g. "plugin hooks" from agents) can never
+	// substring-match a single symbol name, so they returned [] even though
+	// each token matches symbols. Rank by how many tokens hit the name or
+	// path instead: more token hits first, deterministic order within a tier.
+	if tokens := strings.Fields(q); len(tokens) > 1 {
+		type scoredNode struct {
+			node *Node
+			hits int
+			nameHit bool
+		}
+		var scored []scoredNode
+		for _, node := range rgs.graph.Nodes {
+			if node.Type == NodeFile || node.Type == NodeImport {
+				continue
+			}
+			lowerName := strings.ToLower(node.Name)
+			lowerPath := strings.ToLower(node.Path)
+			hits := 0
+			nameHit := false
+			for _, tok := range tokens {
+				if strings.Contains(lowerName, tok) {
+					hits++
+					nameHit = true
+				} else if strings.Contains(lowerPath, tok) {
+					hits++
+				}
+			}
+			if hits > 0 {
+				scored = append(scored, scoredNode{node: node, hits: hits, nameHit: nameHit})
+			}
+		}
+		sort.Slice(scored, func(i, j int) bool {
+			if scored[i].hits != scored[j].hits {
+				return scored[i].hits > scored[j].hits
+			}
+			if scored[i].nameHit != scored[j].nameHit {
+				return scored[i].nameHit
+			}
+			if scored[i].node.Name != scored[j].node.Name {
+				return scored[i].node.Name < scored[j].node.Name
+			}
+			if scored[i].node.Path != scored[j].node.Path {
+				return scored[i].node.Path < scored[j].node.Path
+			}
+			return scored[i].node.LineStart < scored[j].node.LineStart
+		})
+		if len(scored) > limit {
+			scored = scored[:limit]
+		}
+		results := make([]*Node, len(scored))
+		for i, m := range scored {
+			results[i] = m.node
+		}
+		return results
+	}
+
+	type rankedNode struct {
+		node *Node
+		tier int
+	}
+	var matches []rankedNode
 
 	for _, node := range rgs.graph.Nodes {
 		if node.Type == NodeFile || node.Type == NodeImport {
 			continue
 		}
-		if strings.Contains(strings.ToLower(node.Name), q) {
-			results = append(results, node)
+		lowerName := strings.ToLower(node.Name)
+		if q == "" {
+			matches = append(matches, rankedNode{node: node, tier: 2})
+			continue
 		}
-		if len(results) >= limit {
-			break
+		switch {
+		case lowerName == q:
+			matches = append(matches, rankedNode{node: node, tier: 0})
+		case strings.HasPrefix(lowerName, q):
+			matches = append(matches, rankedNode{node: node, tier: 1})
+		case strings.Contains(lowerName, q):
+			matches = append(matches, rankedNode{node: node, tier: 2})
 		}
 	}
 
+	sort.Slice(matches, func(i, j int) bool {
+		if matches[i].tier != matches[j].tier {
+			return matches[i].tier < matches[j].tier
+		}
+		if matches[i].node.Name != matches[j].node.Name {
+			return matches[i].node.Name < matches[j].node.Name
+		}
+		if matches[i].node.Path != matches[j].node.Path {
+			return matches[i].node.Path < matches[j].node.Path
+		}
+		return matches[i].node.LineStart < matches[j].node.LineStart
+	})
+
+	if len(matches) > limit {
+		matches = matches[:limit]
+	}
+	results := make([]*Node, len(matches))
+	for i, m := range matches {
+		results[i] = m.node
+	}
 	return results
 }
 
@@ -461,7 +756,7 @@ var (
 	rsAbsoluteImportRe = regexp.MustCompile(`^(?:std|core|alloc|serde|tokio|anyhow|axum|reqwest|sqlx)::`)
 )
 
-func (rgs *RepoGraphService) resolveTSImport(currentFile, importPath string) string {
+func (rgs *RepoGraphService) resolveTSImport(g *Graph, currentFile, importPath string) string {
 	if tsAbsoluteImportRe.MatchString(importPath) {
 		return "import:" + importPath
 	}
@@ -473,8 +768,8 @@ func (rgs *RepoGraphService) resolveTSImport(currentFile, importPath string) str
 	extensions := []string{".ts", ".tsx", ".js", ".jsx", "/index.ts", "/index.tsx"}
 	for _, ext := range extensions {
 		fullPath := target + ext
-		if rgs.graph != nil {
-			if _, ok := rgs.graph.Nodes["file:"+fullPath]; ok {
+		if g != nil {
+			if _, ok := g.Nodes["file:"+fullPath]; ok {
 				return "file:" + fullPath
 			}
 		}
@@ -483,7 +778,7 @@ func (rgs *RepoGraphService) resolveTSImport(currentFile, importPath string) str
 	return "import:" + importPath
 }
 
-func (rgs *RepoGraphService) resolvePythonRelativeImport(relPath, dots, modName string) string {
+func (rgs *RepoGraphService) resolvePythonRelativeImport(g *Graph, relPath, dots, modName string) string {
 	dir := filepath.Dir(relPath)
 	if dir == "." {
 		dir = ""
@@ -512,17 +807,17 @@ func (rgs *RepoGraphService) resolvePythonRelativeImport(relPath, dots, modName 
 	extensions := []string{".py", "/__init__.py"}
 	for _, ext := range extensions {
 		fullPath := fullTarget + ext
-		if rgs.graph != nil {
-			if _, ok := rgs.graph.Nodes["file:"+fullPath]; ok {
+		if g != nil {
+			if _, ok := g.Nodes["file:"+fullPath]; ok {
 				return "file:" + fullPath
 			}
 		}
 	}
 
 	// Special case: if we are importing a module name that is a file in that target dir
-	if rgs.graph != nil && current != "" {
+	if g != nil && current != "" {
 		checkPath := filepath.ToSlash(filepath.Join(current, modName+".py"))
-		if _, ok := rgs.graph.Nodes["file:"+checkPath]; ok {
+		if _, ok := g.Nodes["file:"+checkPath]; ok {
 			return "file:" + checkPath
 		}
 	}
@@ -561,7 +856,7 @@ func (rgs *RepoGraphService) indexGoFile(graph *Graph, relPath, content string) 
 				continue
 			}
 			if matches := goImportRe.FindStringSubmatch(line); len(matches) > 1 {
-				target := rgs.resolveGoImport(matches[1])
+				target := rgs.resolveGoImport(graph, matches[1])
 				graph.Edges = append(graph.Edges, Edge{
 					From: fileID, To: target, Type: "imports",
 				})
@@ -569,7 +864,7 @@ func (rgs *RepoGraphService) indexGoFile(graph *Graph, relPath, content string) 
 			continue
 		}
 		if matches := regexp.MustCompile(`import\s+"([^"]+)"`).FindStringSubmatch(line); len(matches) > 1 {
-			target := rgs.resolveGoImport(matches[1])
+			target := rgs.resolveGoImport(graph, matches[1])
 			graph.Edges = append(graph.Edges, Edge{
 				From: fileID, To: target, Type: "imports",
 			})
@@ -619,7 +914,7 @@ func (rgs *RepoGraphService) indexTSFile(graph *Graph, relPath, content string) 
 	// Imports
 	for _, match := range tsImportRe.FindAllStringSubmatch(content, -1) {
 		if len(match) > 1 {
-			target := rgs.resolveTSImport(relPath, match[1])
+			target := rgs.resolveTSImport(graph, relPath, match[1])
 			graph.Edges = append(graph.Edges, Edge{
 				From: fileID, To: target, Type: "imports",
 			})
@@ -718,7 +1013,7 @@ func (rgs *RepoGraphService) indexPythonFile(graph *Graph, relPath, content stri
 					effectiveMod = symbol
 				}
 
-				target := rgs.resolvePythonRelativeImport(relPath, dots, effectiveMod)
+				target := rgs.resolvePythonRelativeImport(graph, relPath, dots, effectiveMod)
 				graph.Edges = append(graph.Edges, Edge{
 					From: fileID, To: target, Type: "imports",
 				})
@@ -787,7 +1082,7 @@ func (rgs *RepoGraphService) indexRustFile(graph *Graph, relPath, content string
 		// Rust 'mod' resolution
 		if matches := rsModRe.FindStringSubmatch(line); len(matches) > 1 {
 			modName := matches[1]
-			target := rgs.resolveRustPath(relPath, modName)
+			target := rgs.resolveRustPath(graph, relPath, modName)
 			graph.Edges = append(graph.Edges, Edge{
 				From: fileID, To: target, Type: "imports",
 			})
@@ -796,7 +1091,7 @@ func (rgs *RepoGraphService) indexRustFile(graph *Graph, relPath, content string
 		// Rust 'use' resolution
 		if matches := rsUseRe.FindStringSubmatch(line); len(matches) > 0 {
 			basePath := matches[1]
-			target := rgs.resolveRustPath(relPath, basePath)
+			target := rgs.resolveRustPath(graph, relPath, basePath)
 			graph.Edges = append(graph.Edges, Edge{
 				From: fileID, To: target, Type: "imports",
 			})
@@ -832,7 +1127,7 @@ func (rgs *RepoGraphService) indexRustFile(graph *Graph, relPath, content string
 	}
 }
 
-func (rgs *RepoGraphService) resolveRustPath(currentFile, rustPath string) string {
+func (rgs *RepoGraphService) resolveRustPath(g *Graph, currentFile, rustPath string) string {
 	if rsAbsoluteImportRe.MatchString(rustPath) {
 		return "import:" + rustPath
 	}
@@ -875,7 +1170,7 @@ func (rgs *RepoGraphService) resolveRustPath(currentFile, rustPath string) strin
 		target := filepath.ToSlash(targetDir)
 		extensions := []string{"/lib.rs", "/main.rs"}
 		for _, ext := range extensions {
-			if _, ok := rgs.graph.Nodes["file:"+target+ext]; ok {
+			if _, ok := g.Nodes["file:"+target+ext]; ok {
 				return "file:" + target + ext
 			}
 		}
@@ -887,8 +1182,8 @@ func (rgs *RepoGraphService) resolveRustPath(currentFile, rustPath string) strin
 	extensions := []string{".rs", "/mod.rs", "/lib.rs", "/main.rs"}
 	for _, ext := range extensions {
 		fullPath := target + ext
-		if rgs.graph != nil {
-			if _, ok := rgs.graph.Nodes["file:"+fullPath]; ok {
+		if g != nil {
+			if _, ok := g.Nodes["file:"+fullPath]; ok {
 				return "file:" + fullPath
 			}
 		}
