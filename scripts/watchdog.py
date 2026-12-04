@@ -19,6 +19,7 @@ import sys
 import time
 import signal
 import os
+import json
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, Any
@@ -77,9 +78,20 @@ SERVICES = {
     },
 }
 
+
 # Alert thresholds
 MAX_RESTARTS_PER_HOUR = 5
 restart_counts: Dict[str, list] = {name: [] for name in SERVICES}
+# Local override: the SERVICES table above is the Hetzner/production shape
+# (systemd units, /var/log paths). Dev boxes and other hosts can replace it
+# wholesale with scripts/watchdog.local.json (same schema as SERVICES).
+_local_cfg = Path(__file__).resolve().parent / "watchdog.local.json"
+if _local_cfg.exists():
+    try:
+        SERVICES = json.loads(_local_cfg.read_text(encoding="utf-8"))
+        restart_counts.update({name: [] for name in SERVICES})
+    except Exception as _e:
+        print(f"watchdog.local.json ignored: {_e}")
 
 
 class WatchdogLogger:
@@ -125,7 +137,7 @@ logger = WatchdogLogger(LOG_PATH)
 
 
 def check_port(port: int) -> bool:
-    """Check if a port is listening."""
+    """Check if a port is listening (cross-platform)."""
     try:
         result = subprocess.run(
             ["ss", "-tlnp"],
@@ -135,7 +147,21 @@ def check_port(port: int) -> bool:
         )
         return f":{port} " in result.stdout
     except Exception:
-        return False
+        pass
+    # Windows: ss does not exist. Use netstat (always present).
+    try:
+        result = subprocess.run(
+            ["netstat", "-ano", "-p", "TCP"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        for line in result.stdout.splitlines():
+            if f":{port} " in line and "LISTENING" in line:
+                return True
+    except Exception:
+        pass
+    return False
 
 
 def check_systemd_unit(unit: str) -> bool:
@@ -216,6 +242,31 @@ def get_service_status(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
     return status
 
 
+def free_port(port: int) -> None:
+    """Kill whatever LISTENS on the port. A wedged instance that accepts
+    connections but never answers HTTP keeps the port bound; restarting
+    without freeing it produces EADDRINUSE forever and the service stays
+    half-dead (verified 2026-12-03: dashboard wedged, restarts failed with
+    EADDRINUSE, watchdog kept seeing the port open)."""
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    f"Get-NetTCPConnection -LocalPort {port} -State Listen -ErrorAction SilentlyContinue | ForEach-Object {{ Stop-Process -Id /c/Users/hyper/workspace/HyperNexus.OwningProcess -Force -ErrorAction SilentlyContinue }}",
+                ],
+                capture_output=True,
+                timeout=20,
+            )
+        else:
+            subprocess.run(["fuser", "-k", f"{port}/tcp"], capture_output=True, timeout=10)
+        time.sleep(1)
+    except Exception as e:
+        logger.warn(f"free_port({port}): {e}")
+
+
 def restart_service(name: str, config: Dict[str, Any]) -> bool:
     """Restart a service. Returns True if restart was attempted."""
     now = time.time()
@@ -229,6 +280,10 @@ def restart_service(name: str, config: Dict[str, Any]) -> bool:
         return False
 
     logger.warn(f"{name}: Restarting...")
+
+    # Free the port first: wedged holders cause EADDRINUSE on the new instance.
+    if "port" in config:
+        free_port(config["port"])
     restart_counts[name].append(now)
 
     try:
