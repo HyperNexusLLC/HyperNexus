@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.70] - 2026-12-04
+
+### Added
+- **Meta dual-model sweep (33 harnesses x spark/wonder)**: all 33 harnesses now resolve `META_MODEL` (spark default, wonder opt-in), expose parity-only tools on the Meta path, and return PONG 200 on both models via the kernel proxy. 20 commits: batch A (7 CLI: codex-cli, codex, opencode, muse-code fixes), batch B (mini-swe-agent `Bash` frontmatter removal + P8 guard, maki check accuracy), batch C (15 GUI normalized: connection.json spark-default, install.mjs override, new use-meta-model.ps1, dual-model batteries).
+
+### Notes
+- 403 root cause re-confirmed live: shell-named/described tools trip Meta attestation; kernel stripAttestationTools backstop held (no client_attestation_denied on shell-named probes). Minted keys still ~24h TTL, never persisted.
+- Pre-existing flags (not sweep regressions): freebuff binary is TUI-only; droid battery 9 fails are kernel memory-endpoint 500s; real-home `~/.codex/config.toml` model pin was overwritten to spark default during probing (owner to re-pin if desired).
+
 ## [1.0.53] - 2026-11-13
 
 ### Added

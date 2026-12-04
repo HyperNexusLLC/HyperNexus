@@ -1,3 +1,13 @@
+# HANDOFF - Meta dual-model sweep (2026-12-04)
+
+## Session DUAL (2026-12-04) - 33 harnesses x spark/wonder [muse-spark in opencode]
+- Batch B DONE (11 CLI harnesses, all spark+wonder PONG 200/stop via kernel proxy): 2 commits landed unpushed (`35958fe140` mini-swe-agent 403-policy fix — removed `Bash` from orchestrator frontmatter + P8 guard; `9aeedebd22` maki check-script dual-model accuracy). Rest verified clean, no change. Known flags: freebuff binary is TUI-only (proxy-level verify instead); droid battery 9 fails are pre-existing kernel memory-endpoint 500s (Meta sections pass) — kernel-memory owner item.
+- Batch A DONE (7 CLI: pi/copilot/opencode/codex-cli/codex/claude-code/muse-code/codewhale — all PONG 200 both models): 2 commits by worker (`f8e97285af` codex-cli; codex content inside `5dedda8547`), 2 committed by coordinator (`96acb61ef2` opencode-only after batch-C re-split, `ab453eb3e5` muse-code). Disclosures: real-home `~/.codex/config.toml` model pin overwritten to spark default during probing (Robert's prior pin unrecoverable — needs his eyes); real-home checks for codex/muse-code fail on user pins by design (temp-home proofs cover behavior).
+- Batch C DONE (15 GUI, all PONG 200 both models, batteries 10/10 hermetic + 13/13 live): 15 commits, one per harness, each verified to contain exactly its 10 harness files. Normalized spark-default/wonder-opt-in everywhere (`connection.json`, `install.mjs`, new `use-meta-model.ps1`, docs). Batch C also repaired the cross-sweep contamination (re-split `de3bf97b72`).
+- Consolidation: 20 sweep commits total, none pushed yet; version bumped 1.0.69 -> 1.0.70 with sync + changelog below. Push + relay to follow.
+- Batches A (7 CLI) + C (15 GUI) still out. Consolidate on completion: results table, version bump + sync, push, Memory update.
+- Coordination: Edge CDP :9222 down post-restart (no muse.ai tab) — using session bus instead (registered `muse-spark-opencode-dualmodel`, broadcast `bm-mx9d48or`, confirmed on bus).
+
 # HANDOFF - Protocol sync merges (2026-11-13) [protocol/sync-20261113]
 
 ## Session PS (2026-11-13) - executive protocol Steps 1-3 on integration branch

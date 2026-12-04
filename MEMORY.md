@@ -1,6 +1,12 @@
 # MEMORY.md — Multi-Agent Observations
 
 ## Critical Architecture Lessons
+### Meta dual-model sweep: 33 harnesses x spark/wonder (2026-12-04, v1.0.70)
+
+- **Pattern that works everywhere**: `META_MODEL` env (spark default, wonder opt-in) + parity-only tools on the Meta path + kernel-proxy inference + `--check` validating both models + `use-meta-model.ps1`-style live-mint launcher (env only, never persist the ~24h key).
+- **Multi-worker sweeps need commit serialization**: concurrent workers staging + committing caused cross-sweeps twice (opencode commit absorbed openchamber files; mimocode absorbed siblings). Both self-healed via reset + re-split, but coordinator should serialize final commits or assign disjoint commit windows.
+- **bash tool quirk**: `hypernexus.bash` does not propagate `set VAR=` across `&&` segments — env-dependent probes must use a Node driver with in-process env or temp HOME dirs, never the real home config (one worker overwrote the user's `~/.codex/config.toml` model pin).
+
 ### Repo sync: working-tree regression + live-churn staging rule (2026-11-07, v1.0.30)
 
 - **Working tree can regress behind HEAD silently**: lane processes overwrote VERSION/buildinfo/35 package.jsons 1.0.29→1.0.28 and reverted CHANGELOG/HANDOFF/ROADMAP/TODO/SUBMODULES + dashboard decomposition + supervisor mapping. Always `git diff HEAD --stat` (excluding `.hypernexus/imported_sessions`) at sync start; restore regressions with `git checkout HEAD -- <paths>` before version-bumping.
