@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.93] - 2026-12-04
+
+### Fixed
+
+- Build pipeline is now lock-aware: `apps/web/scripts/build-dashboard.mjs` detects a locked dist dir (a process holding `.next-build/standalone/apps/web` as CWD) and routes around it — fresh `HN_DIST_DIR` build, merge the standalone back into the locked dir (file creation works where delete/rename fail), then static copy + pnpm-sibling graft. `npm run build` self-heals; release gate green.
+- Supervisor (`scripts/kernel-watchdog.ps1`): `Start-Dashboard` frees `:7779` before restarting (the wedge-recovery gap behind the hours-long dashboard outage — a fresh-but-wedged process passed the stale age check, failed health, and every restart hit EADDRINUSE) and `Write-Host` output is now captured to `.hypernexus/logs/kernel-watchdog.log` (Start-Transcript fails silently in hidden Windows PowerShell 5.1 sessions).
+
+## [1.0.92] - 2026-12-04
+
+### Fixed
+
+- Dashboard deploy hardening after the outage postmortem: the Next standalone boot failure (`MODULE_NOT_FOUND: @swc/helpers`) — the output tracer misses next private sibling deps under the pnpm layout — is closed by a graft step in `copy-standalone-static.mjs` (12 entries). `_start_prod.bat` uses a `%~dp0`-relative path and logs node errors to `_dash.err` instead of `nul` (silent failures cost the outage).
+- `next.config.js` gains an `HN_DIST_DIR` escape hatch for building around a locked dist dir.
+
+## [1.0.91] - 2026-12-04
+
+### Fixed
+
+- Watchdog self-healing that actually works: `restart_cmd` frees the port first (a wedged holder caused an EADDRINUSE restart loop), `check_port()` has a Windows netstat fallback (`ss` is Linux-only and silently returned False), and `scripts/watchdog.local.json` lets dev boxes replace the production systemd service table. Verified: kill `:7779` -> one watchdog cycle -> restored.
+
+### Changed
+
+- Root/docs consolidation audit: 16 stale same-named doc shadows archived (not deleted) to `docs/archive/duplicate-root-shadows-2026-12-03/` with an explicit index pointing at the preserved large-patch decision records. Root is canonical.
+
+## [1.0.90] - 2026-12-03
+
+### Added
+
+- A2A kernel contract K1-K6 (per `docs/ai/planning/A2A_EXTENSION_CONSENSUS_2026-12.md`): signed-envelope ingress (Ed25519, replay/forge/clock-skew fail-closed), deliveredVia policy gate (server-side, default-deny + audit), hierarchical observation (canObserve semantics, cross-tenant denied), pairing with mutual fingerprint confirmation, delivery semantics (observed->executed forward-only, stale approvals never execute), least-privilege manifest validation + wake-race fail-closed telemetry. 19/19 A2A tests.
+- Cross-implementation conformance proof: `scripts/a2a-conformance.cjs` signs envelopes with the AngelAgent reference implementation and the kernel accepts them (7/7 CLEAN) — the canonical strings are proven byte-identical by Ed25519 acceptance.
+- Goal-ranked progressive skill disclosure: `GET /api/skills/disclose` with explainable reasons.
+
+### Fixed
+
+- System tray (`go/internal/systray`): window-creation failure is no longer silent under session isolation (logs the cause and remedy), and `POST /api/shutdown` now stops the `:7779` dashboard too (port-based kill — the CIM regex missed watchdog-started bare `node server.js` processes).
+
 ## [1.0.89] - 2026-12-01
 
 ### Fixed
