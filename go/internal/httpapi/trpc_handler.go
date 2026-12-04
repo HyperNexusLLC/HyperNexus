@@ -304,21 +304,417 @@ func getCompatRoute(procedurePath string, input map[string]any) string {
 		}
 		return fmt.Sprintf("/api/memory/search?query=%s&limit=%d", url.QueryEscape(query), limit)
 	case "memory.searchObservations":
-		return "/api/memory/observations/search"
+		query := ""
+		limit := 10
+		namespace := ""
+		mType := ""
+		if input != nil {
+			if qVal, ok := input["query"]; ok {
+				if qStr, ok := qVal.(string); ok {
+					query = qStr
+				}
+			}
+			if lVal, ok := input["limit"]; ok {
+				if lNum, ok := lVal.(float64); ok {
+					limit = int(lNum)
+				}
+			}
+			if nsVal, ok := input["namespace"]; ok {
+				if nsStr, ok := nsVal.(string); ok {
+					namespace = nsStr
+				}
+			}
+			if tVal, ok := input["type"]; ok {
+				if tStr, ok := tVal.(string); ok {
+					mType = tStr
+				}
+			}
+		}
+		q := url.Values{}
+		q.Set("query", query)
+		q.Set("limit", strconv.Itoa(limit))
+		if namespace != "" {
+			q.Set("namespace", namespace)
+		}
+		if mType != "" {
+			q.Set("type", mType)
+		}
+		return "/api/memory/observations/search?" + q.Encode()
 	case "memory.searchUserPrompts":
-		return "/api/memory/user-prompts/search"
+		query := ""
+		limit := 10
+		role := ""
+		if input != nil {
+			if qVal, ok := input["query"]; ok {
+				if qStr, ok := qVal.(string); ok {
+					query = qStr
+				}
+			}
+			if lVal, ok := input["limit"]; ok {
+				if lNum, ok := lVal.(float64); ok {
+					limit = int(lNum)
+				}
+			}
+			if rVal, ok := input["role"]; ok {
+				if rStr, ok := rVal.(string); ok {
+					role = rStr
+				}
+			}
+		}
+		q := url.Values{}
+		q.Set("query", query)
+		q.Set("limit", strconv.Itoa(limit))
+		if role != "" {
+			q.Set("role", role)
+		}
+		return "/api/memory/user-prompts/search?" + q.Encode()
 	case "memory.searchMemoryPivot":
-		return "/api/memory/pivot/search"
+		query := ""
+		limit := 10
+		if input != nil {
+			if qVal, ok := input["query"]; ok {
+				if qStr, ok := qVal.(string); ok {
+					query = qStr
+				}
+			}
+			if lVal, ok := input["limit"]; ok {
+				if lNum, ok := lVal.(float64); ok {
+					limit = int(lNum)
+				}
+			}
+		}
+		return fmt.Sprintf("/api/memory/pivot/search?query=%s&limit=%d", url.QueryEscape(query), limit)
 	case "memory.searchSessionSummaries":
-		return "/api/memory/session-summaries/search"
+		query := ""
+		limit := 10
+		if input != nil {
+			if qVal, ok := input["query"]; ok {
+				if qStr, ok := qVal.(string); ok {
+					query = qStr
+				}
+			}
+			if lVal, ok := input["limit"]; ok {
+				if lNum, ok := lVal.(float64); ok {
+					limit = int(lNum)
+				}
+			}
+		}
+		return fmt.Sprintf("/api/memory/session-summaries/search?query=%s&limit=%d", url.QueryEscape(query), limit)
+	// Local-equivalent procedures (v1.0.88 compat expansion): these
+	// procedures have first-class Go REST handlers, so tRPC callers get
+	// real data instead of -32601. Queries map to GET routes; mutations
+	// map to the POST routes (the bridge forwards the input body).
+	case "workflow.list":
+		return "/api/workflows"
+	case "workflow.listExecutions":
+		return "/api/workflows/executions"
+	case "workflow.getGraph":
+		workflowID := ""
+		if input != nil {
+			if v, ok := input["workflowId"]; ok {
+				if s, ok := v.(string); ok {
+					workflowID = s
+				}
+			}
+			if workflowID == "" {
+				if v, ok := input["id"]; ok {
+					if s, ok := v.(string); ok {
+						workflowID = s
+					}
+				}
+			}
+		}
+		return "/api/workflows/graph?workflowId=" + url.QueryEscape(workflowID)
+	case "workflow.start":
+		return "/api/workflows/start"
+	case "workflow.pause":
+		return "/api/workflows/pause"
+	case "workflow.resume":
+		return "/api/workflows/resume"
+	case "session.getState":
+		return "/api/sessions/supervisor/state"
+	case "session.start":
+		return "/api/sessions/supervisor/start"
+	case "session.stop":
+		return "/api/sessions/supervisor/stop"
+	case "session.restart":
+		return "/api/sessions/supervisor/restart"
+	case "research.ingestionQueue":
+		return "/api/research/queue"
+	case "research.enqueuePending":
+		return "/api/research/enqueue"
+	case "autonomy.getLevel":
+		return "/api/autonomy/get-level"
+	case "metrics.getStats":
+		return "/api/metrics/stats"
+	case "metrics.systemSnapshot":
+		return "/api/metrics/system-snapshot"
+	case "audit.list", "audit.query":
+		return "/api/audit"
+	case "apiKeys.list":
+		return "/api/api-keys"
+	case "skills.list":
+		return "/api/skills/list"
+	case "skills.read":
+		name := ""
+		if input != nil {
+			if v, ok := input["name"]; ok {
+				if s, ok := v.(string); ok {
+					name = s
+				}
+			}
+		}
+		return "/api/skills/get?name=" + url.QueryEscape(name)
+	case "mcp.listTools", "tools.list":
+		return "/api/mcp/tools"
+	case "namespaces.list":
+		return "/api/namespaces"
+	case "namespaces.create":
+		return "/api/namespaces/create"
+	case "endpoints.create":
+		return "/api/endpoints/create"
+	case "endpoints.update":
+		return "/api/endpoints/update"
+	case "mcpServers.list":
+		return "/api/mcp/servers/configured"
+	case "mcpServers.create":
+		return "/api/mcp/servers/create"
+	case "healer.getHistory":
+		return "/api/healer/history"
+	case "tests.status":
+		return "/api/tests/status"
+	case "tests.results":
+		return "/api/tests/results"
+	case "darwin.getStatus":
+		return "/api/darwin/status"
+	case "knowledge.getGraph":
+		return "/api/knowledge/graph"
+	case "logs.summary":
+		return "/api/logs/summary"
+	case "serverHealth.check":
+		return "/api/health/server"
+	case "billing.setRoutingStrategy":
+		return "/api/billing/routing-strategy"
+	case "billing.setTaskRoutingRule":
+		return "/api/billing/task-routing-rule"
+	case "billing.stripeSubscribe":
+		return "/api/billing/stripe/subscribe"
+	case "settings.testConnection":
+		return "/api/settings/test-connection"
+	// Round two (v1.0.88): MCP working-set/tool ops, config, settings,
+	// context, council sessions, squad, marketplace, browser, pulse.
+	case "mcp.searchTools":
+		query := ""
+		if input != nil {
+			if v, ok := input["query"]; ok {
+				if s, ok := v.(string); ok {
+					query = s
+				}
+			}
+		}
+		return "/api/mcp/tools/search?query=" + url.QueryEscape(query)
+	case "mcp.callTool":
+		return "/api/mcp/tools/call"
+	case "mcp.getToolSchema":
+		return "/api/mcp/tools/schema"
+	case "mcp.getToolPreferences", "mcp.setToolPreferences":
+		return "/api/mcp/preferences"
+	case "mcp.getWorkingSet":
+		return "/api/mcp/working-set"
+	case "mcp.getWorkingSetEvictionHistory":
+		return "/api/mcp/working-set/evictions"
+	case "mcp.clearWorkingSetEvictionHistory":
+		return "/api/mcp/working-set/evictions/clear"
+	case "mcp.loadTool":
+		return "/api/mcp/working-set/load"
+	case "mcp.unloadTool":
+		return "/api/mcp/working-set/unload"
+	case "config.list":
+		return "/api/config/list"
+	case "config.update":
+		return "/api/config/update"
+	case "billing.getCorporateSettings":
+		return "/api/config/corporate-settings"
+	case "billing.setCorporateSettings":
+		return "/api/config/corporate-settings/set"
+	case "oauth.exchange":
+		return "/api/oauth/exchange"
+	case "marketplace.list":
+		return "/api/marketplace"
+	case "marketplace.install":
+		return "/api/marketplace/install"
+	case "browser.status":
+		return "/api/browser/status"
+	case "browser.closeAll":
+		return "/api/browser/close-all"
+	case "pulse.getSystemStatus":
+		return "/api/pulse/status"
+	case "pulse.getLatestEvents":
+		return "/api/pulse/events"
+	case "council.listSessions":
+		return "/api/council/sessions"
+	case "council.getLatestSession":
+		return "/api/council/sessions/active"
+	case "hypernexusContext.list":
+		return "/api/context/list"
+	case "hypernexusContext.getPrompt":
+		return "/api/context/prompt"
+	case "hypernexusContext.add":
+		return "/api/context/add"
+	case "hypernexusContext.remove":
+		return "/api/context/remove"
+	case "hypernexusContext.clear":
+		return "/api/context/clear"
+	case "settings.get":
+		return "/api/settings"
+	case "settings.update":
+		return "/api/settings/update"
+	case "settings.updateProviderKey":
+		return "/api/settings/provider-key"
+	case "squad.list":
+		return "/api/squad"
+	case "squad.spawn":
+		return "/api/squad/spawn"
+	case "squad.kill":
+		return "/api/squad/kill"
+	case "executeTool":
+		return "/api/mcp/tools/call"
+	// Round three (v1.0.88): agent tool dispatch, memory writes/reads,
+	// autonomy mutations, darwin, healer-adjacent reads, supervisor.
+	case "agent.runTool":
+		return "/api/agent/tool"
+	case "agentMemory.stats", "memory.getAgentStats":
+		return "/api/agent-memory/stats"
+	case "autonomy.setLevel":
+		return "/api/autonomy/set-level"
+	case "autonomy.activateFullAutonomy":
+		return "/api/autonomy/activate-full"
+	case "commands.execute":
+		return "/api/commands/execute"
+	case "darwin.evolve":
+		return "/api/darwin/evolve"
+	case "darwin.experiment":
+		return "/api/darwin/experiment"
+	case "directorConfig.test":
+		return "/api/director-config/test"
+	case "directorConfig.update":
+		return "/api/director-config/update"
+	case "expert.getStatus":
+		return "/api/expert/status"
+	case "memory.addFact":
+		return "/api/memory/facts/add"
+	case "memory.getMemoryTimelineWindow":
+		return "/api/memory/timeline/window"
+	case "memory.getCrossSessionMemoryLinks":
+		return "/api/memory/cross-session-links"
+	case "memory.relationsAdd":
+		return "/api/memory/relations/add"
+	case "namespaces.update":
+		return "/api/namespaces/update"
+	case "shell.getSystemHistory":
+		return "/api/shell/history/system"
+	case "mcp.traffic":
+		return "/api/mcp/traffic"
+	case "mcpServers.registrySnapshot":
+		return "/api/mcp/servers/registry-snapshot"
+	case "mcpServers.update":
+		return "/api/mcp/servers/update"
+	case "mcp.getJsoncEditor", "mcp.saveJsoncEditor":
+		return "/api/mcp/config/jsonc"
+	case "tests.start":
+		return "/api/tests/start"
+	case "tests.stop":
+		return "/api/tests/stop"
+	case "supervisor.decompose":
+		return "/api/supervisor/decompose"
+	case "supervisor.supervise":
+		return "/api/supervisor/supervise"
+	case "suggestions.list":
+		return "/api/mcp/tool-suggestions"
+	case "suggestions.resolve":
+		return "/api/suggestions/resolve"
+	case "suggestions.clearAll":
+		return "/api/suggestions/clear"
+	case "healer.vaultRecords":
+		limit := 50
+		if input != nil {
+			if lVal, ok := input["limit"]; ok {
+				if lNum, ok := lVal.(float64); ok && lNum > 0 {
+					limit = int(lNum)
+				}
+			}
+		}
+		return fmt.Sprintf("/api/native/healer/vault?limit=%d", limit)
+	case "healer.vaultRecordCount":
+		return "/api/native/healer/vault/count"
+	case "tormentnexusContext.list":
+		// Stale pre-rename alias — kept so old clients keep working.
+		return "/api/context/list"
+	case "tormentnexusContext.add":
+		return "/api/context/add"
+	case "tormentnexusContext.remove":
+		return "/api/context/remove"
+	case "tormentnexusContext.clear":
+		return "/api/context/clear"
+	case "memory.listContexts":
+		return "/api/memory/contexts"
+	case "memory.getContext":
+		if input != nil {
+			if idVal, ok := input["id"].(string); ok && strings.TrimSpace(idVal) != "" {
+				return "/api/memory/context/get?id=" + url.QueryEscape(idVal)
+			}
+		}
+		return "/api/memory/context/get"
+	case "memory.deleteContext":
+		return "/api/memory/context/delete"
+	case "symbols.list":
+		return "/api/symbols"
+	case "symbols.find":
+		query := ""
+		limit := 20
+		if input != nil {
+			if qVal, ok := input["query"].(string); ok {
+				query = qVal
+			}
+			if lVal, ok := input["limit"].(float64); ok && lVal > 0 {
+				limit = int(lVal)
+			}
+		}
+		return fmt.Sprintf("/api/symbols/find?query=%s&limit=%d", url.QueryEscape(query), limit)
+	case "symbols.pin":
+		return "/api/symbols/pin"
+	case "symbols.unpin":
+		return "/api/symbols/unpin"
+	case "symbols.clear":
+		return "/api/symbols/clear"
+	case "skills.listLoaded":
+		return "/api/skills/list-loaded"
+	case "skills.create":
+		return "/api/skills/create"
+	case "skills.save":
+		return "/api/skills/save"
+	case "skills.load":
+		return "/api/skills/load"
+	case "skills.unload":
+		return "/api/skills/unload"
+	case "squad.getIndexerStatus":
+		return "/api/squad/indexer/status"
+	case "squad.toggleIndexer":
+		return "/api/squad/indexer/toggle"
+	case "squad.chat":
+		return "/api/squad/chat"
+	case "tools.setAlwaysOn":
+		return "/api/tools/always-on"
 	}
 	return ""
 }
 
 func (s *Server) handleTRPC(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
+	// CORS origin policy lives in corsMiddleware (loopback + extension origins
+	// only) — do NOT Set Access-Control-Allow-Origin here; a handler-level Set
+	// runs after the middleware and would replace its allowlist.
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, trpc-accept")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, trpc-accept")
 
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusOK)

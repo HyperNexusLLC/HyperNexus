@@ -1,5 +1,7 @@
 # HyperNexus 30-Day Content Calendar
 
+> 🛑 **OUTREACH HOLD (owner direction 2026-11-27; consensus 2026-12-01)** — do NOT post per this calendar. Prepared material only.
+
 Generated: 2026-08-29 14:16
 
 Post at 9:00 AM EST (best engagement for dev content)

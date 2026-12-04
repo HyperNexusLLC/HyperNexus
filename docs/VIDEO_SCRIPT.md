@@ -217,3 +217,30 @@ Thanks for watching."
 - If something breaks, that's content — show the fix
 - Aim for 10 minutes total
 - Record in one take if possible, edit later
+
+---
+
+## 🎬 Audit-shaped shooting notes (added 2026-12-01, consensus-driven)
+
+> The roundtable consensus: **a claim carries a verifier and a date, or it is labeled
+> lane-reported.** Every number spoken in this video must appear on screen WITH its
+> source. The video is an audit, not a pitch — that is the differentiator.
+
+### Claim → verifier map (cut these into the edit)
+
+| Claim to say | Verifier to show on screen | Where |
+|---|---|---|
+| "The recorder captures everything agents run" | Session Replay page: live observation count + distinct tools | `:7779/dashboard/session-replay` |
+| "From first prompt to first action" | TTFO metric in the activation header | same page |
+| "Nothing here is simulated" | The truthful empty state + error state, demonstrated live | same page |
+| "92.7% token reduction" | Engineering memo table (8,994 → 660 tokens) | `docs/ENGINEERING_MEMO.md` |
+| "Every battery green" | Terminal: addon test batteries, dashboard smoke 102/102 | live run |
+| "Demo-ready in one command" | `npm run demo` output, ending in DEMO-READY | terminal |
+
+### Rules of the cut
+
+1. **Never say a number without its verifier visible.** If the verifier is missing, cut the claim.
+2. **Show the empty state** — the honesty demo is a feature, not an apology.
+3. **Date-stamp the screen** (e.g. `v1.0.89 · 2026-12-01`) so viewers can re-verify later.
+4. **No superlatives without a test.** "Self-healing" = show the watchdog restart. "Secure" = show the loopback CORS policy commit.
+5. Pricing: **do NOT quote prices on screen** until Robert signs off customer-facing quotes (PRICING.md guardrail #1). Point to the product, not the price tag.

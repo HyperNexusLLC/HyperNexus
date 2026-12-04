@@ -147,7 +147,6 @@ func generateFoundationRepomap(cwd string, body foundationrepomap.Options) (foun
 	if body.BaseDir == "" {
 		body.BaseDir = cwd
 	}
-	return foundationrepomap.Generate(body)
 	return foundationrepomap.Generate(context.Background(), body)
 }
 

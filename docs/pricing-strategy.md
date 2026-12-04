@@ -1,5 +1,7 @@
 # Pricing Strategy — HyperNexus
 
+> ⚠️ **SUPERSEDED (2026-12-01)** — this $50/seat/year model predates and is replaced by `docs/PRICING.md` (owner-confirmed 2026-10-25: $1.99 trial → $5/seat/mo → $200 founding). Do not quote this document.
+
 > **Last Updated:** 2026-07-18
 > **Status:** Ready for implementation
 

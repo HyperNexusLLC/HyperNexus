@@ -10,7 +10,7 @@ const buildDir = path.resolve(__dirname, ".next-build");
 const publicDir = path.resolve(__dirname, "public");
 const destDir = path.resolve(
 	__dirname,
-	"../../go/cmd/tormentnexus-gui/frontend/dist",
+	"../../go/cmd/nexus-gui/frontend/dist",
 );
 
 function copyRecursiveSync(src, dest) {

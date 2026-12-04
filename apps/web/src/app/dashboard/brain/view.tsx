@@ -141,7 +141,6 @@ const MEMORY_FORMAT_OPTIONS: Array<{
 ];
 
 export default function CognitiveBrainDashboard() {
-	const trpcWithExpert = trpc as unknown as typeof trpc & ExpertTrpc;
 	const utils = trpc.useUtils();
 
 	// --- Tab Selection ---
@@ -154,8 +153,33 @@ export default function CognitiveBrainDashboard() {
 	const [showReviewAnswer, setShowReviewAnswer] = useState(false);
 
 	// --- COGNITIVE GRAPH STATE ---
-	const graphQuery = trpc.graph.getSymbolsGraph.useQuery();
-	const { nodes: rawNodes = [], links: rawLinks = [] } = graphQuery.data || {};
+	// Via REST: tRPC graph.getSymbolsGraph errors upstream. The kernel
+	// RepoGraph serves the full graph (9k+ nodes); cap the render set so
+	// the force graph stays usable, keeping only edges inside the cap.
+	const [graphData, setGraphData] = useState<{ nodes: any[]; links: any[] }>({ nodes: [], links: [] });
+	const [graphLoading, setGraphLoading] = useState(false);
+	const [graphTick, setGraphTick] = useState(0);
+	useEffect(() => {
+		let cancelled = false;
+		setGraphLoading(true);
+		fetch("/api/go/api/repograph/graph")
+			.then((r) => r.json())
+			.then((body) => {
+				if (cancelled) return;
+				const data = body?.data ?? {};
+				const allNodes = Object.values(data.nodes ?? {}) as any[];
+				const capped = allNodes.slice(0, 300);
+				const ids = new Set(capped.map((n) => n.id));
+				const edges = ((data.edges ?? []) as any[])
+					.filter((e) => ids.has(e.from) && ids.has(e.to))
+					.map((e) => ({ source: e.from, target: e.to }));
+				setGraphData({ nodes: capped, links: edges });
+			})
+			.catch(() => { if (!cancelled) setGraphData({ nodes: [], links: [] }); })
+			.finally(() => { if (!cancelled) setGraphLoading(false); });
+		return () => { cancelled = true; };
+	}, [graphTick]);
+	const { nodes: rawNodes = [], links: rawLinks = [] } = graphData;
 
 	const nodes = rawNodes.map((node: any) => ({
 		id: node.id,
@@ -173,23 +197,47 @@ export default function CognitiveBrainDashboard() {
 	// --- URL INGESTION STATE ---
 	const [ingestUrl, setIngestUrl] = useState("");
 	const [ingestLog, setIngestLog] = useState("");
-	const ingestMutation = trpc.knowledge.ingest.useMutation();
+	// knowledge.ingest via REST (POST-only kernel route); the tRPC
+	// mutation errors upstream. Keep the mutateAsync shape the handler uses.
+	const ingestMutation = {
+		isPending: false,
+		data: undefined as any,
+		error: null as Error | null,
+		mutateAsync: async ({ url }: { url: string }) => {
+			const r = await fetch("/api/go/api/knowledge/ingest", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ url }),
+			});
+			if (!r.ok) throw new Error(`kernel returned ${r.status} (ingest unavailable)`);
+			const body = await r.json().catch(() => null);
+			return JSON.stringify(body?.data ?? body ?? {});
+		},
+	};
 	const resourcesQuery = trpc.knowledge.getResources.useQuery();
 	const resources = resourcesQuery.data || { categories: [] };
 
 	// --- EXPERT AGENTS STATE ---
 	const [researchQuery, setResearchQuery] = useState("");
 	const [researchDepth, setResearchDepth] = useState(2);
-	const researchMutation = trpcWithExpert.expert.research.useMutation();
+	// expert.* procedures are not supported natively (-32601) and have
+	// no kernel REST equivalent; surface them truthfully unavailable.
+	const researchMutation = {
+		isPending: false,
+		data: undefined as any,
+		error: null as Error | null,
+		mutate: (_args: { query: string; depth: number; breadth?: number }) =>
+			toast.error("Expert research unavailable: no kernel expert endpoint in this deployment."),
+	};
+	const coderMutation = {
+		isPending: false,
+		data: undefined as any,
+		error: null as Error | null,
+		mutate: (_args: { task: string }) =>
+			toast.error("Expert coder unavailable: no kernel expert endpoint in this deployment."),
+	};
 
 	const [coderTask, setCoderTask] = useState("");
-	const coderMutation = trpcWithExpert.expert.code.useMutation({
-		onSuccess: () => {
-			toast.success("Coder task started");
-			setCoderTask("");
-		},
-		onError: (err) => toast.error("Coder task failed: " + err.message),
-	});
 
 	// --- MEMORY VAULT STATE ---
 	const [searchQuery, setSearchQuery] = useState("");
@@ -321,9 +369,32 @@ export default function CognitiveBrainDashboard() {
 	const trimmedSearchQuery = searchQuery.trim();
 	const hasSearchQuery = trimmedSearchQuery.length > 0;
 
-	const { data: stats } = trpc.memory.getAgentStats.useQuery(undefined, {
-		refetchInterval: 10000,
-	});
+	// Agent stats via REST: memory.getAgentStats is not supported
+	// natively; /api/agent-memory/stats serves the tier counts.
+	const [stats, setStats] = useState<any>(null);
+	useEffect(() => {
+		let cancelled = false;
+		const load = async () => {
+			try {
+				const r = await fetch("/api/go/api/agent-memory/stats");
+				const body = await r.json().catch(() => null);
+				const d = body?.data ?? {};
+				if (!cancelled) {
+					setStats({
+						sessionCount: d.session ?? 0,
+						workingCount: d.working ?? 0,
+						longTermCount: d.longTerm ?? 0,
+						observationCount: Math.max(0, (d.total ?? 0) - (d.working ?? 0) - (d.longTerm ?? 0) - (d.session ?? 0)),
+					});
+				}
+			} catch {
+				if (!cancelled) setStats(null);
+			}
+		};
+		void load();
+		const t = setInterval(() => void load(), 10000);
+		return () => { cancelled = true; clearInterval(t); };
+	}, []);
 
 	const recentObservationsQuery = trpc.memory.getRecentObservations.useQuery(
 		{
@@ -642,28 +713,12 @@ export default function CognitiveBrainDashboard() {
 		);
 	}, [selectedRecordKey, timelineRecords]);
 
-	const timelineWindowQuery = trpc.memory.getMemoryTimelineWindow.useQuery(
-		{
-			sessionId: selectedSessionId ?? "",
-			anchorTimestamp: selectedMemory ? getMemoryTimestamp(selectedMemory) : 0,
-			before: 3,
-			after: 3,
-		},
-		{
-			enabled: Boolean(selectedMemory && selectedSessionId),
-		},
-	);
-
-	const crossSessionLinksQuery =
-		trpc.memory.getCrossSessionMemoryLinks.useQuery(
-			{
-				memoryId: selectedMemory?.id ?? "",
-				limit: 4,
-			},
-			{
-				enabled: Boolean(selectedMemory?.id),
-			},
-		);
+	// memory.getMemoryTimelineWindow and memory.getCrossSessionMemoryLinks
+	// are not supported natively and have no kernel REST equivalent
+	// (both 404). Render their sections from the already-local related
+	// records instead of firing dead queries.
+	const timelineWindowQuery = { data: undefined as any, isLoading: false };
+	const crossSessionLinksQuery = { data: undefined as any, isLoading: false };
 
 	const relatedRecords = useMemo(() => {
 		if (!selectedMemory) {
@@ -776,24 +831,33 @@ export default function CognitiveBrainDashboard() {
 				? `No matching memories found in the ${memoryType} tier.`
 				: `No ${searchMode.replace("_", " ")} have been captured yet.`;
 
-	const addFactMutation = trpc.memory.addFact.useMutation({
-		onSuccess: () => {
+	// Add fact via REST: memory.addFact is not supported natively;
+	// /api/memory/facts/add is the kernel's canonical store endpoint.
+	const [addingFact, setAddingFact] = useState(false);
+	const handleAddFact = async (e: React.FormEvent) => {
+		e.preventDefault();
+		if (!newFact.trim() || addingFact) return;
+		setAddingFact(true);
+		try {
+			const r = await fetch("/api/go/api/memory/facts/add", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					title: newFact.trim().slice(0, 60),
+					content: newFact.trim(),
+					tags: ["dashboard", "brain"],
+					namespace: "project",
+				}),
+			});
+			if (!r.ok) throw new Error(`kernel returned ${r.status}`);
 			toast.success("Fact added to memory");
 			setNewFact("");
 			void refreshMemoryViews();
-		},
-		onError: (err) => {
-			toast.error(`Failed to add fact: ${err.message}`);
-		},
-	});
-
-	const handleAddFact = (e: React.FormEvent) => {
-		e.preventDefault();
-		if (!newFact.trim()) return;
-		addFactMutation.mutate({
-			content: newFact,
-			type: memoryType === "long_term" ? "long_term" : "working",
-		});
+		} catch (err) {
+			toast.error(`Failed to add fact: ${err instanceof Error ? err.message : String(err)}`);
+		} finally {
+			setAddingFact(false);
+		}
 	};
 
 	const handleIngest = async () => {
@@ -1090,10 +1154,10 @@ export default function CognitiveBrainDashboard() {
 										<Button
 											type="submit"
 											size="sm"
-											disabled={addFactMutation.isPending || !newFact.trim()}
+											disabled={addingFact || !newFact.trim()}
 											className="w-full bg-pink-600 hover:bg-pink-500 text-white text-xs"
 										>
-											{addFactMutation.isPending ? (
+											{addingFact ? (
 												<Loader2 className="h-3.5 w-3.5 animate-spin" />
 											) : (
 												<Save className="h-3.5 w-3.5 mr-1.5" />
@@ -1447,7 +1511,7 @@ export default function CognitiveBrainDashboard() {
 							<Button
 								size="sm"
 								variant="outline"
-								onClick={() => graphQuery.refetch()}
+								onClick={() => setGraphTick((t) => t + 1)}
 								className="border-zinc-700 hover:bg-zinc-800 h-7 text-xs"
 							>
 								<RefreshCw className="h-3 w-3 mr-1" /> Refetch Graph
@@ -1457,7 +1521,7 @@ export default function CognitiveBrainDashboard() {
 							<KnowledgeGraph
 								nodes={nodes}
 								links={links}
-								loading={graphQuery.isLoading}
+								loading={graphLoading}
 							/>
 						</div>
 					</div>

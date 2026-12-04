@@ -162,7 +162,7 @@ async function searchMemory() {
     }
 }
 function openDashboard() {
-    vscode.env.openExternal(vscode.Uri.parse(serverUrl));
+    vscode.env.openExternal(vscode.Uri.parse(serverUrl.replace(/:(7778|8080)(?=\/|$)/, ":7779") + "/dashboard"));
 }
 function refresh() {
     // Refresh all tree views

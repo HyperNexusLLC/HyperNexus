@@ -1,12 +1,13 @@
 'use server';
 
+import { nexusEnv } from "@/lib/nexus-env";
 import { getSubmodules, SubmoduleInfo } from '@/lib/git';
 import path from 'path';
 import fs from 'fs/promises';
 
 // Resolve the monorepo root safely without overly broad path traversals
 function getMonorepoRoot(): string {
-    return process.env.TORMENTNEXUS_ROOT || path.resolve(process.cwd(), '..', '..');
+    return nexusEnv("ROOT") || path.resolve(process.cwd(), '..', '..');
 }
 
 export async function fetchSubmodulesAction(): Promise<SubmoduleInfo[]> {

@@ -1885,7 +1885,7 @@
 
 
 
-        const canvas = document.getElementById('particle-canvas');
+        const canvas = document.getElementById('particle-canvas') || Object.assign(document.createElement('canvas'), {width:0, height:0}); // detached stub: the deployed page removed the hidden #particle-canvas element; degrade gracefully instead of throwing TypeError every load
 
 
 

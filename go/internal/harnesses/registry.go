@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"sync"
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/controlplane"
 )
@@ -159,14 +160,42 @@ func pathExists(target string) bool {
 	return err == nil
 }
 
+var (
+	toolNamePattern = regexp.MustCompile(`Name:\s*"([^"]+)"`)
+	toolNamesCache  struct {
+		mu      sync.RWMutex
+		entries map[string]cachedToolNames
+	}
+)
+
+type cachedToolNames struct {
+	modUnix int64
+	count   int
+	names   []string
+}
+
 func hypernexusToolNames(workspaceRoot string) []string {
 	toolsDir := filepath.Join(workspaceRoot, "submodules", "hypernexus", "tools")
+	dirInfo, statErr := os.Stat(toolsDir)
+	if statErr != nil {
+		return nil
+	}
 	entries, err := os.ReadDir(toolsDir)
 	if err != nil {
 		return nil
 	}
+	modUnix := dirInfo.ModTime().UnixNano()
+	entryCount := len(entries)
 
-	namePattern := regexp.MustCompile(`Name:\s*"([^"]+)"`)
+	toolNamesCache.mu.RLock()
+	if cached, ok := toolNamesCache.entries[toolsDir]; ok && cached.modUnix == modUnix && cached.count == entryCount {
+		out := make([]string, len(cached.names))
+		copy(out, cached.names)
+		toolNamesCache.mu.RUnlock()
+		return out
+	}
+	toolNamesCache.mu.RUnlock()
+
 	names := map[string]struct{}{}
 	for _, entry := range entries {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".go" {
@@ -178,7 +207,7 @@ func hypernexusToolNames(workspaceRoot string) []string {
 			continue
 		}
 
-		for _, match := range namePattern.FindAllStringSubmatch(string(content), -1) {
+		for _, match := range toolNamePattern.FindAllStringSubmatch(string(content), -1) {
 			if len(match) < 2 || match[1] == "" {
 				continue
 			}
@@ -191,5 +220,19 @@ func hypernexusToolNames(workspaceRoot string) []string {
 		result = append(result, name)
 	}
 	sort.Strings(result)
+
+	toolNamesCache.mu.Lock()
+	if toolNamesCache.entries == nil {
+		toolNamesCache.entries = make(map[string]cachedToolNames, 2)
+	}
+	stored := make([]string, len(result))
+	copy(stored, result)
+	toolNamesCache.entries[toolsDir] = cachedToolNames{
+		modUnix: modUnix,
+		count:   entryCount,
+		names:   stored,
+	}
+	toolNamesCache.mu.Unlock()
+
 	return result
 }

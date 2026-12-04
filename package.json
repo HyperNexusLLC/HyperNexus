@@ -1,12 +1,13 @@
 {
   "name": "hypernexus-monorepo",
-  "version": "1.0.5",
+  "version": "1.0.89",
   "private": true,
   "packageManager": "pnpm@10.28.0",
   "scripts": {
     "start": "node packages/cli/dist/cli/src/index.js start",
     "hypernexus": "node packages/cli/dist/cli/src/index.js",
     "build": "node scripts/build_all.mjs",
+    "build:kernel": "node scripts/build-kernel.mjs",
     "build:workspace": "node scripts/build_all.mjs --workspace-only",
     "build:extensions": "node scripts/build_all.mjs --extensions-only",
     "dev": "node scripts/dev_tabby_ready.mjs",
@@ -25,7 +26,9 @@
     "index:update": "node scripts/update_ingestion_status.mjs",
     "submodules:prune-orphans": "node scripts/prune_orphaned_gitlinks.mjs",
     "clean": "set TURBO_DAEMON=false&& turbo run clean",
-    "typecheck": "set TURBO_DAEMON=false&& turbo run typecheck"
+    "typecheck": "set TURBO_DAEMON=false&& turbo run typecheck",
+    "demo": "node scripts/demo-kit.cjs",
+    "demo:json": "node scripts/demo-kit.cjs --json"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",

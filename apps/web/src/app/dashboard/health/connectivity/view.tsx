@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@tormentnexus/ui";
+import { Card, CardContent, CardHeader, CardTitle } from "@hypernexus/ui";
+import { productBrand } from "@/lib/product-brand";
 import {
 	Activity,
 	AlertTriangle,
@@ -235,7 +236,7 @@ export default function ServiceConnectivityPage() {
 						<p className="mt-2 text-sm text-zinc-500">
 							Ensure the TN Kernel is running:{" "}
 							<code className="bg-zinc-800 px-1.5 py-0.5 rounded">
-								tormentnexus serve
+								{productBrand.slug} serve
 							</code>
 						</p>
 					</CardContent>
@@ -258,7 +259,7 @@ export default function ServiceConnectivityPage() {
 						Service Connectivity
 					</h1>
 					<p className="text-zinc-500 mt-1">
-						Real-time health of the TormentNexus multi-service architecture
+						Real-time health of the {productBrand.name} multi-service architecture
 					</p>
 				</div>
 				<div className="flex items-center gap-2">

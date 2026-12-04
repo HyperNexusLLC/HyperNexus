@@ -1,7 +1,7 @@
 """
-TormentNexus OpenHands Actions
+Nexus OpenHands Actions
 Exposes all TN MCP tools as OpenHands actions for LLM agents.
-Place in: ~/.openhands/plugins/tormentnexus/actions.py
+Place in: ~/.openhands/plugins/nexus/actions.py
 """
 
 import json
@@ -121,7 +121,7 @@ def tn_skill_manage(action: str, query: str = "") -> str:
 ACTIONS = {
     "tn_memory_store": {
         "function": tn_memory_store,
-        "description": "Store a fact, decision, or pattern to TormentNexus persistent L2 memory",
+        "description": "Store a fact, decision, or pattern to Nexus persistent L2 memory",
         "args_schema": {
             "content": {"type": "string", "description": "Content to store"},
             "tags": {
@@ -138,7 +138,7 @@ ACTIONS = {
     },
     "tn_memory_search": {
         "function": tn_memory_search,
-        "description": "Search TormentNexus L2 memory by keyword, tag, or category",
+        "description": "Search Nexus L2 memory by keyword, tag, or category",
         "args_schema": {
             "query": {"type": "string", "description": "Search terms"},
             "tags": {
@@ -151,7 +151,7 @@ ACTIONS = {
     },
     "tn_memory_vector_search": {
         "function": tn_memory_vector_search,
-        "description": "Semantic vector search across TormentNexus L2 memory",
+        "description": "Semantic vector search across Nexus L2 memory",
         "args_schema": {
             "query": {"type": "string", "description": "Natural language query"},
             "limit": {"type": "integer", "default": 5, "description": "Max results"},
@@ -159,7 +159,7 @@ ACTIONS = {
     },
     "tn_tool_search": {
         "function": tn_tool_search,
-        "description": "Find MCP tools across all TormentNexus servers by describing what you need",
+        "description": "Find MCP tools across all Nexus servers by describing what you need",
         "args_schema": {
             "query": {
                 "type": "string",
@@ -169,7 +169,7 @@ ACTIONS = {
     },
     "tn_tool_execute": {
         "function": tn_tool_execute,
-        "description": "Execute a named TormentNexus MCP tool",
+        "description": "Execute a named Nexus MCP tool",
         "args_schema": {
             "tool": {"type": "string", "description": "Tool name"},
             "arguments": {"type": "object", "description": "Tool parameters"},
@@ -204,7 +204,7 @@ ACTIONS = {
     },
     "tn_system_status": {
         "function": tn_system_status,
-        "description": "Get TormentNexus health overview: version, uptime, memory, quota",
+        "description": "Get Nexus health overview: version, uptime, memory, quota",
         "args_schema": {},
     },
     "tn_context_harvest": {
@@ -216,7 +216,7 @@ ACTIONS = {
     },
     "tn_skill_manage": {
         "function": tn_skill_manage,
-        "description": "Access the TormentNexus skill registry (5,776+ modules)",
+        "description": "Access the Nexus skill registry (5,776+ modules)",
         "args_schema": {
             "action": {
                 "type": "string",

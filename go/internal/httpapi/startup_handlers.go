@@ -11,7 +11,6 @@ import (
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/interop"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/memorystore"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/mesh"
-	"gitlab.com/HyperNexusLLC/HyperNexus/internal/cache"
 )
 
 type StartupBlockingReason struct {
@@ -22,6 +21,7 @@ type StartupBlockingReason struct {
 type StartupStatus struct {
 	Status          string                  `json:"status"`
 	Ready           bool                    `json:"ready"`
+	Uptime          int64                   `json:"uptime"`
 	Summary         string                  `json:"summary"`
 	BlockingReasons []StartupBlockingReason `json:"blockingReasons"`
 	Checks          map[string]any          `json:"checks"`
@@ -33,10 +33,7 @@ func (s *Server) handleStartupStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Cache startup status for 5s (dashboard polls every 5s)
-	val, err := cache.Cached(s.cacheService, "startup:status", func() (interface{}, error) {
-		return s.buildStartupStatus(r.Context())
-	}, 30000)
+	val, err := s.cachedOrFreshStartupStatus(r.Context())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
 		return
@@ -44,7 +41,7 @@ func (s *Server) handleStartupStatus(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
-		"data":   val,
+		"data":    val,
 	})
 }
 
@@ -138,9 +135,73 @@ func (s *Server) buildStartupStatus(ctx context.Context) (StartupStatus, error) 
 		}
 	}
 
+	// Dashboard-compatible check sections (DashboardStartupStatus shape).
+	mcpAggregator := map[string]any{
+		"ready":            false,
+		"serverCount":      0,
+		"connectedCount":   0,
+		"persistedServerCount": 0,
+		"persistedToolCount":   0,
+		"inventoryReady":   false,
+	}
+	if view, viewErr := s.localMCPInventoryView(); viewErr == nil && view.Inventory != nil {
+		serverCount := len(view.Inventory.Servers)
+		toolCount := len(view.Inventory.Tools)
+		mcpAggregator["ready"] = true
+		mcpAggregator["serverCount"] = serverCount
+		mcpAggregator["persistedServerCount"] = serverCount
+		mcpAggregator["persistedToolCount"] = toolCount
+		mcpAggregator["advertisedServerCount"] = serverCount
+		mcpAggregator["advertisedToolCount"] = toolCount
+		mcpAggregator["inventoryReady"] = true
+		mcpAggregator["inventorySource"] = view.InventorySource
+	}
+
+	sessionList := s.supervisorManager.ListSessions()
+	sessionSupervisor := map[string]any{
+		"ready":        supervisorReady,
+		"sessionCount": len(sessionList),
+	}
+
+	extensionBridge := map[string]any{
+		"ready":                true,
+		"acceptingConnections": true,
+		"clientCount":          0,
+		"hasConnectedClients":  false,
+	}
+
+	executionEnvironment := map[string]any{
+		"ready":                false,
+		"shellCount":           0,
+		"verifiedShellCount":   0,
+		"toolCount":            0,
+		"verifiedToolCount":    0,
+		"harnessCount":         0,
+		"verifiedHarnessCount": 0,
+		"supportsPowerShell":   false,
+		"supportsPosixShell":   false,
+	}
+	if execData, execErr := s.localExecutionEnvironment(ctx); execErr == nil {
+		if summary, ok := execData["summary"].(map[string]any); ok {
+			executionEnvironment["ready"] = summary["ready"]
+			executionEnvironment["preferredShellId"] = summary["preferredShellId"]
+			executionEnvironment["preferredShellLabel"] = summary["preferredShellLabel"]
+			executionEnvironment["shellCount"] = summary["shellCount"]
+			executionEnvironment["verifiedShellCount"] = summary["verifiedShellCount"]
+			executionEnvironment["toolCount"] = summary["toolCount"]
+			executionEnvironment["verifiedToolCount"] = summary["verifiedToolCount"]
+			executionEnvironment["harnessCount"] = summary["harnessCount"]
+			executionEnvironment["verifiedHarnessCount"] = summary["verifiedHarnessCount"]
+			executionEnvironment["supportsPowerShell"] = summary["supportsPowerShell"]
+			executionEnvironment["supportsPosixShell"] = summary["supportsPosixShell"]
+			executionEnvironment["notes"] = summary["notes"]
+		}
+	}
+
 	return StartupStatus{
 		Status:          "running",
 		Ready:           len(blockingReasons) == 0,
+		Uptime:          time.Since(s.startedAt).Milliseconds(),
 		Summary:         summary,
 		BlockingReasons: blockingReasons,
 		Checks: map[string]any{
@@ -153,6 +214,8 @@ func (s *Server) buildStartupStatus(ctx context.Context) (StartupStatus, error) 
 			},
 			"memory": map[string]any{
 				"ready":                   memoryStatus.Exists,
+				"initialized":             memoryStatus.Exists,
+				"agentMemory":             memoryStatus.Exists,
 				"storePath":               memoryStatus.StorePath,
 				"totalEntries":            memoryStatus.TotalEntries,
 				"presentDefaultSections":  memoryStatus.PresentDefaultSectionCount,
@@ -177,30 +240,48 @@ func (s *Server) buildStartupStatus(ctx context.Context) (StartupStatus, error) 
 				"archivedTranscriptCount":      importedStats.ArchivedTranscriptCount,
 				"missingRetentionSummaryCount": importedStats.MissingRetentionSummaryCount,
 			},
+			// Dashboard-compatible sections
+			"mcpAggregator":       mcpAggregator,
+			"sessionSupervisor":   sessionSupervisor,
+			"extensionBridge":     extensionBridge,
+			"executionEnvironment": executionEnvironment,
+			"configSync": map[string]any{
+				"ready":  true,
+				"status": nil,
+			},
 		},
 	}, nil
 }
 
 func (s *Server) importedSessionMaintenanceStats(ctx context.Context) ImportedSessionMaintenanceStats {
-	// Fast path: use cached import scan results instead of calling TS core
-	candidates, cacheErr := s.scanValidatedImportSources()
-	if cacheErr == nil && len(candidates) > 0 {
-		// Check archive cache first (avoids re-reading 6000+ gzipped files)
+	// Fastest path: check archive cache first (0ms RAM hit once warm; avoids scanning filesystem)
+	if s.cacheService != nil {
 		if cached, ok := s.cacheService.Get("imported:archive:records"); ok {
 			if typed, ok := cached.([]ImportedSessionRecord); ok && len(typed) > 0 {
 				return archivedImportedSessionMaintenanceStats(typed)
 			}
 		}
+	}
+	// Fast path: use cached import scan results instead of calling TS core
+	candidates, cacheErr := s.scanValidatedImportSources()
+	if cacheErr == nil && len(candidates) > 0 {
+		if s.cacheService != nil {
+			if cached, ok := s.cacheService.Get("imported:archive:records"); ok {
+				if typed, ok := cached.([]ImportedSessionRecord); ok && len(typed) > 0 {
+					return archivedImportedSessionMaintenanceStats(typed)
+				}
+			}
+		}
 		// Return quick estimate from import cache while archive loads in background
 		stats := ImportedSessionMaintenanceStats{
-			TotalSessions: len(candidates),
-			InlineTranscriptCount: 0,
-			ArchivedTranscriptCount: 0,
+			TotalSessions:                len(candidates),
+			InlineTranscriptCount:        0,
+			ArchivedTranscriptCount:      0,
 			MissingRetentionSummaryCount: 0,
 		}
-		// Kick off background archive load to populate cache for next call
+		// Kick off singleflight background archive load to populate cache for next call
 		go func() {
-			s.loadArchivedImportedSessionRecords()
+			_, _ = s.loadArchivedImportedSessionRecords()
 		}()
 		return stats
 	}

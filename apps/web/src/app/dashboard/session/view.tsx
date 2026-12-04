@@ -4,8 +4,23 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardContent, Button, Badge } from "@tormentnexus/ui";
 import { Loader2, Activity, Play, Square, Target, Crosshair, HelpCircle, ActivitySquare, RotateCcw } from "lucide-react";
-import { trpc } from '@/utils/trpc';
 import { toast } from 'sonner';
+
+// session.* tRPC is unsupported by the Go kernel; supervised sessions are
+// served by the kernel supervisor REST surface (state/list verified live,
+// catalog returns a structured upstream 503 and is shown as unavailable).
+async function sessionRequest(path: string, body?: unknown): Promise<unknown> {
+    const response = await fetch(`/api/go${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const payload = await response.json().catch(() => null) as { success?: boolean; data?: unknown; error?: unknown } | null;
+    if (!response.ok || payload?.success === false) {
+        throw new Error(typeof payload?.error === 'string' ? payload.error : `kernel returned ${response.status}`);
+    }
+    return payload?.data;
+}
 
 import { SessionCreateDialog } from './session-create-dialog';
 import { SessionDetailsDialog, type SessionDetailsDialogSession } from './session-details-dialog';
@@ -17,26 +32,68 @@ import {
 } from './session-page-normalizers';
 
 export default function SessionDashboard() {
-    const utils = trpc.useUtils();
-    const { data: sessionState, isLoading, refetch } = trpc.session.getState.useQuery(undefined, { refetchInterval: 3000 });
-    const sessionsQuery = trpc.session.list.useQuery(undefined, { refetchInterval: 3000 });
-    const catalogQuery = trpc.session.catalog.useQuery(undefined, { refetchInterval: 15000 });
-    const updateMutation = trpc.session.updateState.useMutation({
-        onSuccess: () => {
-            toast.success("Session state updated");
-            refetch();
-        },
-        onError: (err) => {
-            toast.error(`Update failed: ${err.message}`);
-        }
-    });
+    const [sessionState, setSessionState] = useState<unknown>(undefined);
+    const [sessionsData, setSessionsData] = useState<unknown>(undefined);
+    const [catalogData, setCatalogData] = useState<unknown>(undefined);
+    const [catalogError, setCatalogError] = useState<string | null>(null);
+    const [isLoading, setIsLoading] = useState(true);
+    const [isUpdating, setIsUpdating] = useState(false);
 
-    const clearMutation = trpc.session.clear.useMutation({
-        onSuccess: () => {
-            toast.success("Session state cleared");
-            refetch();
+    const refetch = async () => {
+        try {
+            const [state, list] = await Promise.all([
+                sessionRequest('/api/sessions/supervisor/state'),
+                sessionRequest('/api/sessions/supervisor/list'),
+            ]);
+            setSessionState(state);
+            setSessionsData(list);
+        } catch {
+            // Polling surface: keep last good data; mutations surface errors.
+        } finally {
+            setIsLoading(false);
         }
-    });
+    };
+
+    useEffect(() => {
+        void refetch();
+        const interval = window.setInterval(() => { void refetch(); }, 3000);
+        return () => window.clearInterval(interval);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    useEffect(() => {
+        const loadCatalog = async () => {
+            try {
+                setCatalogData(await sessionRequest('/api/sessions/supervisor/catalog'));
+                setCatalogError(null);
+            } catch (err) {
+                setCatalogError(err instanceof Error ? err.message : String(err));
+            }
+        };
+        void loadCatalog();
+        const interval = window.setInterval(() => { void loadCatalog(); }, 15000);
+        return () => window.clearInterval(interval);
+    }, []);
+
+    const sessionsQuery = { data: sessionsData, refetch };
+    const catalogQuery = { data: catalogData, refetch: async () => { try { setCatalogData(await sessionRequest('/api/sessions/supervisor/catalog')); setCatalogError(null); } catch (err) { setCatalogError(err instanceof Error ? err.message : String(err)); } } };
+
+    const runUpdate = (body: Record<string, unknown>) => {
+        setIsUpdating(true);
+        sessionRequest('/api/sessions/supervisor/update-state', body)
+            .then(() => { toast.success("Session state updated"); void refetch(); })
+            .catch((err: unknown) => toast.error(`Update failed: ${err instanceof Error ? err.message : String(err)}`))
+            .finally(() => setIsUpdating(false));
+    };
+    const updateMutation = { isPending: isUpdating, mutate: runUpdate };
+
+    const clearMutation = {
+        mutate: () => {
+            sessionRequest('/api/sessions/supervisor/clear', {})
+                .then(() => { toast.success("Session state cleared"); void refetch(); })
+                .catch((err: unknown) => toast.error(`Clear failed: ${err instanceof Error ? err.message : String(err)}`));
+        },
+    };
 
     const [pendingSessionActionId, setPendingSessionActionId] = useState<string | null>(null);
     const [currentTimestamp, setCurrentTimestamp] = useState(() => Date.now());
@@ -50,46 +107,19 @@ export default function SessionDashboard() {
         await Promise.all([
             sessionsQuery.refetch(),
             catalogQuery.refetch(),
-            utils.session.list.invalidate(),
-            utils.session.catalog.invalidate(),
         ]);
     };
 
-    const startSessionMutation = trpc.session.start.useMutation({
-        onSuccess: async () => {
-            toast.success('Session started');
-            setPendingSessionActionId(null);
-            await refreshSessions();
-        },
-        onError: (error) => {
-            toast.error(`Start failed: ${error.message}`);
-            setPendingSessionActionId(null);
+    const sessionAction = (path: string, doneLabel: string, failLabel: string) => ({
+        mutate: ({ id }: { id: string }) => {
+            sessionRequest(path, { id })
+                .then(async () => { toast.success(`Session ${doneLabel}`); setPendingSessionActionId(null); await refreshSessions(); })
+                .catch((error: unknown) => { toast.error(`${failLabel} failed: ${error instanceof Error ? error.message : String(error)}`); setPendingSessionActionId(null); });
         },
     });
-
-    const stopSessionMutation = trpc.session.stop.useMutation({
-        onSuccess: async () => {
-            toast.success('Session stopped');
-            setPendingSessionActionId(null);
-            await refreshSessions();
-        },
-        onError: (error) => {
-            toast.error(`Stop failed: ${error.message}`);
-            setPendingSessionActionId(null);
-        },
-    });
-
-    const restartSessionMutation = trpc.session.restart.useMutation({
-        onSuccess: async () => {
-            toast.success('Session restarted');
-            setPendingSessionActionId(null);
-            await refreshSessions();
-        },
-        onError: (error) => {
-            toast.error(`Restart failed: ${error.message}`);
-            setPendingSessionActionId(null);
-        },
-    });
+    const startSessionMutation = sessionAction('/api/sessions/supervisor/start', 'started', 'Start');
+    const stopSessionMutation = sessionAction('/api/sessions/supervisor/stop', 'stopped', 'Stop');
+    const restartSessionMutation = sessionAction('/api/sessions/supervisor/restart', 'restarted', 'Restart');
 
     const [goalInput, setGoalInput] = useState("");
     const [objectiveInput, setObjectiveInput] = useState("");
@@ -239,7 +269,11 @@ export default function SessionDashboard() {
                             </div>
                             <div className="flex items-center gap-2 text-xs text-zinc-400">
                                 <Badge variant="secondary">{runningSessionCount}/{sessions.length} running</Badge>
-                                <Badge variant="secondary">{installedHarnessCount}/{catalog.length} harnesses detected</Badge>
+                                {catalogError ? (
+                                    <Badge variant="secondary" title={catalogError}>harness catalog unavailable</Badge>
+                                ) : (
+                                    <Badge variant="secondary">{installedHarnessCount}/{catalog.length} harnesses detected</Badge>
+                                )}
                             </div>
                         </CardTitle>
                     </CardHeader>

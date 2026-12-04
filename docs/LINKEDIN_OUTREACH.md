@@ -1,5 +1,7 @@
 # LinkedIn Outreach Templates
 
+> 🛑 **OUTREACH HOLD (owner direction 2026-11-27; consensus 2026-12-01)** — do NOT send LinkedIn outreach. Prepared material only.
+
 ## Connection Request Notes (300 char limit)
 
 ### For CTOs/Founders

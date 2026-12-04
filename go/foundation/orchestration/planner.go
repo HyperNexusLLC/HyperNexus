@@ -1,6 +1,7 @@
 package orchestration
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -56,7 +57,7 @@ func BuildPlan(req PlanRequest) (PlanResult, error) {
 		SystemContextHint: execution.ExecutionHint,
 	}
 	if req.IncludeRepo || shouldIncludeRepoMap(req.Prompt) {
-		mapResult, err := foundationrepomap.Generate(foundationrepomap.Options{BaseDir: cwd, MaxFiles: req.MaxRepoFiles})
+		mapResult, err := foundationrepomap.Generate(context.Background(), foundationrepomap.Options{BaseDir: cwd, MaxFiles: req.MaxRepoFiles})
 		if err == nil {
 			result.RepoMap = mapResult.Map
 			result.RepoMapIncluded = true

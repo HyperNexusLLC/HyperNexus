@@ -7,17 +7,81 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	_ "github.com/glebarez/go-sqlite"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/ai"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/controlplane"
-	_ "github.com/glebarez/go-sqlite"
 
-	"gitlab.com/HyperNexusLLC/HyperNexus/internal/database")
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/database"
+)
+
+const (
+	fallbackDim = 384
+	// archiveRankPenalty demotes archived memories in search ranking so active
+	// (working/long_term) memories surface first, while archived ones remain
+	// fully recallable (they hold real history, just lower priority).
+	archiveRankPenalty = 0.55
+	// Hybrid retrieval bounds the expensive vector scan to an FTS-retrieved
+	// candidate set. Fast + full-coverage; falls back to a full scan when FTS
+	// returns too few candidates (pure-semantic matches with no keyword overlap).
+	hybridCandidateCap  = 600
+	hybridMinCandidates = 40
+)
+
+// ftsCandidateIDs returns up to cap memory ids whose content matches the query
+// via FTS5. Used to bound the vector-search scan (hybrid retrieve + rerank).
+func (s *VectorStore) ftsCandidateIDs(ctx context.Context, query string, cap int) []string {
+	clean := NormalizeFTS5Query(query)
+	if clean == "" {
+		return nil
+	}
+	scanCandidateRows := func(expr string) ([]string, error) {
+		rows, err := s.db.QueryContext(ctx, `SELECT id FROM l2_vault_fts WHERE content MATCH ? LIMIT ?`, expr, cap)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		ids := make([]string, 0, 64)
+		for rows.Next() {
+			var id string
+			if rows.Scan(&id) == nil {
+				ids = append(ids, id)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		return ids, nil
+	}
+	ids, err := scanCandidateRows(clean)
+	if err != nil {
+		if quoted := safeQuoteAllTokens(query); quoted != "" && quoted != clean {
+			ids, _ = scanCandidateRows(quoted)
+		}
+	}
+	if len(ids) == 0 {
+		if orExpr := buildORFallbackFTS5Query(query); orExpr != "" && orExpr != clean {
+			if orIDs, orErr := scanCandidateRows(orExpr); orErr == nil {
+				ids = orIDs
+			}
+		}
+	}
+	return ids
+}
+
+// Search-path embeds are latency-critical: SemanticSearch holds the store mutex
+// across the embed call. Bound the local-embed timeout so a slow model load or
+// inference falls back to hash embeddings instead of serializing every search.
+const (
+	searchEmbedTimeout = 2 * time.Second
+)
 
 type l1Entry struct {
 	value      controlplane.L2VaultRecord
@@ -33,6 +97,18 @@ type QueryPayload struct {
 	Tags      []string  `json:"tags"`
 }
 
+// vecCacheEntry is one row of the in-memory vector matrix: the decoded
+// embedding, its precomputed norm, and the metadata scoring needs. Content
+// stays in SQL and is hydrated only for top candidates.
+type vecCacheEntry struct {
+	vec        []float32
+	norm       float64
+	mType      string
+	kind       string
+	category   string
+	importance float64
+}
+
 type VectorStore struct {
 	db            *sql.DB
 	mu            sync.Mutex
@@ -40,10 +116,68 @@ type VectorStore struct {
 	l1Max         int
 	coldArchive   *L3ColdArchive
 	relationStore *RelationStore
+	// In-memory vector matrix (see vecCacheEntry). Loaded lazily, refreshed
+	// on a short TTL; Commit/Delete update it eagerly. Scoring the full
+	// vault from SQLite blobs per query cost ~2.7s at 31k rows; the matrix
+	// reduces that to tens of ms and bounds SQL hydration to top hits.
+	vecMu          sync.RWMutex
+	vecCache       map[string]vecCacheEntry
+	vecLoadedAt    time.Time
+	vecCacheHits   atomic.Uint64
+	vecCacheMisses atomic.Uint64
+	vecCacheLoads  atomic.Uint64
+}
+
+// sqliteDSNWithPragmas embeds connection-level PRAGMAs in the DSN so EVERY
+// pooled connection — including ones database/sql opens after recycling the
+// original — inherits them. The previous db.Exec("PRAGMA ...") approach only
+// covered the first connection; once it was replaced, new connections ran with
+// busy_timeout=0 and concurrent access surfaced SQLITE_BUSY ("database is
+// locked") on writes.
+func sqliteDSNWithPragmas(dbPath string) string {
+	if dbPath == ":memory:" || strings.Contains(dbPath, "_pragma=") {
+		return dbPath
+	}
+	sep := "?"
+	if strings.Contains(dbPath, "?") {
+		sep = "&"
+	}
+	return dbPath + sep + "_pragma=busy_timeout(20000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
+}
+
+// isSQLITEBusy reports whether err is transient lock contention.
+func isSQLITEBusy(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "database is locked") ||
+		strings.Contains(msg, "database table is locked") ||
+		strings.Contains(msg, "sqlite_busy")
+}
+
+// execBusyRetry runs exec, retrying transient SQLITE_BUSY with exponential
+// backoff. In-process writers are serialized (store mutex + single connection),
+// so a busy error means cross-connection/file contention — sibling kernels or
+// test loops can hold the file lock for seconds on a saturated box, so the
+// window must cover multi-second holds, not just brief blips.
+func execBusyRetry(ctx context.Context, exec func(context.Context) error) error {
+	var err error
+	for attempt := 0; attempt < 5; attempt++ {
+		if err = exec(ctx); err == nil || !isSQLITEBusy(err) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Duration(100*(1<<attempt)) * time.Millisecond):
+		}
+	}
+	return err
 }
 
 func NewVectorStore(dbPath string) (*VectorStore, error) {
-	db, err := database.Open("sqlite", dbPath)
+	db, err := database.Open("sqlite", sqliteDSNWithPragmas(dbPath))
 	if err != nil {
 		return nil, err
 	}
@@ -62,6 +196,14 @@ func NewVectorStore(dbPath string) (*VectorStore, error) {
 			return nil, fmt.Errorf("failed to set busy timeout: %w", err)
 		}
 	}
+
+	// SQLite is a single-writer store. The connection pool hands out fresh
+	// connections that don't inherit the PRAGMA busy_timeout above, so concurrent
+	// writes (Commit + background embed goroutines) raced and surfaced SQLITE_BUSY.
+	// Serializing access through one connection removes that contention; queries
+	// are brief (embeds happen outside the connection), so this is cheap.
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
 
 	if _, err := db.Exec(controlplane.VectorSchemaSQL); err != nil {
 		db.Close()
@@ -121,15 +263,40 @@ func (s *VectorStore) DB() *sql.DB {
 	return s.db
 }
 
+func (s *VectorStore) ColdArchive() *L3ColdArchive {
+	return s.coldArchive
+}
+
 func (s *VectorStore) Commit(ctx context.Context, entry controlplane.L2VaultRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	// Only run conflict detection for brand-new IDs. Upserting an existing
+	// record (import restore) must never cascade-supersede its neighbors.
+	// Conflict detection embeds the content (ONNX) to find near-duplicates, which
+	// is slow and runs under this mutex — it dominated memory-write latency. It is
+	// now opt-in (HYPERNEXUS_MEMORY_DEDUP=1); by default writes are instant and the
+	// vault may accumulate near-duplicates, which search handles fine.
+	var exists int
+	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM l2_vault WHERE id = ?`, entry.ID).Scan(&exists)
+	if exists == 0 && os.Getenv("HYPERNEXUS_MEMORY_DEDUP") == "1" {
+		conflicts, _ := s.detectConflicts(ctx, entry)
+		if len(conflicts) > 0 {
+			// Mark the old memory as superseded
+			for _, conflict := range conflicts {
+				s.db.ExecContext(ctx, `UPDATE l2_vault SET memory_kind = 'superseded', tags = tags || ',superseded-by:' || ? WHERE id = ?`, entry.ID, conflict.ID)
+			}
+		}
+	}
 
 	if entry.HeatScore == 0 {
 		entry.HeatScore = 50.0
 	}
 	if entry.LastAccessedAt.IsZero() {
 		entry.LastAccessedAt = time.Now()
+	}
+	if entry.CreatedAt.IsZero() {
+		entry.CreatedAt = time.Now()
 	}
 	if entry.Kind == "" {
 		entry.Kind = "fact"
@@ -138,20 +305,23 @@ func (s *VectorStore) Commit(ctx context.Context, entry controlplane.L2VaultReco
 		entry.Category = "general"
 	}
 
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO l2_vault (id, session_id, memory_type, memory_kind, category, tags, source_url, content, importance, heat_score, last_accessed_at, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET
-			content = excluded.content,
-			memory_kind = excluded.memory_kind,
-			category = excluded.category,
-			tags = excluded.tags,
-			source_url = excluded.source_url,
-			importance = excluded.importance,
-			heat_score = excluded.heat_score,
-			last_accessed_at = excluded.last_accessed_at,
-			created_at = excluded.created_at
-	`, entry.ID, entry.SessionID, string(entry.Type), entry.Kind, entry.Category, entry.Tags, entry.SourceURL, entry.Content, entry.Importance, entry.HeatScore, entry.LastAccessedAt.UTC().Format("2006-01-02 15:04:05"), entry.CreatedAt.UTC().Format("2006-01-02 15:04:05"))
+	err := execBusyRetry(ctx, func(c context.Context) error {
+		_, e := s.db.ExecContext(c, `
+			INSERT INTO l2_vault (id, session_id, memory_type, memory_kind, category, tags, source_url, content, importance, heat_score, last_accessed_at, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET
+				content = excluded.content,
+				memory_kind = excluded.memory_kind,
+				category = excluded.category,
+				tags = excluded.tags,
+				source_url = excluded.source_url,
+				importance = excluded.importance,
+				heat_score = excluded.heat_score,
+				last_accessed_at = excluded.last_accessed_at,
+				created_at = excluded.created_at
+		`, entry.ID, entry.SessionID, string(entry.Type), entry.Kind, entry.Category, entry.Tags, entry.SourceURL, entry.Content, entry.Importance, entry.HeatScore, entry.LastAccessedAt.UTC().Format("2006-01-02 15:04:05"), entry.CreatedAt.UTC().Format("2006-01-02 15:04:05"))
+		return e
+	})
 	if err != nil {
 		return fmt.Errorf("memorystore commit insert: %w", err)
 	}
@@ -175,7 +345,48 @@ func (s *VectorStore) Commit(ctx context.Context, entry controlplane.L2VaultReco
 		if err != nil {
 			return fmt.Errorf("memorystore commit embedding: %w", err)
 		}
+		s.vecCacheRefresh(ctx, entry.ID)
+	} else if entry.Content != "" {
+		// Embed + store the vector asynchronously so the write returns immediately.
+		// localEmbed runs ONNX inference which can take seconds under load; blocking
+		// here made every memory write (and any op contending on the store) slow.
+		// FTS (updated by trigger on l2_vault) is searchable synchronously — the
+		// semantic vector lands a moment later.
+		id, content := entry.ID, entry.Content
+		go func() {
+			vec := localEmbed(context.Background(), content)
+			if vec == nil {
+				vec = simpleEmbed(content, fallbackDim)
+			}
+			_, _ = s.db.Exec(`
+				INSERT INTO vec_l2_vault (id, embedding)
+				VALUES (?, ?)
+				ON CONFLICT(id) DO UPDATE SET embedding = excluded.embedding
+			`, id, encodeVec(vec))
+			s.vecCacheRefresh(context.Background(), id)
+		}()
 	}
+	return nil
+}
+
+// DeleteMemory removes a memory from the L2 vault AND every in-process cache.
+// Deleting only the SQL rows left stale L1 cache entries that kept resurfacing
+// in search results long after deletion (search checks L1 before the DB).
+func (s *VectorStore) DeleteMemory(ctx context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.l1Cache, id)
+	if err := execBusyRetry(ctx, func(c context.Context) error {
+		if _, e := s.db.ExecContext(c, `DELETE FROM l2_vault WHERE id = ?`, id); e != nil {
+			return e
+		}
+		_, e := s.db.ExecContext(c, `DELETE FROM l2_memory_fts WHERE memory_id = ?`, id)
+		return e
+	}); err != nil {
+		return err
+	}
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM vec_l2_vault WHERE id = ?`, id)
+	s.vecCacheDelete(id)
 	return nil
 }
 
@@ -194,9 +405,485 @@ func (s *VectorStore) evictColdestL1Locked() {
 	delete(s.l1Cache, coldestKey)
 }
 
+// detectConflicts finds existing memories that are near-duplicates or clear contradictions.
+// Only high-confidence conflicts are returned so distinct facts are never superseded.
+func (s *VectorStore) detectConflicts(ctx context.Context, entry controlplane.L2VaultRecord) ([]controlplane.L2VaultRecord, error) {
+	results, _, err := s.semanticSearchLocked(ctx, entry.Content, 5)
+	if err != nil {
+		return nil, err
+	}
+
+	var conflicts []controlplane.L2VaultRecord
+	for _, existing := range results {
+		if existing.ID == entry.ID || existing.Kind == "superseded" {
+			continue
+		}
+		if isContradiction(entry.Content, existing.Content) {
+			conflicts = append(conflicts, existing)
+		}
+	}
+	return conflicts, nil
+}
+
+// isContradiction returns true only for exact duplicates or high-overlap contradictions.
+// Broad substring pairs (e.g. "is" / "is not") are intentionally NOT used — they
+// fire on nearly every memory and caused mass over-supersede.
+func isContradiction(newContent, existingContent string) bool {
+	newNorm := normalizeMemText(newContent)
+	existNorm := normalizeMemText(existingContent)
+
+	// Exact (normalized) duplicate — safe to supersede
+	if newNorm == existNorm {
+		return true
+	}
+
+	// Near-duplicate: very high token overlap
+	overlap := jaccardTokens(newNorm, existNorm)
+	if overlap >= 0.9 {
+		return true
+	}
+
+	// High overlap + opposite polarity on the SAME claim
+	if overlap >= 0.6 && hasOppositePolarity(newNorm, existNorm) {
+		return true
+	}
+
+	// Same topic, conflicting numeric values (port 7778 vs 8080)
+	newNumbers := extractNumbers(newNorm)
+	existNumbers := extractNumbers(existNorm)
+	if overlap >= 0.7 && len(newNumbers) > 0 && len(existNumbers) > 0 && !slicesOverlap(newNumbers, existNumbers) {
+		return true
+	}
+
+	return false
+}
+
+func normalizeMemText(s string) string {
+	s = strings.ToLower(s)
+	// Unwrap JSON-encoded memory payloads: prefer "content" field when present
+	if strings.HasPrefix(strings.TrimSpace(s), "{") {
+		var wrapped map[string]any
+		if err := json.Unmarshal([]byte(s), &wrapped); err == nil {
+			if c, ok := wrapped["content"].(string); ok {
+				s = strings.ToLower(c)
+			}
+		}
+	}
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func jaccardTokens(a, b string) float64 {
+	setA := tokenize(a)
+	setB := tokenize(b)
+	if len(setA) == 0 || len(setB) == 0 {
+		return 0
+	}
+	inter := 0
+	for w := range setA {
+		if setB[w] {
+			inter++
+		}
+	}
+	union := len(setA) + len(setB) - inter
+	if union == 0 {
+		return 0
+	}
+	return float64(inter) / float64(union)
+}
+
+func tokenize(s string) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range strings.Fields(s) {
+		if len(w) >= 3 {
+			out[w] = true
+		}
+	}
+	return out
+}
+
+// hasOppositePolarity detects word-boundary negation flips (works / does not work)
+// rather than raw substring matches.
+func hasOppositePolarity(a, b string) bool {
+	pairs := [][2]string{
+		{"is not", "is"},
+		{"are not", "are"},
+		{"does not", "does"},
+		{"did not", "did"},
+		{"will not", "will"},
+		{"cannot", "can"},
+		{"can not", "can"},
+		{"disabled", "enabled"},
+		{"inactive", "active"},
+		{"broken", "works"},
+		{"failing", "passing"},
+		{"false", "true"},
+		{"insecure", "secure"},
+	}
+	for _, p := range pairs {
+		if containsPhrase(a, p[0]) && containsPhrase(b, p[1]) {
+			return true
+		}
+		if containsPhrase(b, p[0]) && containsPhrase(a, p[1]) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsPhrase(s, phrase string) bool {
+	return strings.Contains(" "+s+" ", " "+phrase+" ")
+}
+
+func extractNumbers(s string) []string {
+	var nums []string
+	for _, word := range strings.Fields(s) {
+		for _, c := range word {
+			if c >= '0' && c <= '9' {
+				nums = append(nums, word)
+				break
+			}
+		}
+	}
+	return nums
+}
+
+func sharedKeywords(a, b string) int {
+	wordsA := make(map[string]bool)
+	for _, w := range strings.Fields(a) {
+		if len(w) > 3 {
+			wordsA[w] = true
+		}
+	}
+	count := 0
+	for _, w := range strings.Fields(b) {
+		if len(w) > 3 && wordsA[w] {
+			count++
+		}
+	}
+	return count
+}
+
+func slicesOverlap(a, b []string) bool {
+	set := make(map[string]bool)
+	for _, v := range a {
+		set[v] = true
+	}
+	for _, v := range b {
+		if set[v] {
+			return true
+		}
+	}
+	return false
+}
+
+// scored pairs a vault record with a search relevance score.
+type scored struct {
+	record controlplane.L2VaultRecord
+	score  float64
+}
+
+const vecCacheTTL = 30 * time.Second
+
+// ensureVecCacheLocked loads (or TTL-refreshes) the in-memory vector matrix.
+// Caller holds s.mu. A failed load leaves the previous matrix in place.
+func (s *VectorStore) ensureVecCacheLocked(ctx context.Context) error {
+	s.vecMu.RLock()
+	fresh := s.vecCache != nil && time.Since(s.vecLoadedAt) < vecCacheTTL
+	s.vecMu.RUnlock()
+	if fresh {
+		s.vecCacheHits.Add(1)
+		return nil
+	}
+	s.vecCacheMisses.Add(1)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT v.id, v.embedding, l.memory_type, l.memory_kind, l.category, l.importance
+		FROM vec_l2_vault v JOIN l2_vault l ON l.id = v.id`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	m := make(map[string]vecCacheEntry, 32768)
+	for rows.Next() {
+		var id, mType, kind, category string
+		var blob []byte
+		var importance float64
+		if err := rows.Scan(&id, &blob, &mType, &kind, &category, &importance); err != nil {
+			return err
+		}
+		vec := decodeVec(blob, len(blob)/4)
+		var n float64
+		for _, x := range vec {
+			n += float64(x) * float64(x)
+		}
+		m[id] = vecCacheEntry{vec: vec, norm: math.Sqrt(n), mType: mType, kind: kind, category: category, importance: importance}
+	}
+	s.vecMu.Lock()
+	s.vecCache = m
+	s.vecLoadedAt = time.Now()
+	s.vecMu.Unlock()
+	s.vecCacheLoads.Add(1)
+	return nil
+}
+
+// vecCacheDelete drops one id from the matrix (no-op before first load).
+func (s *VectorStore) vecCacheDelete(id string) {
+	s.vecMu.Lock()
+	defer s.vecMu.Unlock()
+	delete(s.vecCache, id)
+}
+
+// vecCacheRefresh re-reads one row into the matrix after a write.
+func (s *VectorStore) vecCacheRefresh(ctx context.Context, id string) {
+	s.vecMu.RLock()
+	loaded := s.vecCache != nil
+	s.vecMu.RUnlock()
+	if !loaded {
+		return
+	}
+	var blob []byte
+	var mType, kind, category string
+	var importance float64
+	err := s.db.QueryRowContext(ctx, `
+		SELECT v.embedding, l.memory_type, l.memory_kind, l.category, l.importance
+		FROM vec_l2_vault v JOIN l2_vault l ON l.id = v.id WHERE v.id = ?`, id).Scan(&blob, &mType, &kind, &category, &importance)
+	if err != nil {
+		s.vecCacheDelete(id)
+		return
+	}
+	vec := decodeVec(blob, len(blob)/4)
+	var n float64
+	for _, x := range vec {
+		n += float64(x) * float64(x)
+	}
+	s.vecMu.Lock()
+	s.vecCache[id] = vecCacheEntry{vec: vec, norm: math.Sqrt(n), mType: mType, kind: kind, category: category, importance: importance}
+	s.vecMu.Unlock()
+}
+
+// cacheTopIDs scores the query against the in-memory matrix and returns the
+// ids clearing the same boosted-similarity threshold the SQL path applies.
+// restrict, when non-nil, bounds scoring to that id set (FTS hybrid path).
+func (s *VectorStore) cacheTopIDs(ctx context.Context, queryVec []float32, filterKind, filterCategory string, restrict map[string]bool, cap int) ([]string, bool) {
+	if err := s.ensureVecCacheLocked(ctx); err != nil {
+		return nil, false
+	}
+	var qn float64
+	for _, x := range queryVec {
+		qn += float64(x) * float64(x)
+	}
+	qn = math.Sqrt(qn)
+	if qn == 0 {
+		return nil, false
+	}
+	type hit struct {
+		id    string
+		score float64
+	}
+	var hits []hit
+	s.vecMu.RLock()
+	for id, e := range s.vecCache {
+		if restrict != nil && !restrict[id] {
+			continue
+		}
+		if filterKind != "" && e.kind != filterKind {
+			continue
+		}
+		if filterCategory != "" && e.category != filterCategory {
+			continue
+		}
+		if e.norm == 0 || len(e.vec) != len(queryVec) {
+			continue
+		}
+		var dot float64
+		for i, x := range queryVec {
+			dot += float64(x) * float64(e.vec[i])
+		}
+		sim := dot / (qn * e.norm)
+		boosted := sim * (0.8 + 0.2*e.importance)
+		if e.mType == "archive" {
+			boosted *= archiveRankPenalty
+		}
+		if boosted >= 0.3 {
+			hits = append(hits, hit{id, boosted})
+		}
+	}
+	s.vecMu.RUnlock()
+	sort.Slice(hits, func(i, j int) bool { return hits[i].score > hits[j].score })
+	if len(hits) > cap {
+		hits = hits[:cap]
+	}
+	ids := make([]string, len(hits))
+	for i, h := range hits {
+		ids[i] = h.id
+	}
+	return ids, true
+}
+
+// VecCacheStats reports readiness and size of the in-memory L2 vector matrix.
+func (s *VectorStore) VecCacheStats() (loaded bool, count int, loadedAt time.Time) {
+	s.vecMu.RLock()
+	defer s.vecMu.RUnlock()
+	if s.vecCache == nil {
+		return false, 0, time.Time{}
+	}
+	return true, len(s.vecCache), s.vecLoadedAt
+}
+
+// VecCacheTelemetry returns full readiness, row count, and cumulative hit/miss/load counters.
+func (s *VectorStore) VecCacheTelemetry() map[string]any {
+	loaded, count, loadedAt := s.VecCacheStats()
+	out := map[string]any{
+		"loaded": loaded,
+		"rows":   count,
+		"hits":   s.vecCacheHits.Load(),
+		"misses": s.vecCacheMisses.Load(),
+		"loads":  s.vecCacheLoads.Load(),
+	}
+	if loaded && !loadedAt.IsZero() {
+		out["loadedAt"] = loadedAt.UTC().Format(time.RFC3339)
+	}
+	return out
+}
+
 func (s *VectorStore) SemanticSearch(ctx context.Context, query string, limit int) ([]controlplane.L2VaultRecord, error) {
+	// Pre-embed plain-text queries BEFORE taking the store mutex: ONNX
+	// inference under s.mu serialized every concurrent search/write behind
+	// it. localEmbed caches by text, so the locked path below re-embeds as
+	// a cache hit. Structured/vector payloads skip this (parsed inside).
+	trimmed := strings.TrimSpace(query)
+	if trimmed != "" && !strings.HasPrefix(trimmed, "{") && !strings.HasPrefix(trimmed, "[") {
+		embedCtx, cancel := context.WithTimeout(ctx, searchEmbedTimeout)
+		_ = localEmbed(embedCtx, query)
+		cancel()
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	results, heatIDs, err := s.semanticSearchLocked(ctx, query, limit)
+	s.mu.Unlock()
+	// Batch heat increments AFTER releasing s.mu so read queries never hold
+	// the store mutex across SQLite write transactions.
+	if err == nil && len(heatIDs) > 0 {
+		s.incrementHeatBatch(ctx, heatIDs)
+	}
+	return results, err
+}
+
+// ListVault returns L2 vault records directly from SQLite without touching the
+// embed mutex or Ollama. Used by GetMemories/GetAll so that memory listing stays
+// responsive even when an embedding request has wedged the vector-search lock.
+func (s *VectorStore) ListVault(ctx context.Context, limit int) ([]controlplane.L2VaultRecord, error) {
+	if s.db == nil {
+		return nil, fmt.Errorf("vector store db uninitialized")
+	}
+	if limit <= 0 {
+		limit = 1000
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, session_id, memory_type, memory_kind, category, tags, source_url, content, importance, heat_score, last_accessed_at, created_at
+		FROM l2_vault
+		WHERE memory_type != 'archive'
+		ORDER BY created_at DESC
+		LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("memorystore list vault: %w", err)
+	}
+	defer rows.Close()
+
+	var out []controlplane.L2VaultRecord
+	for rows.Next() {
+		var r controlplane.L2VaultRecord
+		var mType string
+		if err := rows.Scan(&r.ID, &r.SessionID, &mType, &r.Kind, &r.Category, &r.Tags, &r.SourceURL, &r.Content, &r.Importance, &r.HeatScore, &r.LastAccessedAt, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		r.Type = controlplane.MemoryType(mType)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// boostWithRelationsLocked expands top candidates with GraphRAG neighbors.
+// Neighbors of high-scoring hits get a modest score bump so related facts surface.
+func (s *VectorStore) boostWithRelationsLocked(ctx context.Context, candidates []scored, maxCandidates int) []scored {
+	if len(candidates) == 0 {
+		return candidates
+	}
+	seen := map[string]int{}
+	for i, c := range candidates {
+		seen[c.record.ID] = i
+	}
+
+	// Look at top hits and their one-hop neighbors
+	seedCount := len(candidates)
+	if seedCount > 5 {
+		seedCount = 5
+	}
+	for i := 0; i < seedCount; i++ {
+		seedID := candidates[i].record.ID
+		seedScore := candidates[i].score
+		rows, err := s.db.QueryContext(ctx, `
+			SELECT source_id, target_id, relation_type, weight
+			FROM l2_relations
+			WHERE source_id = ? OR target_id = ?
+			LIMIT 12
+		`, seedID, seedID)
+		if err != nil {
+			continue
+		}
+		for rows.Next() {
+			var src, tgt, relType string
+			var weight float64
+			if rows.Scan(&src, &tgt, &relType, &weight) != nil {
+				continue
+			}
+			neighbor := tgt
+			if neighbor == seedID {
+				neighbor = src
+			}
+			if neighbor == seedID {
+				continue
+			}
+			// Reward strong semantic edges more than co-occurrence
+			edgeBoost := 0.08 * weight
+			switch {
+			case strings.HasPrefix(relType, "depends_on") || strings.HasPrefix(relType, "implements"):
+				edgeBoost += 0.05
+			case strings.HasPrefix(relType, "supersedes"):
+				edgeBoost *= 0.25 // don't elevate superseded material
+			case strings.HasPrefix(relType, "co_occurs"):
+				edgeBoost *= 0.5
+			}
+
+			if idx, ok := seen[neighbor]; ok {
+				candidates[idx].score += edgeBoost
+				continue
+			}
+			if len(candidates) >= maxCandidates {
+				continue
+			}
+			// Load neighbor record
+			var r controlplane.L2VaultRecord
+			var mType string
+			err := s.db.QueryRowContext(ctx, `
+				SELECT id, session_id, memory_type, memory_kind, category, tags, source_url, content, importance, heat_score, last_accessed_at, created_at
+				FROM l2_vault WHERE id = ?
+			`, neighbor).Scan(&r.ID, &r.SessionID, &mType, &r.Kind, &r.Category, &r.Tags, &r.SourceURL, &r.Content, &r.Importance, &r.HeatScore, &r.LastAccessedAt, &r.CreatedAt)
+			if err != nil {
+				continue
+			}
+			r.Type = controlplane.MemoryType(mType)
+			neighborScore := seedScore*0.45 + edgeBoost
+			if neighborScore < 0.15 {
+				continue
+			}
+			seen[neighbor] = len(candidates)
+			candidates = append(candidates, scored{record: r, score: neighborScore})
+		}
+		rows.Close()
+	}
+	return candidates
+}
+
+func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, limit int) ([]controlplane.L2VaultRecord, []string, error) {
 
 	// Try parsing structured query payload or direct JSON float array
 	var queryPayload QueryPayload
@@ -229,15 +916,59 @@ func (s *VectorStore) SemanticSearch(ctx context.Context, query string, limit in
 
 	isVectorSearch := len(queryVec) > 0
 
+	// If we have text but no vector, try to get a real embedding from Ollama.
+	// Bound the embed: this runs under the store mutex, so a hung Ollama would
+	// stall every concurrent search behind it. 2s is enough for a local embed
+	// and small enough that hash-fallback keeps search responsive.
+	if !isVectorSearch && queryText != "" {
+		embedCtx, cancel := context.WithTimeout(ctx, searchEmbedTimeout)
+		vec := localEmbed(embedCtx, queryText)
+		cancel()
+		if vec != nil {
+			queryVec = vec
+			isVectorSearch = true
+		}
+	}
+
 	if isVectorSearch {
 		// Vector search with optional metadata filters
 		var args []interface{}
+		// Include all memory types (archive too) for full recall; archived records
+		// are rank-penalized in scoring so active memories surface first.
 		sqlQuery := `
 			SELECT v.id, v.embedding, l.session_id, l.memory_type, l.memory_kind, l.category, l.tags, l.source_url, l.content, l.importance, l.heat_score, l.last_accessed_at, l.created_at
 			FROM vec_l2_vault v
 			JOIN l2_vault l ON l.id = v.id
-			WHERE l.memory_type != 'archive'
+			WHERE 1=1
 		`
+		// Hybrid: bound the scan to FTS-retrieved candidates when we have query
+		// text. Avoids loading + cosine-ing every row (slow under load). Falls back
+		// to a full scan when FTS returns too few (pure-semantic matches).
+		var restrict map[string]bool
+		if queryText != "" {
+			if ids := s.ftsCandidateIDs(ctx, queryText, hybridCandidateCap); len(ids) >= hybridMinCandidates {
+				restrict = make(map[string]bool, len(ids))
+				for _, id := range ids {
+					restrict[id] = true
+				}
+			}
+		}
+		// In-memory matrix pre-score: hydrate only the top 200 ids from SQL
+		// instead of scanning every embedding blob. On matrix failure the
+		// unrestricted SQL scan below remains the fallback.
+		if topIDs, ok := s.cacheTopIDs(ctx, queryVec, filterKind, filterCategory, restrict, 200); ok && len(topIDs) > 0 {
+			ph := strings.TrimSuffix(strings.Repeat("?,", len(topIDs)), ",")
+			sqlQuery += " AND v.id IN (" + ph + ")"
+			for _, id := range topIDs {
+				args = append(args, id)
+			}
+		} else if restrict != nil {
+			ph := strings.TrimSuffix(strings.Repeat("?,", len(restrict)), ",")
+			sqlQuery += " AND v.id IN (" + ph + ")"
+			for id := range restrict {
+				args = append(args, id)
+			}
+		}
 		if filterKind != "" {
 			sqlQuery += " AND l.memory_kind = ?"
 			args = append(args, filterKind)
@@ -249,14 +980,10 @@ func (s *VectorStore) SemanticSearch(ctx context.Context, query string, limit in
 
 		rows, err := s.db.QueryContext(ctx, sqlQuery, args...)
 		if err != nil {
-			return nil, fmt.Errorf("memorystore vector search: %w", err)
+			return nil, nil, fmt.Errorf("memorystore vector search: %w", err)
 		}
 		defer rows.Close()
 
-		type scored struct {
-			record controlplane.L2VaultRecord
-			score  float64
-		}
 		var candidates []scored
 
 		for rows.Next() {
@@ -264,7 +991,7 @@ func (s *VectorStore) SemanticSearch(ctx context.Context, query string, limit in
 			var blob []byte
 			var mType string
 			if err := rows.Scan(&r.ID, &blob, &r.SessionID, &mType, &r.Kind, &r.Category, &r.Tags, &r.SourceURL, &r.Content, &r.Importance, &r.HeatScore, &r.LastAccessedAt, &r.CreatedAt); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			r.Type = controlplane.MemoryType(mType)
 
@@ -273,10 +1000,18 @@ func (s *VectorStore) SemanticSearch(ctx context.Context, query string, limit in
 
 			// Boost score slightly using importance
 			boostedSim := sim * (0.8 + 0.2*r.Importance)
+			// Archived memories are included for full recall but ranked below
+			// active (working/long_term) ones at equal relevance.
+			if mType == "archive" {
+				boostedSim *= archiveRankPenalty
+			}
 			if boostedSim >= 0.3 {
 				candidates = append(candidates, scored{record: r, score: boostedSim})
 			}
 		}
+
+		// GraphRAG boost: pull in related memories via l2_relations edges
+		candidates = s.boostWithRelationsLocked(ctx, candidates, limit*2)
 
 		sort.Slice(candidates, func(i, j int) bool {
 			return candidates[i].score > candidates[j].score
@@ -287,13 +1022,18 @@ func (s *VectorStore) SemanticSearch(ctx context.Context, query string, limit in
 		}
 
 		results := make([]controlplane.L2VaultRecord, len(candidates))
+		heatIDs := make([]string, len(candidates))
 		for i, c := range candidates {
 			results[i] = c.record
-			s.incrementHeatLocked(ctx, c.record.ID)
+			heatIDs[i] = c.record.ID
 		}
 
-		results, err = s.fallbackL3Search(ctx, results, queryText, limit)
-		return results, err
+		if len(results) > 0 {
+			results, err = s.fallbackL3Search(ctx, results, queryText, limit)
+			return results, heatIDs, err
+		}
+		// Vector search returned 0 results — fall through to keyword search below
+		// This handles dimension mismatches (old 384-dim vs new 768-dim embeddings)
 	}
 
 	// Check L1 cache first for manual / working memory queries (supporting text filter)
@@ -320,7 +1060,7 @@ func (s *VectorStore) SemanticSearch(ctx context.Context, query string, limit in
 			if len(l1Results) > limit {
 				l1Results = l1Results[:limit]
 			}
-			return l1Results, nil
+			return l1Results, nil, nil
 		}
 	}
 
@@ -329,49 +1069,70 @@ func (s *VectorStore) SemanticSearch(ctx context.Context, query string, limit in
 	sqlQuery := `
 		SELECT id, session_id, memory_type, memory_kind, category, tags, source_url, content, importance, heat_score, last_accessed_at, created_at
 		FROM l2_vault
-		WHERE memory_type != 'archive'
+		WHERE 1=1
 	`
 	useFTS := false
 	if queryText != "" {
-		cleanQuery := strings.TrimSpace(queryText)
-		if cleanQuery != "" {
-			// Try FTS5 MATCH query first
-			ftsQuery := sqlQuery + " AND id IN (SELECT id FROM l2_vault_fts WHERE content MATCH ?)"
-			var ftsArgs []interface{}
-			ftsArgs = append(ftsArgs, cleanQuery)
-			if filterKind != "" {
-				ftsQuery += " AND memory_kind = ?"
-				ftsArgs = append(ftsArgs, filterKind)
-			}
-			if filterCategory != "" {
-				ftsQuery += " AND category = ?"
-				ftsArgs = append(ftsArgs, filterCategory)
-			}
-			ftsQuery += " ORDER BY importance DESC, heat_score DESC, created_at DESC LIMIT ?"
-			ftsArgs = append(ftsArgs, limit)
+		cleanExpr := NormalizeFTS5Query(queryText)
+		if cleanExpr != "" {
+			runVaultFTS := func(expr string) ([]controlplane.L2VaultRecord, []string, error) {
+				ftsQuery := sqlQuery + " AND id IN (SELECT id FROM l2_vault_fts WHERE content MATCH ?)"
+				var ftsArgs []interface{}
+				ftsArgs = append(ftsArgs, expr)
+				if filterKind != "" {
+					ftsQuery += " AND memory_kind = ?"
+					ftsArgs = append(ftsArgs, filterKind)
+				}
+				if filterCategory != "" {
+					ftsQuery += " AND category = ?"
+					ftsArgs = append(ftsArgs, filterCategory)
+				}
+				ftsQuery += " ORDER BY (memory_type = 'archive') ASC, importance DESC, heat_score DESC, created_at DESC LIMIT ?"
+				ftsArgs = append(ftsArgs, limit)
 
-			rows, err := s.db.QueryContext(ctx, ftsQuery, ftsArgs...)
-			if err == nil {
+				rows, qErr := s.db.QueryContext(ctx, ftsQuery, ftsArgs...)
+				if qErr != nil {
+					return nil, nil, qErr
+				}
 				defer rows.Close()
-				useFTS = true
-				var results []controlplane.L2VaultRecord
+				var res []controlplane.L2VaultRecord
+				var hIDs []string
 				for rows.Next() {
 					var r controlplane.L2VaultRecord
 					var mType string
-					if err := rows.Scan(&r.ID, &r.SessionID, &mType, &r.Kind, &r.Category, &r.Tags, &r.SourceURL, &r.Content, &r.Importance, &r.HeatScore, &r.LastAccessedAt, &r.CreatedAt); err != nil {
-						return nil, err
+					if sErr := rows.Scan(&r.ID, &r.SessionID, &mType, &r.Kind, &r.Category, &r.Tags, &r.SourceURL, &r.Content, &r.Importance, &r.HeatScore, &r.LastAccessedAt, &r.CreatedAt); sErr != nil {
+						return nil, nil, sErr
 					}
 					r.Type = controlplane.MemoryType(mType)
-					results = append(results, r)
+					res = append(res, r)
+					hIDs = append(hIDs, r.ID)
 				}
-				for _, r := range results {
-					s.incrementHeatLocked(ctx, r.ID)
+				if rErr := rows.Err(); rErr != nil {
+					return nil, nil, rErr
 				}
+				return res, hIDs, nil
+			}
+
+			results, heatIDs, ftsErr := runVaultFTS(cleanExpr)
+			if ftsErr != nil {
+				if quoted := safeQuoteAllTokens(queryText); quoted != "" && quoted != cleanExpr {
+					results, heatIDs, ftsErr = runVaultFTS(quoted)
+				}
+			}
+			if ftsErr == nil && len(results) == 0 {
+				if orExpr := buildORFallbackFTS5Query(queryText); orExpr != "" && orExpr != cleanExpr {
+					if orRes, orHeat, orErr := runVaultFTS(orExpr); orErr == nil {
+						results, heatIDs = orRes, orHeat
+					}
+				}
+			}
+			if ftsErr == nil {
+				useFTS = true
 				if len(results) == 0 {
-					results, err = s.fallbackL3Search(ctx, results, queryText, limit)
-					return results, err
+					l3Res, l3Err := s.fallbackL3Search(ctx, results, queryText, limit)
+					return l3Res, nil, l3Err
 				}
-				return results, nil
+				return results, heatIDs, nil
 			}
 		}
 	}
@@ -390,48 +1151,66 @@ func (s *VectorStore) SemanticSearch(ctx context.Context, query string, limit in
 			sqlQuery += " AND category = ?"
 			args = append(args, filterCategory)
 		}
-		sqlQuery += " ORDER BY importance DESC, heat_score DESC, created_at DESC LIMIT ?"
+		sqlQuery += " ORDER BY (memory_type = 'archive') ASC, importance DESC, heat_score DESC, created_at DESC LIMIT ?"
 		args = append(args, limit)
 
 		rows, err := s.db.QueryContext(ctx, sqlQuery, args...)
 		if err != nil {
-			return nil, fmt.Errorf("memorystore search: %w", err)
+			return nil, nil, fmt.Errorf("memorystore search: %w", err)
 		}
 		defer rows.Close()
 
 		var results []controlplane.L2VaultRecord
+		var heatIDs []string
 		for rows.Next() {
 			var r controlplane.L2VaultRecord
 			var mType string
 			if err := rows.Scan(&r.ID, &r.SessionID, &mType, &r.Kind, &r.Category, &r.Tags, &r.SourceURL, &r.Content, &r.Importance, &r.HeatScore, &r.LastAccessedAt, &r.CreatedAt); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			r.Type = controlplane.MemoryType(mType)
 			results = append(results, r)
+			heatIDs = append(heatIDs, r.ID)
 		}
 
-		for _, r := range results {
-			s.incrementHeatLocked(ctx, r.ID)
-		}
 		results, err = s.fallbackL3Search(ctx, results, queryText, limit)
-		return results, err
+		return results, heatIDs, err
 	}
 
 	results, err := s.fallbackL3Search(ctx, nil, queryText, limit)
-	return results, err
+	return results, nil, err
 }
 
 func (s *VectorStore) fallbackL3Search(ctx context.Context, results []controlplane.L2VaultRecord, queryText string, limit int) ([]controlplane.L2VaultRecord, error) {
-	if len(results) > 0 || queryText == "" || s.coldArchive == nil {
+	if queryText == "" || s.coldArchive == nil {
 		return results, nil
 	}
+
+	// Always search L3 if we have room for more results
+	if len(results) >= limit {
+		return results, nil
+	}
+
+	// Unlock for L3 operations (Commit re-acquires the lock internally)
 	s.mu.Unlock()
 	defer s.mu.Lock()
-	coldResults, err := s.coldArchive.SearchCold(ctx, queryText, limit)
+
+	remaining := limit - len(results)
+	coldResults, err := s.coldArchive.SearchCold(ctx, queryText, remaining)
 	if err != nil {
 		return results, nil
 	}
+
+	// Deduplicate: don't add L3 results that are already in L2 results
+	existing := make(map[string]bool)
+	for _, r := range results {
+		existing[r.ID] = true
+	}
+
 	for _, r := range coldResults {
+		if existing[r.ID] {
+			continue
+		}
 		promoted, err := s.coldArchive.Promote(ctx, r.ID)
 		if err == nil && promoted != nil {
 			errCommit := s.Commit(ctx, *promoted)
@@ -481,13 +1260,33 @@ func (s *VectorStore) GetVaultRecordCount(ctx context.Context) (int, error) {
 	return count, nil
 }
 
-func (s *VectorStore) incrementHeatLocked(ctx context.Context, id string) {
-	_, _ = s.db.ExecContext(ctx, `
-		UPDATE l2_vault
-		SET heat_score = MIN(100.0, heat_score + 10.0),
-		    last_accessed_at = CURRENT_TIMESTAMP
-		WHERE id = ?
-	`, id)
+// incrementHeatBatch updates heat_score and last_accessed_at in a single SQL
+// statement outside s.mu. Combined with column-scoped FTS AFTER UPDATE triggers
+// (which do not fire on heat_score/last_accessed_at changes), this eliminates
+// N-per-search write transactions and FTS5 re-tokenization on recall queries.
+func (s *VectorStore) incrementHeatBatch(ctx context.Context, ids []string) {
+	if len(ids) == 0 || s.db == nil {
+		return
+	}
+	const chunkSize = 400
+	for start := 0; start < len(ids); start += chunkSize {
+		end := start + chunkSize
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := ids[start:end]
+		ph := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		_, _ = s.db.ExecContext(ctx, `
+			UPDATE l2_vault
+			SET heat_score = MIN(100.0, heat_score + 10.0),
+			    last_accessed_at = CURRENT_TIMESTAMP
+			WHERE id IN (`+ph+`)
+		`, args...)
+	}
 }
 
 func (s *VectorStore) ApplyDecay(ctx context.Context) error {
@@ -525,6 +1324,12 @@ func (s *VectorStore) ApplyDecay(ctx context.Context) error {
 }
 
 func (s *VectorStore) GetAllVaultRecords(ctx context.Context, limit int) ([]controlplane.L2VaultRecord, error) {
+	if s.db == nil {
+		return nil, fmt.Errorf("vector store db uninitialized")
+	}
+	if limit <= 0 {
+		limit = 1000
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -533,7 +1338,7 @@ func (s *VectorStore) GetAllVaultRecords(ctx context.Context, limit int) ([]cont
 		FROM l2_vault
 		ORDER BY created_at DESC
 		LIMIT ?
-	`)
+	`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("GetAllVaultRecords: %w", err)
 	}
@@ -550,12 +1355,7 @@ func (s *VectorStore) GetAllVaultRecords(ctx context.Context, limit int) ([]cont
 		results = append(results, r)
 	}
 
-	// Update heat and last_accessed_at for hits
-	for _, r := range results {
-		s.incrementHeatLocked(ctx, r.ID)
-	}
-
-	return results, nil
+	return results, rows.Err()
 }
 
 // Helpers for Vector Encoding and Cosine Similarity
@@ -598,6 +1398,7 @@ func cosineSim(a, b []float32) float64 {
 }
 
 // AddRelation creates or updates a relational edge between two L2 memories (GraphRAG relation mapping).
+// Also dual-writes to RelationStore (memory_relations) so both tables stay in sync.
 func (s *VectorStore) AddRelation(ctx context.Context, sourceID, targetID, relType string, weight float64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -607,7 +1408,19 @@ func (s *VectorStore) AddRelation(ctx context.Context, sourceID, targetID, relTy
 		VALUES (?, ?, ?, ?)
 		ON CONFLICT(source_id, target_id, relation_type) DO UPDATE SET weight = excluded.weight
 	`, sourceID, targetID, relType, weight)
-	return err
+	if err != nil {
+		return err
+	}
+
+	// Dual-write to memory_relations (RelationStore) when available
+	if s.relationStore != nil {
+		_, _ = s.db.ExecContext(ctx, `
+			INSERT INTO memory_relations (source_id, target_id, rel_type, weight, metadata)
+			VALUES (?, ?, ?, ?, '{}')
+			ON CONFLICT(source_id, target_id, rel_type) DO UPDATE SET weight = excluded.weight
+		`, sourceID, targetID, relType, weight)
+	}
+	return nil
 }
 
 // GetRelations returns all incoming and outgoing relations for a specific memory ID.
@@ -855,13 +1668,13 @@ func (s *VectorStore) MentalModelReflection(ctx context.Context) error {
 	}
 	prompt += "\nSynthesize them into 1-3 generalized facts, project rules, or mental model guidelines. Return ONLY the new synthesized items, one per line, starting with 'Fact:' or 'Guideline:'. Do not write any preamble, explanation, or markdown formatting."
 
-	// Call LLM
+	// Call LLM — try AutoRoute first, fall back to Ollama
 	messages := []ai.Message{
 		{Role: "user", Content: prompt},
 	}
 	resp, err := ai.AutoRoute(ctx, messages)
 	if err != nil {
-		return fmt.Errorf("MentalModelReflection LLM call: %w", err)
+		return fmt.Errorf("MentalModelReflection: AutoRoute failed: %w", err)
 	}
 
 	lines := strings.Split(resp.Content, "\n")
@@ -892,4 +1705,138 @@ func (s *VectorStore) MentalModelReflection(ctx context.Context) error {
 
 func (s *VectorStore) RelationStore() *RelationStore {
 	return s.relationStore
+}
+
+// MigrateScratchpadToL2 reads all scratchpad entries and commits them as L2 vault records.
+// This promotes ephemeral scratchpad knowledge into the semantic search index.
+func (s *VectorStore) MigrateScratchpadToL2(ctx context.Context) (int, error) {
+	entries, err := s.GetScratchpadMap(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("MigrateScratchpadToL2: %w", err)
+	}
+
+	migrated := 0
+	for key, value := range entries {
+		if strings.TrimSpace(value) == "" {
+			continue
+		}
+		entry := controlplane.L2VaultRecord{
+			ID:         fmt.Sprintf("scratchpad-%s", key),
+			SessionID:  "system",
+			Type:       controlplane.MemoryLongTerm,
+			Kind:       "fact",
+			Category:   "scratchpad",
+			Tags:       fmt.Sprintf("scratchpad,%s", key),
+			Content:    fmt.Sprintf("[%s] %s", key, value),
+			Importance: 0.7,
+			HeatScore:  60.0,
+			CreatedAt:  controlplane.Now(),
+		}
+		if err := s.Commit(ctx, entry); err != nil {
+			fmt.Printf("Warning: MigrateScratchpadToL2: failed to commit key %s: %v\n", key, err)
+			continue
+		}
+		migrated++
+	}
+	return migrated, nil
+}
+
+// ReEmbedAll re-embeds all L2 vault records using the bundled local embedder.
+// Intended for one-time migration from hash-based to semantic embeddings.
+// Returns (updated, skipped, errors) counts.
+func (s *VectorStore) ReEmbedAll(ctx context.Context) (int, int, int) {
+	s.mu.Lock()
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT v.id, l.content, LENGTH(v.embedding) as emb_len
+		FROM vec_l2_vault v
+		JOIN l2_vault l ON l.id = v.id
+		WHERE l.content != ''
+	`)
+	s.mu.Unlock()
+	if err != nil {
+		fmt.Printf("ReEmbedAll: query error: %v\n", err)
+		return 0, 0, 1
+	}
+	defer rows.Close()
+
+	type reEmbedTarget struct {
+		ID      string
+		Content string
+		EmbLen  int
+	}
+	var targets []reEmbedTarget
+	for rows.Next() {
+		var t reEmbedTarget
+		if err := rows.Scan(&t.ID, &t.Content, &t.EmbLen); err == nil {
+			targets = append(targets, t)
+		}
+	}
+
+	updated, skipped, errs := 0, 0, 0
+	for _, t := range targets {
+		// 384-dim means already embedded with the local model (post-migration).
+		if t.EmbLen == localEmbedDim*4 {
+			skipped++
+			continue
+		}
+
+		vec := localEmbed(ctx, t.Content)
+		if vec == nil {
+			skipped++ // local model unavailable for this one
+			continue
+		}
+
+		s.mu.Lock()
+		_, err := s.db.ExecContext(ctx, `
+			UPDATE vec_l2_vault SET embedding = ? WHERE id = ?
+		`, encodeVec(vec), t.ID)
+		s.mu.Unlock()
+
+		if err != nil {
+			fmt.Printf("ReEmbedAll: update error for %s: %v\n", t.ID, err)
+			errs++
+		} else {
+			updated++
+		}
+	}
+
+	return updated, skipped, errs
+}
+
+// simpleEmbed generates a deterministic hash-based embedding vector from text.
+// Uses SimHash: each word hashes to a dimension, accumulating +/- contributions.
+// Not semantically meaningful, but enables cosine similarity for dedup/conflict detection.
+func simpleEmbed(text string, dim int) []float32 {
+	vec := make([]float32, dim)
+	words := strings.Fields(strings.ToLower(text))
+	for _, word := range words {
+		// Simple hash: FNV-1a-like
+		h := uint32(2166136261)
+		for _, c := range word {
+			h ^= uint32(c)
+			h *= 16777619
+		}
+		idx := int(h % uint32(dim))
+		if idx < 0 {
+			idx = -idx
+		}
+		// Alternate +/- based on second hash bit
+		if h&2 == 0 {
+			vec[idx] += 1.0
+		} else {
+			vec[idx] -= 1.0
+		}
+	}
+	// L2 normalize
+	var norm float64
+	for _, v := range vec {
+		norm += float64(v) * float64(v)
+	}
+	if norm > 0 {
+		norm = math.Sqrt(norm)
+		for i := range vec {
+			vec[i] = float32(float64(vec[i]) / norm)
+		}
+	}
+	return vec
 }

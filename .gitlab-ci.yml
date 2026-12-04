@@ -10,6 +10,15 @@ stages:
 
 variables:
   GO_VERSION: "1.25"
+  # Cap Go build memory: the box has ~3GiB free; a parallel compile of this
+  # codebase peaks >3GiB and gets OOM-killed ("compile: signal: terminated").
+  # GOMEMLIMIT forces the GC to work harder; GOFLAGS -p=1 compiles serially.
+  GOMEMLIMIT: "2GiB"
+  GOFLAGS: "-p=1"
+  # Redirect Go caches into the project dir so the CI cache can persist them across
+  # runs (GOPATH/pkg/mod + GOCACHE live outside the project by default).
+  GOMODCACHE: "$CI_PROJECT_DIR/.gomodcache"
+  GOCACHE: "$CI_PROJECT_DIR/.gocache"
   HETZNER_HOST: "5.161.250.43"
   HETZNER_USER: "root"
   DEPLOY_DIR: "/opt/tormentnexus"
@@ -22,6 +31,17 @@ variables:
   before_script:
     - export VERSION=$(cat $VERSION_FILE | tr -d '[:space:]')
     - echo "Building version $VERSION"
+  # Persist Go module + build caches across runs so the Go jobs don't
+  # re-download/re-compile the whole dependency graph (~5min) each time. The
+  # caches are redirected into the project dir via GOMODCACHE/GOCACHE (see
+  # variables) so the cache can pick them up. Harmless for non-Go jobs (the
+  # paths are simply empty). key includes GO_VERSION so a version bump refreshes.
+  cache:
+    key: "gocache-$GO_VERSION"
+    paths:
+      - .gomodcache/
+      - .gocache/
+    policy: pull-push
 
 # ─── Build Stage ────────────────────────────────────────────
 
@@ -37,7 +57,7 @@ build-go-linux:
       go build -buildvcs=false
       -ldflags "-s -w -X main.Version=${VERSION}"
       -o ../bin/hypernexus-linux-amd64
-      ./cmd/tormentnexus
+      ./cmd/nexus
     - >
       CGO_ENABLED=0 GOOS=linux GOARCH=amd64
       go build -buildvcs=false
@@ -65,7 +85,7 @@ build-go-windows:
       go build -buildvcs=false
       -ldflags "-s -w -X main.Version=${VERSION} -H windowsgui"
       -o ../bin/hypernexus.exe
-      ./cmd/tormentnexus
+      ./cmd/nexus
     - >
       CGO_ENABLED=0 GOOS=windows GOARCH=amd64
       go build -buildvcs=false
@@ -92,13 +112,13 @@ build-go-darwin:
       go build -buildvcs=false
       -ldflags "-s -w -X main.Version=${VERSION}"
       -o ../bin/hypernexus-darwin-amd64
-      ./cmd/tormentnexus
+      ./cmd/nexus
     - >
       CGO_ENABLED=0 GOOS=darwin GOARCH=arm64
       go build -buildvcs=false
       -ldflags "-s -w -X main.Version=${VERSION}"
       -o ../bin/hypernexus-darwin-arm64
-      ./cmd/tormentnexus
+      ./cmd/nexus
   artifacts:
     paths:
       - bin/hypernexus-darwin-amd64
@@ -109,14 +129,18 @@ build-go-darwin:
 
 build-dashboard:
   stage: build
-  image: node:20-alpine
+  # Node 24: apps/nexus-extension requires engines.node >=22.12; node:20
+  # fails with ERR_PNPM_UNSUPPORTED_ENGINE. Node 24 matches the local dev toolchain.
+  image: node:24-alpine
+  before_script:
+    - npm install -g pnpm
   script:
+    - pnpm install --no-frozen-lockfile
     - cd apps/web
-    - npm ci --ignore-scripts
-    - npm run build
+    - pnpm run build
   artifacts:
     paths:
-      - apps/web/.next
+      - apps/web/.next-build
       - apps/web/out
     expire_in: 1 hour
   rules:
@@ -156,8 +180,10 @@ package-windows-installer:
     # Create ZIP archive
     - cd dist/windows
     - zip -r ../../hypernexus-windows-${VERSION}.zip .
-    # Also create standalone .exe (just the binary for direct download)
-    - cp bin/hypernexus.exe hypernexus-${VERSION}.exe
+    # Also create standalone .exe (just the binary for direct download).
+    # NOTE: we are already inside dist/windows, so use the local hypernexus.exe
+    # (copied above) — not bin/hypernexus.exe (which no longer resolves here).
+    - cp hypernexus.exe hypernexus-${VERSION}.exe
   artifacts:
     paths:
       - hypernexus-windows-${VERSION}.zip
@@ -330,9 +356,12 @@ healthcheck:
         exit 1
       fi
     - |
+      # cloud.hypernexus.site serves no /api/cloud/health (404 verified
+      # 2026-11-13 - that bad path failed every hourly scheduled run and
+      # flooded the owner inbox). The site root is the live health signal.
       CLOUD_URL="https://cloud.hypernexus.site"
       STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
-        "$CLOUD_URL/api/cloud/health")
+        "$CLOUD_URL/")
       if [ "$STATUS" != "200" ]; then
         echo "ERROR: cloud.hypernexus.site returned $STATUS"
         exit 1

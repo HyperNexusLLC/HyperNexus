@@ -67,6 +67,16 @@ func NewPairOrchestrator(consensus *ConsensusEngine) *PairOrchestrator {
 	}
 }
 
+// SetConsensus wires the consensus engine after construction. The HTTP
+// server builds the pair orchestrator before its consensus engine exists,
+// so without this the orchestrator kept a nil engine and RunTask panicked
+// at the consensus step.
+func (p *PairOrchestrator) SetConsensus(consensus *ConsensusEngine) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.Consensus = consensus
+}
+
 func (p *PairOrchestrator) SetEventBus(bus interface {
 	EmitEvent(eventType string, source string, payload interface{})
 }) {
@@ -144,6 +154,9 @@ func (p *PairOrchestrator) RunTask(ctx context.Context, task string) (*PairSessi
 			for _, m := range p.Squad { models = append(models, m.Provider+"/"+m.ModelID) }
 			p.mu.RUnlock()
 
+			if p.Consensus == nil {
+				return p.failSession(fmt.Errorf("consensus engine not configured"))
+			}
 			outcome, err := p.Consensus.Resolve(ctx, p.getLastHistory(), models)
 			if err != nil { return p.failSession(err) }
 

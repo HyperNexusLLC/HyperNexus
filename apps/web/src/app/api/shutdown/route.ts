@@ -1,8 +1,9 @@
+import { nexusEnv } from "@/lib/nexus-env";
 import { type NextRequest, NextResponse } from "next/server";
 
 export async function POST(request: NextRequest) {
 	try {
-		const TN_KERNEL = process.env.TORMENTNEXUS_TN_KERNEL_URL || "http://127.0.0.1:7778";
+		const TN_KERNEL = nexusEnv("TN_KERNEL_URL") || "http://127.0.0.1:7778";
 		const res = await fetch(`${TN_KERNEL}/api/shutdown`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },

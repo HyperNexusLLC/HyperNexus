@@ -24,16 +24,19 @@ if (!existsSync(versionFile)) {
 }
 const version = readFileSync(versionFile, 'utf8').trim();
 
-// All package.json paths that should be synced
+// All package.json / manifest paths that should be synced
 const patterns = [
   'packages/*/package.json',
   'apps/web/package.json',
-  'apps/tormentnexus-extension/package.json',
+  'apps/nexus-extension/package.json',
   'apps/vscode/package.json',
-  'apps/tormentnexus-extension/packages/*/package.json',
-  'apps/tormentnexus-extension/pages/*/package.json',
-  'apps/tormentnexus-extension/chrome-extension/package.json',
+  'apps/nexus-extension/packages/*/package.json',
+  'apps/nexus-extension/pages/*/package.json',
+  'apps/nexus-extension/chrome-extension/package.json',
   'cli/mcp-router-cli/package.json',
+  'extensions/vscode*/package.json',
+  'addons/copilot/plugin/hypernexus/plugin.json',
+  'addons/shared/hypernexus.manifest.json',
 ];
 
 let updated = 0;

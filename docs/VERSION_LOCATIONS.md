@@ -1,5 +1,7 @@
 # HyperNexus Version Number Locations
 
+> ⚠️ **VERSION NUMBERS STALE (2026-12-01)** — the version literals in this file (0.99.3 era) are outdated; the current version is in the root `VERSION` file (1.0.89). The location *list* is still useful; verify each against `VERSION` at bump time.
+
 This document tracks all locations where the HyperNexus version number is hardcoded or referenced. When performing a major version bump (like the `0.90.0` milestone), ensure all these locations are synchronized.
 # hypernexus Version Number Locations
 

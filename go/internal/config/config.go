@@ -76,7 +76,12 @@ func DefaultMainConfigDir() string {
 }
 
 func DefaultWorkspaceRoot() string {
-	if configured := os.Getenv("HYPERNEXUS_WORKSPACE_ROOT"); configured != "" {
+	configured := os.Getenv("HYPERNEXUS_WORKSPACE_ROOT")
+	if configured == "" {
+		// Backward-compat: some installs (older MiMoCode configs) set the legacy name.
+		configured = NexusEnv("WORKSPACE_ROOT")
+	}
+	if configured != "" {
 		return configured
 	}
 
@@ -84,8 +89,48 @@ func DefaultWorkspaceRoot() string {
 	if err != nil {
 		return "."
 	}
+	if isWorkspaceRoot(workingDir) {
+		return workingDir
+	}
+
+	// The watchdog/elevated launcher can start the kernel from an arbitrary
+	// cwd (observed: C:\WINDOWS\system32). Indexing that tree makes
+	// RepoGraph/codebase search answer about the OS instead of the project,
+	// so walk up from the executable for a real workspace before giving up.
+	if exe, exeErr := os.Executable(); exeErr == nil {
+		if found := findWorkspaceRootFrom(filepath.Dir(exe)); found != "" {
+			return found
+		}
+	}
 
 	return workingDir
+}
+
+// isWorkspaceRoot reports whether dir looks like the HyperNexus checkout:
+// a VERSION file alongside a .git entry (file or directory).
+func isWorkspaceRoot(dir string) bool {
+	fi, err := os.Stat(filepath.Join(dir, "VERSION"))
+	if err != nil || fi.IsDir() {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(dir, ".git"))
+	return err == nil
+}
+
+// findWorkspaceRootFrom walks up from start looking for a workspace root.
+func findWorkspaceRootFrom(start string) string {
+	dir := start
+	for range 8 {
+		if isWorkspaceRoot(dir) {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+	return ""
 }
 
 func (c Config) BaseURL() string {

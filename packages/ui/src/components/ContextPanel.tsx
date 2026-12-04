@@ -20,24 +20,24 @@ function normalizePinnedFiles(value: unknown): string[] {
 export function ContextPanel() {
     const [newFile, setNewFile] = useState('');
 
-    const contextQuery = trpc.tormentnexusContext.list.useQuery(undefined, {
+    const contextQuery = trpc.hypernexusContext.list.useQuery(undefined, {
         refetchInterval: 5000
     });
     const { data: rawPinnedFiles, refetch } = contextQuery;
     const pinnedFiles = normalizePinnedFiles(rawPinnedFiles);
 
-    const addMutation = trpc.tormentnexusContext.add.useMutation({
+    const addMutation = trpc.hypernexusContext.add.useMutation({
         onSuccess: () => {
             setNewFile('');
             refetch();
         }
     });
 
-    const removeMutation = trpc.tormentnexusContext.remove.useMutation({
+    const removeMutation = trpc.hypernexusContext.remove.useMutation({
         onSuccess: () => refetch()
     });
 
-    const clearMutation = trpc.tormentnexusContext.clear.useMutation({
+    const clearMutation = trpc.hypernexusContext.clear.useMutation({
         onSuccess: () => refetch()
     });
 

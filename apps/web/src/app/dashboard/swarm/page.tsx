@@ -185,7 +185,7 @@ function parseCommaSeparatedList(input: string): string[] {
 type DebateMode = "standard" | "adversarial";
 type DebateTopicType = "general" | "mission-plan";
 
-export function SwarmDashboardOverview() {
+function SwarmDashboardOverview() {
 	const [activeTab, setActiveTab] = useState<
 		| "swarm"
 		| "squads"

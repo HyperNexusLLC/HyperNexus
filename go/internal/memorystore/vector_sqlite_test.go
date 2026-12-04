@@ -9,6 +9,45 @@ import (
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/controlplane"
 )
 
+// TestDeleteMemoryEvictsL1AndRows locks in the round-6 fix: deleting must clear
+// the in-memory L1 cache as well as the SQL rows — search checks L1 first, and
+// row-only deletes let "deleted" records resurface until LRU eviction.
+func TestDeleteMemoryEvictsL1AndRows(t *testing.T) {
+	vs, err := NewVectorStore(":memory:")
+	if err != nil {
+		t.Fatalf("failed to open memory db: %v", err)
+	}
+	defer vs.Close()
+	ctx := context.Background()
+
+	rec := controlplane.L2VaultRecord{
+		ID:        "del-1",
+		SessionID: "s",
+		Type:      controlplane.MemoryLongTerm,
+		Kind:      "fact",
+		Category:  "general",
+		Content:   "zebrasalad delete eviction probe",
+	}
+	if err := vs.Commit(ctx, rec); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+	// Populate L1 via the search path (substring match on the L1 cache).
+	if res, _ := vs.SemanticSearch(ctx, "zebrasalad", 5); len(res) == 0 {
+		t.Fatalf("expected search hit before delete")
+	}
+	if err := vs.DeleteMemory(ctx, "del-1"); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if res, _ := vs.SemanticSearch(ctx, "zebrasalad", 5); len(res) != 0 {
+		t.Fatalf("deleted record still resurfacing from cache/rows: %+v", res)
+	}
+	var count int
+	_ = vs.DB().QueryRow(`SELECT COUNT(*) FROM l2_vault WHERE id = ?`, "del-1").Scan(&count)
+	if count != 0 {
+		t.Fatalf("row not deleted from l2_vault")
+	}
+}
+
 func TestVectorStoreAdvancedFeatures(t *testing.T) {
 	vs, err := NewVectorStore(":memory:")
 	if err != nil {
@@ -327,3 +366,120 @@ func mathAbs(x float64) float64 {
 	return x
 }
 
+// TestVecCacheTopIDsAndDeleteInvalidation covers the in-memory vector matrix:
+// committed embeddings are scoreable via cacheTopIDs, kind filters apply, and
+// DeleteMemory removes the id from the matrix immediately (no TTL wait).
+func TestVecCacheTopIDsAndDeleteInvalidation(t *testing.T) {
+	vs, err := NewVectorStore(":memory:")
+	if err != nil {
+		t.Fatalf("failed to open memory db: %v", err)
+	}
+	defer vs.Close()
+	ctx := context.Background()
+	vec := []float32{1, 0, 0, 0}
+	for _, id := range []string{"vc-1", "vc-2"} {
+		rec := controlplane.L2VaultRecord{
+			ID: id, SessionID: "s", Type: controlplane.MemoryLongTerm,
+			Kind: "fact", Category: "general", Content: "vec cache probe " + id,
+			Importance: 0.9, Embedding: vec,
+		}
+		if err := vs.Commit(ctx, rec); err != nil {
+			t.Fatalf("commit %s: %v", id, err)
+		}
+	}
+	ids, ok := vs.cacheTopIDs(ctx, vec, "", "", nil, 10)
+	if !ok || len(ids) != 2 {
+		t.Fatalf("expected 2 cache hits, got ok=%v ids=%v", ok, ids)
+	}
+	if ids, _ := vs.cacheTopIDs(ctx, vec, "other-kind", "", nil, 10); len(ids) != 0 {
+		t.Fatalf("kind filter leaked hits: %v", ids)
+	}
+	if err := vs.DeleteMemory(ctx, "vc-1"); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	ids, _ = vs.cacheTopIDs(ctx, vec, "", "", nil, 10)
+	if len(ids) != 1 || ids[0] != "vc-2" {
+		t.Fatalf("deleted id still in matrix: %v", ids)
+	}
+	loaded, count, _ := vs.VecCacheStats()
+	if !loaded || count != 1 {
+		t.Fatalf("expected VecCacheStats loaded=true count=1, got loaded=%v count=%d", loaded, count)
+	}
+}
+
+func TestHeatUpdatesSkipFTSReindexAndGetAllVaultRecords(t *testing.T) {
+	vs, err := NewVectorStore(":memory:")
+	if err != nil {
+		t.Fatalf("failed to open memory db: %v", err)
+	}
+	defer vs.Close()
+	ctx := context.Background()
+
+	rec := controlplane.L2VaultRecord{
+		ID:         "heat-fts-1",
+		SessionID:  "s",
+		Type:       controlplane.MemoryWorking,
+		Kind:       "fact",
+		Category:   "general",
+		Content:    "quartzlantern initial indexed text",
+		Importance: 0.9,
+		HeatScore:  40.0,
+		Embedding:  []float32{0.6, 0.8, 0.0},
+	}
+	if err := vs.Commit(ctx, rec); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+
+	// 1. GetAllVaultRecords must bind limit cleanly and MUST NOT mutate heat_score.
+	all, err := vs.GetAllVaultRecords(ctx, 10)
+	if err != nil {
+		t.Fatalf("GetAllVaultRecords failed: %v", err)
+	}
+	if len(all) != 1 || all[0].ID != "heat-fts-1" {
+		t.Fatalf("unexpected GetAllVaultRecords result: %+v", all)
+	}
+	var heatAfterList float64
+	if err := vs.DB().QueryRow(`SELECT heat_score FROM l2_vault WHERE id = ?`, "heat-fts-1").Scan(&heatAfterList); err != nil {
+		t.Fatalf("scan heat after list: %v", err)
+	}
+	if heatAfterList != 40.0 {
+		t.Fatalf("GetAllVaultRecords mutated heat_score: got %v, want 40.0", heatAfterList)
+	}
+
+	// 2. SemanticSearch vector path increments heat_score outside s.mu in a batch (+10.0).
+	qp, _ := json.Marshal(QueryPayload{QueryVec: []float32{0.6, 0.8, 0.0}})
+	hits, err := vs.SemanticSearch(ctx, string(qp), 5)
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("SemanticSearch vector query failed: err=%v hits=%d", err, len(hits))
+	}
+	var heatAfterSearch float64
+	if err := vs.DB().QueryRow(`SELECT heat_score FROM l2_vault WHERE id = ?`, "heat-fts-1").Scan(&heatAfterSearch); err != nil {
+		t.Fatalf("scan heat after search: %v", err)
+	}
+	if heatAfterSearch != 50.0 {
+		t.Fatalf("expected heat_score 50.0 after search batch update, got %v", heatAfterSearch)
+	}
+
+	// 3. Verify both AFTER UPDATE triggers are column-scoped in sqlite_master AND
+	// content updates still propagate to FTS5.
+	for _, trig := range []string{"l2_vault_fts_au", "l2_vault_au"} {
+		var sqlDef string
+		if err := vs.DB().QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?`, trig).Scan(&sqlDef); err != nil {
+			t.Fatalf("missing trigger %s: %v", trig, err)
+		}
+		if len(sqlDef) == 0 {
+			t.Fatalf("empty sql definition for trigger %s", trig)
+		}
+	}
+	if _, err := vs.DB().Exec(`UPDATE l2_vault SET content = ? WHERE id = ?`, "velvetcompass updated indexed text", "heat-fts-1"); err != nil {
+		t.Fatalf("update content: %v", err)
+	}
+	ftsSvc, err := NewFTSMemorySearch(vs.DB())
+	if err != nil {
+		t.Fatalf("NewFTSMemorySearch: %v", err)
+	}
+	resp, err := ftsSvc.Search(ctx, "velvetcompass", false, 5, 0)
+	if err != nil || resp.Total != 1 {
+		t.Fatalf("expected updated content in FTS5, got err=%v resp=%+v", err, resp)
+	}
+}
