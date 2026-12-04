@@ -87,6 +87,8 @@ Or use `start.bat` (Windows, launches services at `BelowNormal` priority) / `sta
 
 Core governance docs: `VISION.md`, `ROADMAP.md`, `TODO.md`, `DEPLOY.md`, `MEMORY.md`, `IDEAS.md`, `CHANGELOG.md`, `HANDOFF.md`, and `docs/SUBMODULES.md`. Where older assessment notes disagree with the code, believe the code.
 
+**Root is canonical.** Stale same-named shadows that lived under `docs/` are archived (not deleted) in [`docs/archive/duplicate-root-shadows-2026-12-03/`](docs/archive/duplicate-root-shadows-2026-12-03/) — see [`docs/archive/README.md`](docs/archive/README.md) for the explicit index, which also points at the preserved large-patch decision records (router-cleanup history in `CHANGELOG.md`/`MEMORY.md`/`HANDOFF.md`, consolidation and escaped-artifact cleanup entries).
+
 ## License
 
 The underlying open-core code is AGPL-3.0 (see `LICENSE`); commercial licensing for hosted/enterprise deployment is the purpose of this repository.
