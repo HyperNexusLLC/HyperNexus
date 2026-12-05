@@ -450,7 +450,28 @@ func getCompatRoute(procedurePath string, input map[string]any) string {
 	case "metrics.systemSnapshot":
 		return "/api/metrics/system-snapshot"
 	case "audit.list", "audit.query":
-		return "/api/audit"
+		// handleAuditQuery reads level/agentId/action/limit from the query
+		// string only — forward them, or tRPC callers silently get unfiltered
+		// results (same bug class as the memory.searchObservations fix).
+		q := url.Values{}
+		if input != nil {
+			if v, ok := input["level"].(string); ok && v != "" {
+				q.Set("level", v)
+			}
+			if v, ok := input["agentId"].(string); ok && v != "" {
+				q.Set("agentId", v)
+			}
+			if v, ok := input["action"].(string); ok && v != "" {
+				q.Set("action", v)
+			}
+			if v, ok := input["limit"].(float64); ok && v > 0 {
+				q.Set("limit", strconv.Itoa(int(v)))
+			}
+		}
+		if len(q) == 0 {
+			return "/api/audit"
+		}
+		return "/api/audit?" + q.Encode()
 	case "apiKeys.list":
 		return "/api/api-keys"
 	case "skills.list":
@@ -516,7 +537,21 @@ func getCompatRoute(procedurePath string, input map[string]any) string {
 	case "mcp.callTool":
 		return "/api/mcp/tools/call"
 	case "mcp.getToolSchema":
-		return "/api/mcp/tools/schema"
+		// handleMCPToolSchema accepts GET (tRPC queries arrive as GET); map the
+		// input into the query string it reads.
+		q := url.Values{}
+		if input != nil {
+			if v, ok := input["name"].(string); ok && v != "" {
+				q.Set("name", v)
+			}
+			if v, ok := input["serverName"].(string); ok && v != "" {
+				q.Set("serverName", v)
+			}
+		}
+		if len(q) == 0 {
+			return "/api/mcp/tools/schema"
+		}
+		return "/api/mcp/tools/schema?" + q.Encode()
 	case "mcp.getToolPreferences", "mcp.setToolPreferences":
 		return "/api/mcp/preferences"
 	case "mcp.getWorkingSet":
