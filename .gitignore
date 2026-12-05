@@ -557,3 +557,10 @@ apps/web/.next-build-locked-*/
 
 
 *.local-backup
+
+# Runtime state (never track)
+.juggler/
+.memory/
+.tormentnexus/session-*.json
+*.lock
+.tmp-pi-out.txt
