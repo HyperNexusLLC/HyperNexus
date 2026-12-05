@@ -1,9 +1,10 @@
-# HyperNexus (Freebuff reference)
+# HyperNexus control-plane overlay (harness-agnostic)
 
-> Installed by `addons/freebuff/install.mjs`. Source of truth lives in
-> `addons/freebuff/`; this copy is what Freebuff reads from `.agents/`.
+> Shared overlay for EVERY harness. Installed into `.agents/` by the harness
+> port installers (e.g. `addons/<harness>/install.mjs`); sources live in those
+> port dirs. Any harness that loads `.agents/` gets identical behavior.
 
-## HyperNexus Discipline (Freebuff prompt overlay)
+## HyperNexus Discipline (prompt overlay)
 
 Every turn in this workspace runs memory-first through the HyperNexus kernel
 (`http://127.0.0.1:7778`; MCP server `hypernexus`, 58 tools via stdio):
@@ -47,7 +48,10 @@ Command-skills: `/skill:hn-status` `/skill:hn-search` `/skill:hn-store`
 `/skill:hn-session` `/skill:hn-context` `/skill:hn-summary` `/skill:hn-tools`
 `/skill:hn-purge` `/skill:hn-plan` `/skill:hn-remember` `/skill:hn-restore`.
 
-### Meta model (subscription/OAuth)
+### Meta model (subscription/OAuth) — per-harness wiring reference
+
+> The wiring below names the freebuff port’s paths as the reference example;
+> other harnesses use the same flow with their own config dir and key helper.
 
 `/model` ships **Muse Spark 1.3** natively (paid-plan locked without a plan).
 The subscription path mints a Model API key live from pi OAuth
