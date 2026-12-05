@@ -5233,7 +5233,7 @@ type DiscoveryServerLike struct {
 // sampleValuePatterns are regex patterns that indicate placeholder/sample config values.
 var sampleValuePatterns = []*regexp.Regexp{
  regexp.MustCompile(`(?i)YOUR_[A-Z0-9_]+_HERE`),
- regexp.MustCompile(`(?i)postgres://user:password@localhost:5432/dbname`),
+ regexp.MustCompile(`(?i)postgres://<USER>:<PASSWORD>@localhost:5432/dbname`),
  regexp.MustCompile(`(?i)Bearer\s+YOUR_[A-Z0-9_]+_HERE`),
 }
 

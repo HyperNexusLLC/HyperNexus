@@ -555,3 +555,5 @@ apps/web/.next-build-locked-*/
 # Browser CDP profile (2.4GB, generated - never track)
 .hypernexus/edge-cdp-profile/
 
+
+*.local-backup
