@@ -1,0 +1,1 @@
+Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'watchdog\.py|trace-arm\.cjs|dashboard-watchdog' } | Select-Object ProcessId, Name, @{n='Cmd';e={$_.CommandLine.Substring(0, [Math]::Min(100, $_.CommandLine.Length))}} | Format-List
