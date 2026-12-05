@@ -8,9 +8,9 @@ The canonical open-source repo is **MDMAtk/TormentNexus**. This repository (unde
 
 ## Status
 
-- **Alpha, under active development.** Current version is tracked in [`VERSION`](VERSION) (`1.0.89` as of 2026-12-01). Backwards compatibility is not guaranteed; APIs and config formats change without notice.
-- **Engine state (verified 2026-12-01):** kernel v1.0.89 healthy, dashboard 102/102 smoke routes (self-healing deployment), 85 MCP tools / 22 servers, 40 harness integrations with every battery green, semantic memory search live, secure enclave (VRL-1) + enforce-mode auth proven.
-- **Proof surface live (2026-12-01):** the Session Replay flight recorder (`/dashboard/session-replay`, `GET /api/replay/*`) replays persisted tool calls, prompts and session summaries with the time-to-first-observation onboarding metric.
+- **Alpha, under active development.** Current version is tracked in [`VERSION`](VERSION) (`1.0.94` as of 2026-12-04). Backwards compatibility is not guaranteed; APIs and config formats change without notice.
+- **Engine state (verified 2026-12-04):** kernel v1.0.94 healthy (supervisor-managed, wedge-aware), dashboard 102/102 smoke routes, Go suite 46/46 packages, vitest 162/162, release gate green, A2A kernel contract K1-K6 complete + cross-implementation conformance 7/7 vs the AngelAgent reference, harness addon batteries 42/43 green (one in-flight lane migration pending). Semantic memory search, secure enclave (VRL-1) + enforce-mode auth proven.
+- **Proof surface live (2026-12-04):** the Session Replay flight recorder (`/dashboard/session-replay`, `GET /api/replay/*`, decision traces via trace-arm :7781) replays persisted tool calls, prompts and session summaries with the time-to-first-observation onboarding metric. Full verification record: `docs/ai/testing/2026-12-04-release-verification.md`.
 - Live proof of the routing/latency claims is **not yet closed** — see the TormentNexus README for the honest state of the benchmark work. Outreach is held until live proof and end-to-end Stripe billing settlement/webhook verification are complete.
 
 ## Pricing (internal source of truth: `docs/PRICING.md`, confirmed by Robert 2026-10-25)
