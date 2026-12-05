@@ -1919,6 +1919,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/memory/graph/cleanup", guard(s.handleMemoryGraphCleanup))
 	s.mux.HandleFunc("/dashboard", s.handleDashboard)
 	s.mux.HandleFunc("/api/memory/project/sync", s.handleProjectSync)
+	s.mux.HandleFunc("/api/memory/project/append", s.handleProjectAppend)
 	s.mux.HandleFunc("/api/memory/project/split", s.handleProjectSplit)
 	s.mux.HandleFunc("/api/memory/cold-archive", s.handleColdArchiveCount)
 	s.mux.HandleFunc("/api/memory/cold-archive/search", s.handleColdArchiveSearch)

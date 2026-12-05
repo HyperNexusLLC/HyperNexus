@@ -491,6 +491,80 @@ func (s *Server) handleProjectSync(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleProjectAppend writes ONE memory into a project's .memdb (git-tracked).
+// This is the WRITE-direction counterpart to project/sync (which IMPORTS
+// existing .memdb files into the vault): the pi extension's memory_store tool
+// promises "project .memdb (name)" and this endpoint is what actually fulfils
+// it. Fail-closed on unknown/hazardous project names (path traversal), and
+// idempotent by record id (the .memdb insert is INSERT OR IGNORE).
+func (s *Server) handleProjectAppend(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "use POST"})
+		return
+	}
+	var req struct {
+		Project string `json:"project"`
+		Record  struct {
+			ID         string  `json:"id"`
+			SessionID  string  `json:"session_id"`
+			Kind       string  `json:"memory_kind"`
+			Category   string  `json:"category"`
+			Tags       string  `json:"tags"`
+			Content    string  `json:"content"`
+			Importance float64 `json:"importance"`
+		} `json:"record"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	// Fail-closed path safety: the project name must be a single path segment.
+	// A name like ".." or "a/b" could otherwise redirect the write outside
+	// the workspace.
+	if req.Project == "" || req.Project != filepath.Base(req.Project) || strings.ContainsAny(req.Project, "/\\") || req.Project == "." || req.Project == ".." {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "unsafe or missing project name"})
+		return
+	}
+	if strings.TrimSpace(req.Record.Content) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "record.content is required"})
+		return
+	}
+	rec := controlplane.L2VaultRecord{
+		ID:         req.Record.ID,
+		SessionID:  req.Record.SessionID,
+		Kind:       req.Record.Kind,
+		Category:   req.Record.Category,
+		Tags:       req.Record.Tags,
+		Content:    req.Record.Content,
+		Importance: req.Record.Importance,
+	}
+	if rec.ID == "" {
+		rec.ID = fmt.Sprintf("mem-%d", time.Now().UnixNano())
+	}
+	if rec.Kind == "" {
+		rec.Kind = "fact"
+	}
+	// Resolve the project directory: the client sends the project DIRECTORY
+	// NAME (basename), so when it matches the workspace root's own basename
+	// the .memdb belongs at the workspace root itself — not a nested
+	// <root>/<same-name>/ subdir (which is what the first build produced).
+	projectDir := filepath.Join(s.cfg.WorkspaceRoot, req.Project)
+	if filepath.Base(s.cfg.WorkspaceRoot) == req.Project {
+		projectDir = s.cfg.WorkspaceRoot
+	}
+	pdb, err := memorystore.OpenProjectDB(filepath.Join(projectDir, ".memdb"))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	defer pdb.Close()
+	if err := pdb.Store(r.Context(), rec); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "path": pdb.Path(), "id": rec.ID})
+}
+
 func (s *Server) handleProjectSplit(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "use POST"})

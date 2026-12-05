@@ -65,6 +65,9 @@ async function tnFetch(
 	} catch {
 		// Never throw: return a graceful failed-response so tool code that checks
 		// res.ok / res.json() degrades cleanly instead of crashing the tool call.
+		// SAFETY: the fallback below is cast as Response but mimics only the members
+		// the never-throw contract exposes (ok/status/json/text); callers never
+		// dereference Response-only members on this fallback.
 		return {
 			ok: false,
 			status: 0,
@@ -816,14 +819,41 @@ export default function (pi: ExtensionAPI) {
 					content: [{ type: "text", text: `Failed: ${res.status}` }],
 					isError: true,
 				};
-			// If project specified, trigger a project memdb sync so the new memory is written to the .memdb
+			// Project .memdb: WRITE direction (vault -> .memdb) via /project/append,
+			// VERIFIED before claiming it. The old code fired /project/sync (the
+			// IMPORT direction) fire-and-forget and printed 'stored in project
+			// .memdb' regardless of outcome — the claim outran the mechanism.
+			let projectNote = "";
 			if (params.project) {
-				tnFetch("/api/memory/project/sync", { method: "POST" }).catch(() => {});
+				try {
+					const appendRes = await tnFetch(
+						"/api/memory/project/append",
+						{
+							method: "POST",
+							headers: { "Content-Type": "application/json" },
+							body: JSON.stringify({
+								project: params.project,
+								record: {
+									session_id: sessionFile,
+									memory_kind: params.category ?? "general",
+									category: params.category ?? "general",
+									tags: tags.join(","),
+									content: params.content,
+									importance: 0.5,
+								},
+							}),
+						},
+						signal,
+					);
+					const body = appendRes.ok ? await appendRes.json() : null;
+					projectNote = body?.success
+						? " and project .memdb (" + params.project + ")"
+						: " (project .memdb append FAILED: " + (body?.error ?? "HTTP " + appendRes.status) + " — vault entry stored)";
+				} catch (e) {
+					projectNote = " (project .memdb append FAILED: " + String(e) + " — vault entry stored)";
+				}
 			}
 			pi.events.emit("tn:memory_stored", { content: params.content, tags });
-			const projectNote = params.project
-				? ` and project .memdb (${params.project})`
-				: "";
 			return {
 				content: [
 					{ type: "text", text: `✅ Memory stored in L2 vault${projectNote}.` },
@@ -4239,7 +4269,7 @@ export default function (pi: ExtensionAPI) {
 				}),
 			),
 		}),
-		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
 			const mode = params.mode ?? "sync";
 
 			// Store task in L2 for the sub-agent to pick up
