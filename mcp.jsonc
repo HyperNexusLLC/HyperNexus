@@ -4,6 +4,7 @@
       "command": "node",
       "args": [
         "C:\\Users\\hyper\\workspace\\HyperNexus\\packages\\nexus-supervisor\\dist\\index.js"
+        "C:\\Users\\hyper\\workspace\\tormentnexus\\packages\\tormentnexus-supervisor\\dist\\index.js"
       ],
       "env": {
         "NODE_ENV": "production"
@@ -382,6 +383,8 @@
       "command": "uvx",
       "args": [
         "anyquery",
+      "command": "anyquery",
+      "args": [
         "mcp",
         "--stdio",
         "--database",
@@ -503,6 +506,8 @@
       "command": "uvx",
       "args": [
         "chunkhound",
+      "command": "chunkhound",
+      "args": [
         "mcp"
       ],
       "env": [],
@@ -528,6 +533,8 @@
       "command": "uvx",
       "args": [
         "semgrep",
+      "command": "semgrep",
+      "args": [
         "mcp"
       ],
       "env": [
@@ -672,6 +679,8 @@
         "-y",
         "yahoo-finance-mcp"
       ],
+      "command": "yahoo-finance-server",
+      "args": [],
       "env": [],
       "alwaysOn": true
     },
@@ -680,6 +689,8 @@
       "args": [
         "mcp-server-yfinance"
       ],
+      "command": "mcp-yfinance-server",
+      "args": [],
       "env": [],
       "alwaysOn": true
     },
@@ -728,6 +739,8 @@
       "args": [
         "imagesorcery-mcp"
       ],
+      "command": "imagesorcery-mcp",
+      "args": [],
       "env": [],
       "alwaysOn": true
     },
@@ -770,6 +783,7 @@
       "args": [
         "--from",
         "git+https://github.com/ortormentnexus/serena",
+        "--from git+https://github.com/ortormentnexus/serena",
         "serena",
         "start-mcp-server",
         "--context",

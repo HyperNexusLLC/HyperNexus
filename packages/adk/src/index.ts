@@ -1,6 +1,6 @@
-// @tormentnexus/adk — runtime-safe stubs with proper type/exports
-// Provides interfaces and const enums that @tormentnexus/core uses.
-// Real implementations live in @tormentnexus/core runtime.
+// @hypernexus/adk — runtime-safe stubs with proper type/exports
+// Provides interfaces and const enums that @hypernexus/core uses.
+// Real implementations live in @hypernexus/core runtime.
 
 // ── A2A Protocol Types ──────────────────────────────────────────────────────
 

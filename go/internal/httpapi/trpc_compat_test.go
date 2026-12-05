@@ -61,20 +61,31 @@ func TestGetCompatRouteLocalEquivalents(t *testing.T) {
 		"tormentnexusContext.add":    "/api/context/add",
 		"tormentnexusContext.remove": "/api/context/remove",
 		"tormentnexusContext.clear":  "/api/context/clear",
-		"memory.listContexts":       "/api/memory/contexts",
-		"memory.deleteContext":      "/api/memory/context/delete",
-		"symbols.list":              "/api/symbols",
-		"symbols.pin":               "/api/symbols/pin",
-		"symbols.unpin":             "/api/symbols/unpin",
-		"symbols.clear":             "/api/symbols/clear",
-		"skills.listLoaded":         "/api/skills/list-loaded",
-		"skills.create":             "/api/skills/create",
-		"skills.save":               "/api/skills/save",
-		"skills.load":               "/api/skills/load",
-		"skills.unload":             "/api/skills/unload",
-		"squad.getIndexerStatus":    "/api/squad/indexer/status",
-		"squad.toggleIndexer":       "/api/squad/indexer/toggle",
-		"squad.chat":                "/api/squad/chat",
+		"memory.listContexts":        "/api/memory/contexts",
+		"memory.deleteContext":       "/api/memory/context/delete",
+		"symbols.list":               "/api/symbols",
+		"symbols.pin":                "/api/symbols/pin",
+		"symbols.unpin":              "/api/symbols/unpin",
+		"symbols.clear":              "/api/symbols/clear",
+		"skills.listLoaded":          "/api/skills/list-loaded",
+		"skills.create":              "/api/skills/create",
+		"skills.save":                "/api/skills/save",
+		"skills.load":                "/api/skills/load",
+		"skills.unload":              "/api/skills/unload",
+		"squad.getIndexerStatus":     "/api/squad/indexer/status",
+		"squad.toggleIndexer":        "/api/squad/indexer/toggle",
+		"squad.chat":                 "/api/squad/chat",
+		// Round four (P2 sweep): handlers landed after the original pin.
+		"autoDev.startLoop":        "/api/autodev/start-loop",
+		"autoDev.cancelLoop":       "/api/autodev/cancel-loop",
+		"autoDev.getLoops":         "/api/autodev/loops",
+		"autoDev.clearCompleted":   "/api/autodev/clear-completed",
+		"policy.getRules":          "/api/policies",
+		"policy.updateRules":       "/api/policies/update",
+		"agent.chat":               "/api/agent/chat",
+		"agent.getSwarmTranscript": "/api/agent/swarm/transcript",
+		"swarm.startSwarm":         "/api/swarm/start",
+		"director.chat":            "/api/director/chat",
 	}
 	for proc, want := range cases {
 		if got := getCompatRoute(proc, nil); got != want {
@@ -96,10 +107,28 @@ func TestGetCompatRouteLocalEquivalents(t *testing.T) {
 	if got := getCompatRoute("mcp.searchTools", map[string]any{"query": "memory tools"}); got != "/api/mcp/tools/search?query=memory+tools" {
 		t.Errorf("getCompatRoute(mcp.searchTools) = %q", got)
 	}
-	// Procedures with no local equivalent stay unsupported on purpose.
-	for _, proc := range []string{"agent.chat", "council.runSession", "swarm.startSwarm"} {
+	// Procedures with no Go handler stay unsupported on purpose (streaming
+	// subscriptions and TS-era features without REST surfaces). The P2 client
+	// pass gives these honest-unavailable UI states.
+	for _, proc := range []string{"council.runSession", "agent.swarmEvents", "healer.subscribe", "policy.lockdown", "policy.unlock", "prompts.list", "prompts.save", "prompts.delete", "getTaskStatus", "indexingStatus"} {
 		if got := getCompatRoute(proc, nil); got != "" {
 			t.Errorf("getCompatRoute(%q) = %q, want unsupported", proc, got)
 		}
+	}
+}
+
+// Regression: audit.query silently dropped its filters (handleAuditQuery
+// reads only r.URL.Query() — tRPC callers got unfiltered results) and
+// mcp.getToolSchema arrived over GET with no params (405/-32603).
+func TestGetCompatRouteForwardsSearchFilters(t *testing.T) {
+	if got := getCompatRoute("audit.query", map[string]any{"level": "error", "agentId": "a1", "action": "EXECUTE_TOOL", "limit": 2.0}); got != "/api/audit?action=EXECUTE_TOOL&agentId=a1&level=error&limit=2" {
+		t.Errorf("getCompatRoute(audit.query) = %q", got)
+	}
+	if got := getCompatRoute("mcp.getToolSchema", map[string]any{"name": "search_tools", "serverName": "native"}); got != "/api/mcp/tools/schema?name=search_tools&serverName=native" {
+		t.Errorf("getCompatRoute(mcp.getToolSchema) = %q", got)
+	}
+	// Empty input keeps the bare route (the pinned mapping stays stable).
+	if got := getCompatRoute("audit.list", nil); got != "/api/audit" {
+		t.Errorf("getCompatRoute(audit.list, nil) = %q", got)
 	}
 }

@@ -2,6 +2,8 @@
 
 import React, { useState } from 'react';
 import { Card, CardHeader, CardTitle, CardContent, Badge, Button, ScrollArea } from "@hypernexus/ui";
+import { useState } from 'react';
+import { Card, CardHeader, CardTitle, CardContent, Badge, Button, ScrollArea } from "@tormentnexus/ui";
 import { Terminal, Play, Loader2, ChevronRight, Search, Trash2 } from "lucide-react";
 import { toast } from 'sonner';
 
@@ -110,7 +112,7 @@ export default function CommandDashboard() {
                     Command Center
                 </h1>
                 <p className="text-zinc-500 mt-2">
-                    Execute slash commands and inspect available command handlers registered with HyperNexus Core.
+                    Execute slash commands and inspect available command handlers registered with TormentNexus Core.
                 </p>
             </div>
 

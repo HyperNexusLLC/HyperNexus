@@ -2,17 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-	ExternalLink,
 	Rocket,
 	KeyRound,
-	PlugZap,
 	RefreshCw,
 	CheckCircle2,
 	XCircle,
-	Trash2,
-	ShieldCheck,
-	BarChart3,
-	Sparkles,
 	Terminal,
 	Bot,
 	Server,
@@ -26,7 +20,6 @@ import {
 	Card,
 	CardHeader,
 	CardTitle,
-	CardDescription,
 	CardContent,
 	Badge,
 	Button,
@@ -35,7 +28,7 @@ import {
 	TabsList,
 	TabsTrigger,
 	ScrollArea,
-} from "@tormentnexus/ui";
+} from "@hypernexus/ui";
 
 const JULES_API_KEY_STORAGE = "jules-api-key";
 const JULES_SYNC_LOG_STORAGE_KEY = "jules-session-sync-log-v1";
@@ -560,6 +553,7 @@ export default function CloudOrchestratorDashboardPage() {
 							) : (
 								<div className="flex items-center justify-center h-full text-zinc-500 text-sm">Click the OpenCode tab to load the autopilot panel</div>
 							)}
+							<iframe src={autopilotUrl} title="OpenCode Autopilot" className="w-full h-full border-none bg-black" allow="clipboard-read; clipboard-write" />
 						</div>
 					</TabsContent>
 

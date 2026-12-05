@@ -335,3 +335,19 @@ Discipline loop for multi-step work: **RECALL → DISCOVER → EXECUTE → PERSI
   is down (`curl -s http://127.0.0.1:7778/health` fails), say so in one sentence and
   continue with local tools — never mock state.
 <!-- hypernexus:end:grok -->
+
+---
+
+# Merged from main
+
+> **TormentNexus Advanced Agent Mandates:**
+> 2. **Codebase AST & Search**: Always analyze impact and dependencies using codebase analysis/AST/search tools (`tormentnexus__repograph_search`, `tormentnexus__repograph_find_references`) before modifying code.
+# AGENTS — TormentNexus Kernel & TormentNexus Contributor Guide
+6. Push commits to `origin` and `tormentnexus-upstream` remotes.
+| TormentNexus Go Kernel | 7778 | Authoritative native sidecar (HTTP API + tRPC) |
+- Source: `.pi/extensions/tormentnexus.ts`
+- Installed to `~/.pi/agent/extensions/tormentnexus.ts`
+- SKILL.md: `.codewhale/plugins/tormentnexus/skills/SKILL.md`
+- Plugin config: `.codewhale/plugins/tormentnexus/plugin.toml`
+  - Database directories: `.tormentnexus/`, `lancedb/`, `data/`
+- Model: meta/muse-spark-1.3-contributor (default) or meta/muse-wonder-1.0-contributor (opt-in via META_MODEL) via model_providers.meta (env_key MODEL_API_KEY).

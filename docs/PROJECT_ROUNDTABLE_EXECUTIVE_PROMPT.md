@@ -1,4 +1,5 @@
 # hypernexus Roundtable Executive Prompt
+# tormentnexus Roundtable Executive Prompt
 
 _Last updated: 2026-03-19_
 
@@ -9,6 +10,9 @@ Use this shorter prompt when you want fast, high-signal feedback from multiple m
 You are reviewing **hypernexus**, a local AI operations control plane for builders.
 
 hypernexus is **not** supposed to be a general chatbot product. Its credible kernel is:
+You are reviewing **tormentnexus**, a local AI operations control plane for builders.
+
+tormentnexus is **not** supposed to be a general chatbot product. Its credible kernel is:
 
 - MCP router / aggregation / tool inspection
 - provider fallback and billing/operator truthfulness
@@ -19,6 +23,7 @@ hypernexus is **not** supposed to be a general chatbot product. Its credible ker
 Current reality:
 
 - hypernexus already has a broad real dashboard and a substantial TypeScript monorepo runtime.
+- tormentnexus already has a broad real dashboard and a substantial TypeScript monorepo runtime.
 - Startup/readiness, MCP search/inspection, session supervision, billing/provider, and memory surfaces are all materially implemented.
 - The biggest risks are documentation drift, scope inflation, uneven maturity, and too many visible surfaces relative to the 1.0 trust story.
 - The two most important still-open release-sensitive areas are:
@@ -30,6 +35,7 @@ Important: do **not** recommend full parity with every adjacent tool before 1.0.
 ## Your task
 
 Give the best realistic recommendation for how hypernexus should evolve from here into a dependable, shippable product.
+Give the best realistic recommendation for how tormentnexus should evolve from here into a dependable, shippable product.
 
 Optimize for:
 
@@ -44,6 +50,9 @@ Optimize for:
 1. What is the smallest compelling 1.0 for hypernexus?
 2. What should hypernexus protect as its kernel?
 3. What should hypernexus stop pretending to be right now?
+1. What is the smallest compelling 1.0 for tormentnexus?
+2. What should tormentnexus protect as its kernel?
+3. What should tormentnexus stop pretending to be right now?
 4. What should move to 1.5 or 2.0?
 5. What are the next 3 to 6 slices?
 6. What are the top risks from here?

@@ -483,3 +483,60 @@ func TestHeatUpdatesSkipFTSReindexAndGetAllVaultRecords(t *testing.T) {
 		t.Fatalf("expected updated content in FTS5, got err=%v resp=%+v", err, resp)
 	}
 }
+
+// TestTurnEchoRankPenalty locks in the curated-over-echoes ranking: harvested
+// conversation turns/tool-results (tags system:turn / system:tool_result) must
+// rank below curated memories of equal relevance so the context harvester's
+// turn echoes cannot crowd out facts and decisions in mixed searches.
+func TestTurnEchoRankPenalty(t *testing.T) {
+	if !isTurnEchoTags("system:turn,turn:9") || !isTurnEchoTags("foo,system:tool_result") {
+		t.Fatalf("isTurnEchoTags missed harvest tags")
+	}
+	if isTurnEchoTags("project:test,pattern:build") {
+		t.Fatalf("isTurnEchoTags false positive on curated tags")
+	}
+
+	vs, err := NewVectorStore(":memory:")
+	if err != nil {
+		t.Fatalf("failed to open memory db: %v", err)
+	}
+	defer vs.Close()
+	ctx := context.Background()
+
+	// Identical content, different tags: raw relevance is identical, so any
+	// ordering difference is the demotion at work.
+	content := "quaggaflux kernel swap recovery procedure notes"
+	echo := controlplane.L2VaultRecord{
+		ID: "echo-1", SessionID: "s", Type: controlplane.MemoryWorking,
+		Kind: "observation", Category: "session", Tags: "system:turn,turn:9",
+		Content: content,
+	}
+	curated := controlplane.L2VaultRecord{
+		ID: "curated-1", SessionID: "s", Type: controlplane.MemoryLongTerm,
+		Kind: "fact", Category: "general", Tags: "project:test",
+		Content: content,
+	}
+	if err := vs.Commit(ctx, echo); err != nil {
+		t.Fatalf("commit echo: %v", err)
+	}
+	if err := vs.Commit(ctx, curated); err != nil {
+		t.Fatalf("commit curated: %v", err)
+	}
+
+	res, _ := vs.SemanticSearch(ctx, "quaggaflux kernel swap recovery", 5)
+	if len(res) < 2 {
+		t.Fatalf("expected both records back, got %d", len(res))
+	}
+	if res[0].ID != "curated-1" {
+		t.Fatalf("curated record ranked %q first; turn-echo demotion not applied: %+v", res[0].ID, res)
+	}
+	foundEcho := false
+	for _, r := range res {
+		if r.ID == "echo-1" {
+			foundEcho = true
+		}
+	}
+	if !foundEcho {
+		t.Fatalf("turn echo lost entirely — demotion must keep records recallable: %+v", res)
+	}
+}

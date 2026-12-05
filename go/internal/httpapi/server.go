@@ -1409,6 +1409,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/sessions/supervisor/heartbeat", s.handleSupervisorSessionHeartbeat)
 	s.mux.HandleFunc("/api/sessions/supervisor/restore", s.handleSupervisorSessionRestore)
 	s.mux.HandleFunc("/api/sessions/supervisor/restore-imported", s.handleSupervisorSessionRestoreImported)
+	s.registerSessionObservatoryRoutes()
 	s.mux.HandleFunc("/api/sessions/imported/list", s.handleImportedSessionList)
 	s.mux.HandleFunc("/api/sessions/imported/get", s.handleImportedSessionGet)
 	s.mux.HandleFunc("/api/sessions/imported/scan", s.handleImportedSessionScan)
@@ -3941,19 +3942,30 @@ func (s *Server) handleMCPToolAdvertisements(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) handleMCPToolSchema(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
+	var payload map[string]any
+	switch r.Method {
+	case http.MethodPost:
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"success": false,
+				"error":   "invalid JSON body",
+			})
+			return
+		}
+	case http.MethodGet:
+		// tRPC queries arrive as GET (the compat bridge forwards the client's
+		// method); map the query params into the payload shape.
+		payload = map[string]any{}
+		if name := strings.TrimSpace(r.URL.Query().Get("name")); name != "" {
+			payload["name"] = name
+		}
+		if serverName := strings.TrimSpace(r.URL.Query().Get("serverName")); serverName != "" {
+			payload["serverName"] = serverName
+		}
+	default:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{
 			"success": false,
 			"error":   "method not allowed",
-		})
-		return
-	}
-
-	var payload map[string]any
-	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"success": false,
-			"error":   "invalid JSON body",
 		})
 		return
 	}

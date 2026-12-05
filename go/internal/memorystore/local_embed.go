@@ -6,12 +6,15 @@ import (
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/knights-analytics/hugot"
+	"github.com/knights-analytics/hugot/options"
 	"github.com/knights-analytics/hugot/pipelines"
 )
 
@@ -165,7 +168,7 @@ func ensureLocalEmbedder() error {
 		return localEmbedErr
 	}
 
-	session, err := hugot.NewGoSession()
+	session, err := hugot.NewGoSession(options.WithIntraOpNumThreads(embedIntraOpThreads()))
 	if err != nil {
 		localEmbedErr = fmt.Errorf("hugot session: %w", err)
 		return localEmbedErr
@@ -192,9 +195,85 @@ func ensureLocalEmbedder() error {
 	return nil
 }
 
-// localEmbed returns a localEmbedDim semantic embedding for text, or nil when
-// the bundled model is unavailable — the caller then falls back to simpleEmbed.
-func localEmbed(ctx context.Context, text string) []float32 {
+// embedIntraOpThreads caps ONNX intra-op parallelism so a backlog of
+// embeddings can never saturate every core and starve the HTTP server.
+// Override with HYPERNEXUS_EMBED_THREADS.
+func embedIntraOpThreads() int {
+	if v := os.Getenv("HYPERNEXUS_EMBED_THREADS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	if n := runtime.NumCPU(); n < 2 {
+		return 1
+	}
+	return 2
+}
+
+// ── Bounded embed queue ──────────────────────────────────────────────────────
+// ONNX inference is serialized on localEmbedMu (hugot pipelines are not
+// concurrency-safe) and each RunPipeline is CPU-heavy. The previous design
+// spawned one goroutine per embed request and let them pile up behind the
+// mutex: during bursts (every harvested turn writes a memory) back-to-back
+// inferences starved the whole kernel and even trivial HTTP routes measured
+// hundreds of ms. This queue bounds the backlog: synchronous callers
+// (search queries) run on a priority lane so they never wait behind a pile
+// of write-path embeds, and saturated background writes fall back to the
+// cheap hash embedding instead of queueing without limit.
+
+const (
+	embedPrioQueueSize = 64
+	embedBgQueueSize   = 256
+)
+
+type embedJob struct {
+	text   string
+	result chan []float32  // optional: synchronous caller waits here
+	onDone func([]float32) // optional: async completion hook
+}
+
+var (
+	embedPrioQ      = make(chan embedJob, embedPrioQueueSize)
+	embedBgQ        = make(chan embedJob, embedBgQueueSize)
+	embedWorkerOnce sync.Once
+)
+
+func startEmbedWorker() {
+	embedWorkerOnce.Do(func() {
+		go func() {
+			for {
+				// Priority first: synchronous callers must never wait behind
+				// a backlog of background writes.
+				select {
+				case j := <-embedPrioQ:
+					j.run()
+					continue
+				default:
+				}
+				select {
+				case j := <-embedPrioQ:
+					j.run()
+				case j := <-embedBgQ:
+					j.run()
+				}
+			}
+		}()
+	})
+}
+
+func (j embedJob) run() {
+	vec := computeEmbed(j.text)
+	if j.result != nil {
+		j.result <- vec
+	}
+	if j.onDone != nil {
+		j.onDone(vec)
+	}
+}
+
+// computeEmbed is the cache-aware embedding core. Inference runs under
+// localEmbedMu because hugot pipelines are not concurrency-safe.
+func computeEmbed(text string) []float32 {
 	if err := ensureLocalEmbedder(); err != nil || localEmbedPipe == nil {
 		return nil
 	}
@@ -202,37 +281,68 @@ func localEmbed(ctx context.Context, text string) []float32 {
 	if cached := embedCacheGet(cacheKey); cached != nil {
 		return cached
 	}
+	localEmbedMu.Lock()
+	defer localEmbedMu.Unlock()
+	out, err := localEmbedPipe.RunPipeline([]string{text})
+	if err != nil {
+		return nil
+	}
+	if len(out.Embeddings) == 0 || len(out.Embeddings[0]) == 0 {
+		return nil
+	}
+	embedCachePut(cacheKey, out.Embeddings[0])
+	return out.Embeddings[0]
+}
+
+// tryQueueEmbed queues a fire-and-forget background embedding. onDone runs on
+// the worker goroutine (or inline on a cache hit — it must be safe to call
+// without holding the VectorStore's main mutex). Returns false when the model
+// is unavailable or the backlog is full so the caller can degrade to its own
+// cheap fallback immediately.
+func tryQueueEmbed(text string, onDone func([]float32)) bool {
+	if err := ensureLocalEmbedder(); err != nil || localEmbedPipe == nil {
+		return false
+	}
+	if cached := embedCacheGet(embedCacheKey(text)); cached != nil {
+		onDone(cached)
+		return true
+	}
+	startEmbedWorker()
+	select {
+	case embedBgQ <- embedJob{text: text, onDone: onDone}:
+		return true
+	default:
+		return false
+	}
+}
+
+// localEmbed returns a localEmbedDim semantic embedding for text, or nil when
+// the bundled model is unavailable — the caller then falls back to simpleEmbed.
+// Synchronous callers run through the priority lane; ctx bounds the wait (a
+// timed-out job still completes in the background and warms the cache).
+func localEmbed(ctx context.Context, text string) []float32 {
+	if err := ensureLocalEmbedder(); err != nil || localEmbedPipe == nil {
+		return nil
+	}
+	if cached := embedCacheGet(embedCacheKey(text)); cached != nil {
+		return cached
+	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
-
-	type result struct {
-		vec []float32
-		err error
-	}
-	ch := make(chan result, 1)
-	go func() {
-		localEmbedMu.Lock()
-		defer localEmbedMu.Unlock()
-		out, err := localEmbedPipe.RunPipeline([]string{text})
-		if err != nil {
-			ch <- result{err: err}
-			return
-		}
-		if len(out.Embeddings) == 0 || len(out.Embeddings[0]) == 0 {
-			ch <- result{err: fmt.Errorf("empty embedding output")}
-			return
-		}
-		ch <- result{vec: out.Embeddings[0]}
-	}()
-
+	startEmbedWorker()
+	job := embedJob{text: text, result: make(chan []float32, 1)}
 	select {
-	case r := <-ch:
-		if r.err != nil || len(r.vec) == 0 {
+	case embedPrioQ <- job:
+	case <-ctx.Done():
+		return nil
+	}
+	select {
+	case vec := <-job.result:
+		if len(vec) == 0 {
 			return nil
 		}
-		embedCachePut(cacheKey, r.vec)
-		return r.vec
+		return vec
 	case <-ctx.Done():
 		return nil
 	}

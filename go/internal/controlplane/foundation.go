@@ -44,6 +44,14 @@ const (
 	MemoryArchive   MemoryType = "archive"   // L3 Cold storage
 )
 
+// MemoryCategory distinguishes the kind of knowledge stored
+// Based on LangMem's three-tier memory and Hindsight's biomimetic model
+const (
+	CategorySemantic   = "semantic"   // Facts, knowledge, general information
+	CategoryEpisodic   = "episodic"   // Specific interaction memories, events
+	CategoryProcedural = "procedural" // How-to knowledge, patterns, workflows
+)
+
 // L2Relation represents GraphRAG semantic/structural edges between memories.
 type L2Relation struct {
 	SourceID     string  `json:"source_id"`

@@ -2,6 +2,7 @@
 
 ## Why this note exists
 This captures implementation patterns from external MCP ecosystem projects and maps them to hypernexus P0 catalog/validation work.
+This captures implementation patterns from external MCP ecosystem projects and maps them to tormentnexus P0 catalog/validation work.
 
 ## External patterns worth adopting
 
@@ -11,6 +12,7 @@ Observed in MCPProxy docs:
 - consistent per-server shape: `name`, `command/url`, `args`, `env`, `enabled`, optional OAuth, optional isolation
 
 Adopt in hypernexus:
+Adopt in tormentnexus:
 - canonical normalized shape per published server variant
 - transport and auth modeled independently from install method
 
@@ -22,6 +24,7 @@ Observed in MCPProxy docker isolation:
 - security hardening knobs (`network_mode`, capability dropping)
 
 Adopt in hypernexus:
+Adopt in tormentnexus:
 - validation harness should support isolation profiles
 - classify results by profile (`native`, `isolated`, `network-none`)
 
@@ -30,6 +33,7 @@ Observed in MCPProxy quarantine model:
 - newly added servers may start in quarantined state
 
 Adopt in hypernexus:
+Adopt in tormentnexus:
 - published catalog state machine includes non-promoted state before installability claims
 - optional manual review gate for risky auth/execution patterns
 
@@ -41,16 +45,19 @@ Observed in MCPProxy sensitive-data docs:
 - compliance export flows
 
 Adopt in hypernexus:
+Adopt in tormentnexus:
 - validation run logs should store detections as redacted findings, not raw secrets
 - add severity-based badge/warnings in catalog UI
 
 ### 5) Namespace + endpoint composition model
 Observed in HyperNexus and MCPHub:
+Observed in TormentNexus and MCPHub:
 - group servers into namespaces/groups
 - expose unified endpoint and scoped endpoints
 - selective tool curation per namespace
 
 Adopt in hypernexus:
+Adopt in tormentnexus:
 - config recipes should support grouping/composition metadata
 - published catalog should track if a server is best used standalone vs grouped
 
@@ -62,6 +69,10 @@ Adopt in hypernexus:
 - operator flow should include optional safe defaults for tool exposure when first enabling a server
 
 ## Proposed hypernexus data model additions (P0)
+Adopt in tormentnexus:
+- operator flow should include optional safe defaults for tool exposure when first enabling a server
+
+## Proposed tormentnexus data model additions (P0)
 
 1. `published_mcp_servers`
 - canonical_id, display_name, normalized_transport, install_method, auth_model

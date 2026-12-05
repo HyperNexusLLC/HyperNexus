@@ -22,7 +22,8 @@ const HANDLER = "go/internal/httpapi/trpc_handler.go";
 const STALE = {
 	"tormentnexusContext.list": "hypernexusContext.list -> /api/context/list",
 	"tormentnexusContext.add": "hypernexusContext.add -> /api/context/add",
-	"tormentnexusContext.remove": "hypernexusContext.remove -> /api/context/remove",
+	"tormentnexusContext.remove":
+		"hypernexusContext.remove -> /api/context/remove",
 	"tormentnexusContext.clear": "hypernexusContext.clear -> /api/context/clear",
 };
 
@@ -35,9 +36,15 @@ for (const dir of [WEB, PKG_UI]) {
 			if (e.isDirectory()) walk(p);
 			else if (/\.(ts|tsx)$/.test(e.name)) {
 				const src = fs.readFileSync(p, "utf8");
-				for (const m of src.matchAll(/\btrpc\.([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)/g)) {
+				for (const m of src.matchAll(
+					/\btrpc\.([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)/g,
+				)) {
 					const name = m[2];
-					if (/^(useQuery|useMutation|useSubscription|useInfiniteQuery)$/.test(name)) {
+					if (
+						/^(useQuery|useMutation|useSubscription|useInfiniteQuery)$/.test(
+							name,
+						)
+					) {
 						// trpc.<proc>.useQuery — the procedure is the first segment
 						const proc = m[1];
 						if (!procs.has(proc)) procs.set(proc, new Set());
@@ -66,7 +73,8 @@ for (const line of handler.split(String.fromCharCode(10))) {
 
 // 3. Classify. Demo-path heuristic: home view, its sections, session-replay,
 //    shared components the home header renders.
-const DEMO_PATH = /dashboard-(home|consolidated|memory|system-recovery|workflow)|DashboardHomeClient|session-replay|ConnectionStatus|StreamStatus|HealthDashboard|MetricsPage|PulsePage|SkillsPage|WorkflowsPage|SecurityPage|AuditDashboard|CognitiveBrainDashboard|HealerDashboard|IndexingStatus|SuggestionsPanel/;
+const DEMO_PATH =
+	/dashboard-(home|consolidated|memory|system-recovery|workflow)|DashboardHomeClient|session-replay|ConnectionStatus|StreamStatus|HealthDashboard|MetricsPage|PulsePage|SkillsPage|WorkflowsPage|SecurityPage|AuditDashboard|CognitiveBrainDashboard|HealerDashboard|IndexingStatus|SuggestionsPanel/;
 const buckets = { supported: [], stale: [], demoBreak: [], otherBreak: [] };
 for (const [proc, files] of [...procs.entries()].sort()) {
 	const rec = { proc, files: [...files] };
@@ -82,14 +90,22 @@ for (const [proc, files] of [...procs.entries()].sort()) {
 	}
 }
 
-console.log(`procedures referenced: ${procs.size}  | kernel table: ${supported.size}`);
+console.log(
+	`procedures referenced: ${procs.size}  | kernel table: ${supported.size}`,
+);
 console.log(`\n✅ supported:        ${buckets.supported.length}`);
-console.log(`\n🟥 STALE pre-rename (bugs — fix regardless): ${buckets.stale.length}`);
+console.log(
+	`\n🟥 STALE pre-rename (bugs — fix regardless): ${buckets.stale.length}`,
+);
 for (const r of buckets.stale) console.log(`   ${r.proc}  ->  ${r.fix}`);
-console.log(`\n🎯 DEMO-PATH BREAKS (fix first — a prospect can hit these): ${buckets.demoBreak.length}`);
+console.log(
+	`\n🎯 DEMO-PATH BREAKS (fix first — a prospect can hit these): ${buckets.demoBreak.length}`,
+);
 for (const r of buckets.demoBreak) {
 	console.log(`   ✗ ${r.proc}`);
 	for (const f of r.files.slice(0, 3)) console.log(`       ${f}`);
 }
-console.log(`\n💤 non-demo breaks (cut-list / legacy pages — honest-unavailable or later): ${buckets.otherBreak.length}`);
+console.log(
+	`\n💤 non-demo breaks (cut-list / legacy pages — honest-unavailable or later): ${buckets.otherBreak.length}`,
+);
 for (const r of buckets.otherBreak) console.log(`   ✗ ${r.proc}`);

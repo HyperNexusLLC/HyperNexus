@@ -13,6 +13,7 @@ import {
 	Sparkles,
 	Terminal,
 } from "lucide-react";
+import { Card, CardHeader, CardTitle, CardContent } from "@hypernexus/ui";
 import { Card, CardHeader, CardTitle, CardContent } from "@tormentnexus/ui";
 
 const CLAUDE_CHROME_KEY_STORAGE = "claude-chrome-extension-key";

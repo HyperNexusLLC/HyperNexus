@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { ComponentType } from 'react';
 import Link from 'next/link';
+import { Card, CardContent, CardHeader, CardTitle } from '@hypernexus/ui';
 import { Card, CardContent, CardHeader, CardTitle } from '@tormentnexus/ui';
 import { Bot, Cable, Check, Copy, ExternalLink, FolderCode, Globe, Loader2, Puzzle, Settings2, Sparkles, TerminalSquare } from 'lucide-react';
 import { toast } from 'sonner';
@@ -57,6 +58,9 @@ export default function IntegrationsDashboard() {
     const startupStatusQuery = useStartupStatus(10000);
     const browserStatusQuery = useBrowserStatus(5000);
     const syncTargetsQuery = mcpServersClient.syncTargets.useQuery(undefined, { retry: false });
+    const startupStatusQuery = trpc.startupStatus.useQuery(undefined, { refetchInterval: 10000 });
+    const browserStatusQuery = trpc.browser.status.useQuery(undefined, { refetchInterval: 5000 });
+    const syncTargetsQuery = mcpServersClient.syncTargets.useQuery();
     const cliDetectionsQuery = toolsClient?.detectCliHarnesses?.useQuery
         ? toolsClient.detectCliHarnesses.useQuery()
         : ({ data: [], isLoading: false } as { data: []; isLoading: boolean });

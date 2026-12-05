@@ -9,11 +9,21 @@ The project has stabilized under a dual-brand **AI HyperNexus** architecture:
 ### 2. Architectural Paradigm: The Modular Monolith
 The system enforces a strict "Source of Truth" hierarchy:
 - **HyperNexus Kernel (Go):** Absolute authority for orchestration, L1/L2 memory, high-performance BM25/Cosine ranking, and Model Context Protocol (MCP) synchronization. All logic resides in \`go/internal/\`.
+### 1. Core Identity: TormentNexus & TormentNexus
+The project has stabilized under a dual-brand **AI TormentNexus** architecture:
+- **TormentNexus (The Kernel):** The underlying coordination engine written in Go. It manages the "Operating System" layer for AI, including active memory, semantic tool routing, and multi-model orchestration.
+- **TormentNexus (The Product):** The flagship developer-facing autonomous coding runtime and observation dashboard powered by the TormentNexus kernel.
+- **The Philosophy:** Treats AI models as ephemeral **compute resources** and tools as **peripheral drivers**. TormentNexus serves as the deterministic management layer that optimizes context windows, minimizes cost, and ensures execution reliability.
+
+### 2. Architectural Paradigm: The Modular Monolith
+The system enforces a strict "Source of Truth" hierarchy:
+- **TormentNexus Kernel (Go):** Absolute authority for orchestration, L1/L2 memory, high-performance BM25/Cosine ranking, and Model Context Protocol (MCP) synchronization. All logic resides in \`go/internal/\`.
 - **Control Plane (TypeScript/Next.js):** The "Observation Deck" responsible for visual state representation, dashboard visualization, and high-level agent session management. It bridges requests to the Go sidecar via tRPC and REST APIs.
 - **Database:** Standardized on **SQLite with sqlite-vec**. No external dependencies (Postgres, Redis) are permitted to maintain a "local-first," portable footprint.
 
 ### 3. Active Memory Substrate: Biological Tiering
 HyperNexus implements a tiered memory system designed to mimic biological relevance:
+TormentNexus implements a tiered memory system designed to mimic biological relevance:
 - **Tiers:** L1 (Working Scratchpad/Ephemeral), L2 (Long-Term Vault/Persistent), and L3 (Cold Archive).
 - **Heat-Based Tiering (0-100):** Every memory tracks its "temperature." Functional utility (access or success) increases Heat.
 - **Exponential Decay:** Heat decays over time with a 24-hour half-life ($\approx$ 0.0288 per hour) to keep the working context lean.
@@ -22,6 +32,7 @@ HyperNexus implements a tiered memory system designed to mimic biological releva
 
 ### 4. Progressive Disclosure: Context Hygiene
 To prevent "Context Blowout" and minimize token usage, HyperNexus employs semantic asset discovery:
+To prevent "Context Blowout" and minimize token usage, TormentNexus employs semantic asset discovery:
 - **Ranked Discovery:** Tools and "Skills" (runbooks) are ranked using BM25 and Cosine similarity against the \`activeGoal\`.
 - **Pre-loading:** High-confidence assets are silently auto-loaded into the model's context before explicit requests.
 - **Token Budgeting:** Strict soft caps are enforced for the L1 Scratchpad to ensure model stability and responsiveness.
@@ -34,6 +45,7 @@ The system features a self-verifying "Immune System" known as **The Healer**:
 
 ### 6. Fleet Orchestration: Collective Intelligence
 The kernel supports managing multiple concurrent HyperNexus sessions:
+The kernel supports managing multiple concurrent TormentNexus sessions:
 - **Fleet Manager:** Tracks active session PIDs and health in real-time.
 - **Traffic Observer:** Passively harvests technical facts and lessons learned from A2A (Agent-to-Agent) signals.
 - **Shared Memory:** Technical discoveries in one session are automatically indexed in the L2 Vault and shared globally across the local fleet.
@@ -51,6 +63,11 @@ The kernel supports managing multiple concurrent HyperNexus sessions:
 ### 3. Core Architectural Patterns
 - **Kernel/Control Plane Split:**
     - **Kernel:** Deterministic execution, memory, and routing (being migrated toward `go/` and `@hypernexus/kernel`).
+*   **TormentNexus Implementation:** Build `tormentnexus-tool-registry` to index all discovered MCP servers, embed schemas using SQLite Vector Search, and inject only the 3-5 most relevant tools per query.
+
+### 3. Core Architectural Patterns
+- **Kernel/Control Plane Split:**
+    - **Kernel:** Deterministic execution, memory, and routing (being migrated toward `go/` and `@tormentnexus/kernel`).
     - **Control Plane:** Dashboards, session management, and operator UI (`apps/web`, `packages/core`).
 - **Active Memory Substrate:**
     - **Heat-Based Tiering:** Entries have a `heat_score` (0-100). Utility increases heat; time causes exponential decay (24h half-life).
@@ -84,6 +101,15 @@ The project has evolved from its origin as "HyperNexus" into a dual-brand archit
 - **HyperNexus:** The flagship, autonomous developer-facing coding product powered by the HyperNexus kernel.
 
 The "AI HyperNexus" model treats AI models as compute resources and tools as peripheral drivers, with HyperNexus acting as the management layer that optimizes model selection, context management, and execution loops.
+2.  **Fleet Management:** Extending TormentNexus to manage multiple concurrent "TormentNexus" sessions with shared organizational memory.
+3.  **Assimilation:** Systematically migrating high-performance logic (ranking, sync, memory) from TypeScript into the native Go kernel.
+
+### 1. Identity & Vision: The AI TormentNexus
+The project has evolved from its origin as "TormentNexus" into a dual-brand architectural vision:
+- **TormentNexus:** The underlying coordination kernel or "AI TormentNexus." It manages active memory, tool routing, and orchestration.
+- **TormentNexus:** The flagship, autonomous developer-facing coding product powered by the TormentNexus kernel.
+
+The "AI TormentNexus" model treats AI models as compute resources and tools as peripheral drivers, with TormentNexus acting as the management layer that optimizes model selection, context management, and execution loops.
 
 ### 2. Current State (v1.0.0-alpha.56)
 The project is currently in the transition between **Phase 1 (Active Memory)** and **Phase 2 (Autonomy Loop)**.
@@ -93,6 +119,7 @@ The project is currently in the transition between **Phase 1 (Active Memory)** a
 ### 3. Core Architectural Patterns
 - **Kernel/Control Plane Split:**
     - **Kernel:** Deterministic execution, memory, and routing (being migrated toward `go/` and `@hypernexus/kernel`).
+    - **Kernel:** Deterministic execution, memory, and routing (being migrated toward `go/` and `@tormentnexus/kernel`).
     - **Control Plane:** Dashboards, session management, and operator UI (`apps/web`, `packages/core`).
 - **Active Memory Substrate:**
     - **Heat-Based Tiering:** Entries have a `heat_score` (0-100). Utility increases heat; time causes exponential decay (24h half-life).
@@ -101,6 +128,7 @@ The project is currently in the transition between **Phase 1 (Active Memory)** a
     - Uses a waterfall fallback system. If one model/provider quota is exhausted, it automatically falls back to the next best available resource.
 - **Progressive Tool Disclosure:**
     - Instead of flooding context with all tools, HyperNexus uses semantic ranking to disclose only relevant tools based on the active goal.
+    - Instead of flooding context with all tools, TormentNexus uses semantic ranking to disclose only relevant tools based on the active goal.
 
 ### 4. Monorepo Structure & Module Roles
 - **`packages/core`:** The central hub ("Brain") of the TypeScript control plane. It hosts tRPC routers, session logic, and bridges to the Go sidecar.
@@ -118,6 +146,7 @@ The project is currently in the transition between **Phase 1 (Active Memory)** a
 The next immediate milestones involve:
 1.  **The Healer Loop:** Implementing the full `execute-fix-verify-retry` autonomous cycle within the `HealerReactor`.
 2.  **Fleet Management:** Extending HyperNexus to manage multiple concurrent "HyperNexus" sessions with shared organizational memory.
+2.  **Fleet Management:** Extending TormentNexus to manage multiple concurrent "TormentNexus" sessions with shared organizational memory.
 3.  **Assimilation:** Systematically migrating high-performance logic (ranking, sync, memory) from TypeScript into the native Go kernel.
 
 ### 7. Governance & Intelligence
@@ -134,6 +163,14 @@ This document summarizes the foundational architecture, established patterns, an
 The project has successfully pivoted from "HyperNexus" to a dual-brand infrastructure model:
 *   **HyperNexus (The Kernel/HyperNexus):** The underlying coordination runtime and "AI HyperNexus." It treats LLMs as "guest operating systems" and manages the low-level memory, routing, and execution buses.
 *   **HyperNexus (The Product):** The user-facing, local-first autonomous coding environment powered by the HyperNexus kernel.
+# AI TormentNexus (TormentNexus) - Comprehensive Architectural Memory
+
+This document summarizes the foundational architecture, established patterns, and strategic decisions of the project as of version **1.0.0-alpha.56**.
+
+## 1. Strategic Identity: TormentNexus & TormentNexus
+The project has successfully pivoted from "TormentNexus" to a dual-brand infrastructure model:
+*   **TormentNexus (The Kernel/TormentNexus):** The underlying coordination runtime and "AI TormentNexus." It treats LLMs as "guest operating systems" and manages the low-level memory, routing, and execution buses.
+*   **TormentNexus (The Product):** The user-facing, local-first autonomous coding environment powered by the TormentNexus kernel.
 
 ## 2. Active Tiered Memory Substrate (Implemented Phase 1)
 *   **Heat Scoring (0-100):** Every memory entry tracks utility. Heat increases on access and decays exponentially (24-hour half-life).

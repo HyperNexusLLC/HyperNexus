@@ -18,8 +18,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
 
         // Simple mock auth for visual effect
         setTimeout(() => {
-            if (code === 'admin' || code === 'hypernexus' || code === '') { // Allow empty for ease of dev
-                onLogin();
+            if (code === 'admin' || code === 'hypernexus' || code === '') { // Allow empty for ease of dev                onLogin();
             } else {
                 setError(true);
                 setLoading(false);

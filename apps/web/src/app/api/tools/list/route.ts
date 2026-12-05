@@ -8,7 +8,7 @@ interface ToolInfo {
 }
 
 /**
- * Returns the full list of built-in TormentNexus MCP tools.
+ * Returns the full list of built-in HyperNexus MCP tools.
  *
  * When the TN Kernel is reachable it fetches the live tool list from
  * the TN Kernel's MCP tool registry.  When the TN Kernel is unreachable

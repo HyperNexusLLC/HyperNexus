@@ -6,6 +6,12 @@ This document tracks all locations where the HyperNexus version number is hardco
 # hypernexus Version Number Locations
 
 This document tracks all locations where the hypernexus version number is hardcoded or referenced. When performing a major version bump (like the `0.90.0` milestone), ensure all these locations are synchronized.
+# TormentNexus Version Number Locations
+
+This document tracks all locations where the TormentNexus version number is hardcoded or referenced. When performing a major version bump (like the `0.90.0` milestone), ensure all these locations are synchronized.
+# tormentnexus Version Number Locations
+
+This document tracks all locations where the tormentnexus version number is hardcoded or referenced. When performing a major version bump (like the `0.90.0` milestone), ensure all these locations are synchronized.
 
 ## 1. Primary Version Sources
 - `VERSION`: (Current: `0.99.3`) - Authoritative plain-text version.
@@ -18,6 +24,8 @@ All these currently reference `0.99.3`:
 - `package.json` (Root)
 - `apps/hypernexus-extension/package.json`
 - `apps/hypernexus-extension/package.json`
+- `apps/tormentnexus-extension/package.json`
+- `apps/tormentnexus-extension/package.json`
 - `apps/vscode/package.json`
 - `apps/web/package.json`
 - `packages/adk/package.json`
@@ -25,6 +33,8 @@ All these currently reference `0.99.3`:
 - `packages/ai/package.json`
 - `packages/hypernexus-supervisor/package.json`
 - `packages/hypernexus-supervisor/package.json`
+- `packages/tormentnexus-supervisor/package.json`
+- `packages/tormentnexus-supervisor/package.json`
 - `packages/browser/package.json`
 - `packages/browser-extension/package.json`
 - `packages/cli/package.json`
@@ -46,6 +56,10 @@ All these currently reference `0.99.3`:
 - `apps/web/src/components/mcp/nav-config.ts`: Hardcoded branding string "HyperNexus 0.99.3 Core".
 - `apps/web/src/components/Navigation.tsx`: Fallback for `NEXT_PUBLIC_HYPERNEXUS_VERSION`.
 - `apps/web/src/components/mcp/nav-config.ts`: Hardcoded branding string "hypernexus 0.99.3 Core".
+- `apps/web/src/components/Navigation.tsx`: Fallback for `NEXT_PUBLIC_TORMENTNEXUS_VERSION`.
+- `apps/web/src/components/mcp/nav-config.ts`: Hardcoded branding string "TormentNexus 0.99.3 Core".
+- `apps/web/src/components/Navigation.tsx`: Fallback for `NEXT_PUBLIC_TORMENTNEXUS_VERSION`.
+- `apps/web/src/components/mcp/nav-config.ts`: Hardcoded branding string "tormentnexus 0.99.3 Core".
 
 ## 4. CLI & Core Runtime Fallbacks
 - `packages/cli/src/version.ts`: Returns hardcoded version string.
@@ -60,6 +74,9 @@ All these currently reference `0.99.3`:
 These versions are typically independent of the main HyperNexus version:
 These versions are typically independent of the main hypernexus version:
 - `packages/hypernexus/package.json`: (Currently `10.5.7`)
+These versions are typically independent of the main TormentNexus version:
+These versions are typically independent of the main tormentnexus version:
+- `packages/tormentnexus/package.json`: (Currently `10.5.7`)
 - `archive/OmniRoute/package.json`: (Currently `2.3.1`)
 - Various submodules in `submodules/` or `archive/submodules/`.
 

@@ -1,11 +1,11 @@
 # HyperNexus -- Meta model wiring for Codex (REFERENCE, no secrets inside) 
-Model: 'meta/muse-wonder-1.0-contributor' via Meta Model API (1M context). 
+Model: 'meta/muse-spark-1.3-contributor' (default) or 'meta/muse-wonder-1.0-contributor' (opt-in via META_MODEL env) via Meta Model API (1M context). 
 Auth is read LIVE from pi 'auth.json' at every mint (pi owns OAuth refresh; 
 nothing is stored in this file or any config). 
 ## Native surface: model_providers.meta in config.toml 
 Codex reads API keys from env vars only, so native Meta OAuth means a 
 provider block whose env_key points at a shell variable you mint live: 
-model = 'meta/muse-wonder-1.0-contributor' 
+model = 'meta/muse-spark-1.3-contributor' (default; META_MODEL env selects 'meta/muse-wonder-1.0-contributor' opt-in — `META_MODEL=meta/muse-wonder-1.0-contributor node addons/codex/install.mjs` re-syncs the pin) 
 model_provider = 'meta' 
 model_reasoning_effort = 'high' 
 model_reasoning_summary = 'auto' 
@@ -27,7 +27,9 @@ How it works (mirrors pi Meta OAuth flow, pi-ai dist/auth/oauth/meta.js):
 2. POST https://api.meta.ai/muse-code/key with Bearer identity. 
 3. Print ONLY the minted api_key to stdout (never stored). 
 ## Launch 
-Set MODEL_API_KEY in your shell, then run use-meta-model.ps1 (TUI or with prompt). 
+Set MODEL_API_KEY in your shell, then run use-meta-model.ps1 (TUI or with prompt).
+Dual-model: META_MODEL env selects spark (default) or wonder (opt-in); re-run
+install.mjs with META_MODEL set first when switching, so config.toml follows.
 The model comes from config.toml; the launcher additionally passes
 `--disable shell_tool --disable unified_exec --disable goals` (verified against
 `codex features list`). Meta attests subscription-key requests carrying

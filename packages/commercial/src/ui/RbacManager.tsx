@@ -1,11 +1,11 @@
 "use client";
 
 import React, { useEffect, useState } from 'react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@tormentnexus/ui';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@tormentnexus/ui';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@tormentnexus/ui';
-import { Badge } from '@tormentnexus/ui';
-import { Button } from '@tormentnexus/ui';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@hypernexus/ui';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@hypernexus/ui';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@hypernexus/ui';
+import { Badge } from '@hypernexus/ui';
+import { Button } from '@hypernexus/ui';
 
 export type UserRole = 'admin' | 'developer' | 'operator' | 'viewer';
 

@@ -390,11 +390,11 @@ export function UnifiedDashboard() {
 									<div className="space-y-2">
 										{[
 											{
-												cmd: "npx @tormentnexus/install",
+												cmd: "npx @hypernexus/install",
 												desc: "One-command setup for 38+ AI clients",
 											},
 											{
-												cmd: "npm install -g @tormentnexus/cli",
+												cmd: "npm install -g @hypernexus/cli",
 												desc: "CLI tools for memory and tool search",
 											},
 											{ cmd: "tn status", desc: "Check system health" },

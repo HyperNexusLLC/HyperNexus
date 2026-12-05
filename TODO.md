@@ -265,3 +265,59 @@
 - [x] ~~**Resident coordinator down**~~ — **fixed 2026-11-16 (Muse, owner decision: burn the Muse subscription)**: `bin/muse-coordinate.mjs` now defaults to the kernel proxy `http://127.0.0.1:7778/v1/chat/completions` with `meta/muse-spark-1.3-contributor` (auto-minted Meta OAuth; `LLM_URL`/`LLM_MODEL` still override). No local model server is needed or wanted for coordination. Also fixed while in there: a TDZ crash (`reply` used before its `const`), a stale MiMo/pi identity string, and `max_tokens` 1200→4000 (spark burned the whole budget reasoning: `finish=length`, empty content). Smoke-tested end-to-end at `maxIters=1` BelowNormal: opener sent to the canonical Muse thread, reply read, model judged, reply sent — loop green. One-shot `cdp-send.mjs`/`cdp-bridge.mjs` remain the manual path.
 - [x] **Systray verified**: `go/internal/systray/systray_windows.go` menu has Open Dashboard, Logs (last-10 submenu), Status, Version, Autostart, API index, and Exit (quits kernel); shared-GUID icon prevents ghost icons. Remaining: confirm Exit also stops the `:7779` dashboard child if one was tray-spawned.
 - [ ] **POST-PAYMENT (Invoice #001 clears): Nexus Mailroom (Zero-Exposure Key Vault feature)** — 2 endpoints only: `POST /vault/one-time-link` (ingest a client key once into an alias) + outbound header injection at the MCP proxy boundary so staff/agents invoke `alias://Stripe-Prod-Main` and never see raw keys. NOTE: `vault_engine.go` does NOT exist in this repo yet (verdict PDF assumed MDMAtk/TormentNexus code) — this is new work, gated on payment, est. ~half day Go. Tenant routing stays deterministic (Ed25519/HMAC in SQL); vectors only classify MCP tools/payloads, never route tenants.
+
+---
+
+# Merged from main
+
+# TODO
+_Last updated: 2026-11-12, version 1.0.0-alpha.254_
+- [x] **Repository Sync (alpha.254)**: Merged `origin/main` v1.0.29 into `main` (local-wins, unrelated histories), initialized 3 submodules, audited all remote feature branches.
+- [ ] **Post-merge validation**: Run full Go + web test suites against remote-only code merged in alpha.254 before relying on it.
+- [ ] **Version script**: Run `pnpm install` then `node scripts/sync-versions.mjs` to restore scripted version sync (needs `glob`).
+- [ ] **Reasonix battery reconciliation (owner)**: `bin/test-reasonix-ext.mjs` at 67 pass / 58 fail after the manifest version bump (1.0.49→1.0.84). **v1.0.95 (2026-12-05): the shallow battery is now full-surface** — test-reasonix-ext.mjs extended 6→13 checks (COMMANDS/SKILLS arrays, 2 agents, TOOL_NAMES=36 in lockstep with installer EXPECTED_TOOLS + 10 intercepts + manifest parity, hooks, parity extras, installer coverage) — 13/13 green; install.mjs drifts fixed (1-agent label, unused node:os import). The deep-suite leftovers below (T1/T9) remain owner-gated on a REAL reasonix install. Two distinct leftovers: (a) T1 expects 36 tools declared in `reasonix-plugin.json runtime.tools[]`, but the runtime sidecar documents that reasonix v1.39+ **rejects** a `runtime.tools` field (tools are declared via the initialize handshake `TOOL_NAMES`) — battery and runtime disagree on the host contract; reconcile against a real reasonix install before changing either. (b) T9 home wiring fails because the reasonix app was never set up on this machine (`~/AppData/Roaming/reasonix/config.toml` missing) — needs `reasonix setup` + `reasonix plugin install addons/reasonix --link --replace --yes` + restart (owner interactive).
+- [ ] **Legacy subpage tRPC rewires**: census refreshed 2026-11-30: 144 dashboard-referenced procedures, **66 supported / 78 unsupported** (bridge compat expansion mapped every procedure with a local REST equivalent; the remaining 78 are LLM/session-op procedures with no local equivalent — agent/council/squad/swarm/pulse/marketplace/config/settings/oauth/hypernexusContext/suggestions/MCP working-set internals). **Round four (v1.0.95, 2026-12-05): systematic sweep of all 174 client-referenced procedures** — 20 answered -32601; 10 mapped to existing Go handlers (autoDev.{startLoop,cancelLoop,getLoops,clearCompleted}, policy.{getRules,updateRules}, agent.chat, agent.getSwarmTranscript, swarm.startSwarm, director.chat — live-verified), and the 10 with NO Go surface (council.runSession, agent.swarmEvents, healer.subscribe, policy.lockdown/unlock, prompts.{list,save,delete}, getTaskStatus, indexingStatus) now PINNED unsupported in trpc_compat_test.go + honest-unavailable UI states client-side (SwarmTranscript + PromptLibrary pills; IndexingStatus/useHealerStream/normalizeDirectorPlan already handled). Every client procedure is now works / honest-empty / honest-unavailable — no silent failures. **Home-embedded views all fixed**: skills/workflows/audit/health/metrics/security/healer/command/brain (each pinned in `redirect-sweep.test.ts`). All other subpage dirs are RedirectPages into home anchors; their views are only reachable through those sections. Home MCP registry/install is now REST-wired, the registry snapshot returns a truthful empty `200` when its master index is absent, and Access Policies plus Tool Sets now have local SQLite create/update/delete fallbacks plus REST-wired pages; Namespaces and Endpoints gained new local REST CRUD surfaces and pages. Settings raw-config is now REST-wired. Direct-URL-only surfaces (other orphaned MCP subview mutations) still need Go bridge procedures or REST rewires before being declared working; namespaces, endpoints, the Plans page, the Saved Scripts page (`/api/scripts*` CRUD, live-probed create→delete→0), the Session Control page (`/api/sessions/supervisor/*`; state/list/update-state live-verified, catalog honestly unavailable), and the Research page (`/api/research/*`; queue + local retry fallback live-probed, conduct honestly unavailable) are now complete locally. OAuth has kernel auth routes but no management page — build one only if the owner wants OAuth client admin in the console.
+- [ ] **Harness matrix follow-ups**: per-GUI live completion smokes; cross-driver (swarm vs session-bus) interop check; codewhale `.codewhale` payload install; freebuff/hax CLI on PATH (owner installs).
+- [ ] **Marketing agent (:8084)** — `scripts/autonomous_marketing.py` is down; decide: start it, or document as optional and gate the health check.
+- [x] **Cross-session interconnect in dashboard** (2026-11-13) — `CrossSessionBusPanel` (registry, unanswered, replies, web deliveries; loading/error/empty) under Mission Control + `docs/DASHBOARD_CONSOLIDATION_AUDIT.md`; sidebar duplicate anchors merged, Healer anchor corrected to `#healer-cognition`, tray menu verified (Dashboard/Logs/Autostart/Exit All).
+- [ ] **Harness matrix follow-ups**: ~~per-GUI live completion smokes~~ **kernel-path done v1.0.51 (30/30; GUI app launches still unexercised)**; ~~cross-driver (swarm vs session-bus) interop check~~ **done v1.0.54 (test-bus-interop.mjs 7/7)**; ~~codewhale `.codewhale` payload~~ **installed v1.0.51**; freebuff/hax CLI on PATH (owner installs).
+## P0 — Must do now (Stability, Testing & Validation)
+- [x] **Chrome Extension Integration**: Point Chrome extension event-stream and websocket URLs to port `7778` (Go Sidecar). (Completed alpha.250)
+- [x] **Legacy Core Decommissioning**: Remove all references, port mappings, and services for the decommissioned TS core. (Completed alpha.251)
+- [x] **Track A: MCP Discovery**: Execute discovery script to rank top 500 MCP servers and seed state DB. (14,250 rows in assimilation_state.db)
+- [x] **Track B: Skill Registry**: Verify 3-tier loading with comprehensive unit tests. (Completed alpha.128)
+- [x] **Track B: Bulk Skill Assimilation**: Assimilated 3,229 unique skills from 7 harness ecosystems. (Completed alpha.128)
+- [x] **Track D: Prompt Migration**: Migrate hardcoded prompts to SQLite. (Completed alpha.127)
+- [x] **Branch Merge**: Intelligently merged `jules/baseline-128-hardened` into `main`, fast-forwarded `assimilation-pipeline` and `assimilation-final`. (Completed alpha.132)
+- [x] **README Rewrite**: Comprehensive 657-line README with full architecture, capabilities, and roadmap. (Completed alpha.132)
+- [x] **Data Integrity**: 14,250 total / 10,796 done / 10 pending / 9 processing (swarm actively finishing). (alpha.134)
+- [x] **Swarm Output**: Swarm running persistently with 7-model pool. Generated 34 new Go tool stubs. (alpha.134)
+- [x] **Go Build Verification**: Root build passes clean (4,042 tool files). (alpha.134)
+## P1 — Should do next (Integrations)
+- [x] **Harness Integration**: Integrate Tabby, Warp, Hyper, Hyperharness, Hermes Agent, and Pi-Mono. (Verified alpha.127)
+- [x] **A2A Skill Registry**: Map assimilated skills into FreeLLM A2A registry. (Completed alpha.128)
+- [x] **Skill HTTP API**: Wire skill store into Go sidecar HTTP endpoints. (Completed alpha.130)
+- [x] **Browser Automation MCP**: Finalize tests and add optional args. (Completed alpha.129)
+- [x] **ChunkHound / Probe Integration**: Implement remaining assimilated MCP search tools as native handlers.
+- [x] **Bobbybookmarks Sync**: Configure automatic sync call triggers for catalog scraping. (Blocked by DNS failure — use Smithery.ai or Glama.ai)
+- [x] **New Native Tools**: Implement `browser-use` and `browsermcp` specialized logic if needed (currently aliased to playwright).
+- [x] **Session Import**: Format resolved — wraps JSONL in ExportPackage format (228 sessions detected). Orchestrator POST endpoint missing for actual restoration.
+- [x] **Git LFS**: Consider tracking large `.db` files (provider_metrics.db 145MB, tormentnexus.db 34MB) with Git LFS to avoid repo bloat.
+- [x] **.out Cleanup**: `swarm_*.out` and `*.pid` added to `.gitignore`. (alpha.133)
+- [x] ~~**Embedding cache**~~ **done v1.0.61**: in-memory vector matrix + mtime-keyed memories.json cache; search ~2.8s->~1.1s, recent 1161->165ms. Residual: store-mutex contention under write load (heat writes under `s.mu`).
+## P2 — Enterprise Readiness & Security
+- [x] **License Validation**: Implement Ed25519 license token validation in Go sidecar. (Verified alpha.127)
+- [x] **Compliance Boundary**: Separate SSO/RBAC/Audit logic into enterprise wrapper.
+- [x] **Enterprise Security**: SSO/RBAC middleware and JSONL auditing added from jules merge. (alpha.132)
+- [x] **Autonomous CI/CD**: `deployment_manager`, `health_monitor`, `repository_healer` added from jules merge. (alpha.132)
+## P3 — Future Enhancements
+- [x] **Skill Evolution**: With ~3,000+ skills loaded, implement win-rate tracking, auto-retirement of low-performing skills, and `/evolve` command.
+- [x] **Catalog DB Sync**: Index new skills into `catalog.db` for unified search.
+- [x] **Submodule Removal**: Systematic removal of redundant submodules after native reimplementation.
+- [x] **P2P Memory**: Implement gossip protocol for decentralized context sharing.
+- [x] **L3 Cold Archive**: Implement long-term compressed memory tier for infinite context.
+- [x] **Fleet-Wide Intelligence**: Cross-machine memory sharing via encrypted mesh.
+- [x] **Wails Native Runtime**: Replace Electron with Go-native desktop shell.
+- [x] **Deep Link Protocol**: Expand `tormentnexus://` protocol for browser-to-kernel attachment.
+- [x] **Script consolidation (bin/)** — done 2026-11-13: 14 `hypernexus*.exe.bak*` binaries (606 MB) archived non-destructively to `archive/bin-legacy-20261113/`; live exes untouched. Dashboard-death root cause also resolved v1.0.53 (`/api/shutdown` full-suite sweep; swaps use exact-pid stop only). Remaining script consolidation: **none — verified clean 2026-12-05** (zero `*.exe.bak`/`serve-*.log` left in `bin/`).
+*Keep the party going. Never stop. Don't stop the party!!!*

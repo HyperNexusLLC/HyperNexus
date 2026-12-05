@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Card, CardHeader, CardTitle, CardContent } from '@tormentnexus/ui';
+import { Card, CardHeader, CardTitle, CardContent } from '@hypernexus/ui';
 import { Shield } from 'lucide-react';
 import { toast } from 'sonner';
 

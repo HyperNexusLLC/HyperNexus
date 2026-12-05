@@ -1,7 +1,7 @@
 import { nexusEnv } from "@/lib/nexus-env";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
-export async function POST(request: NextRequest) {
+export async function POST() {
 	try {
 		const TN_KERNEL = nexusEnv("TN_KERNEL_URL") || "http://127.0.0.1:7778";
 		const res = await fetch(`${TN_KERNEL}/api/shutdown`, {

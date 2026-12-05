@@ -35,7 +35,7 @@ func sampleSkills() []localSkillRecord {
 			Name:        "misc",
 			Description: "Unrelated helper",
 			Content:     "padded head " + strings.Repeat("x", 900) + " memory",
-			Path: "/skills/weird-one/SKILL.md",
+			Path:        "/skills/weird-one/SKILL.md",
 		},
 	}
 }

@@ -5,6 +5,11 @@ import { NEXUS_CAPABILITIES, getHyperNexusOperatorGuidance, getHyperNexusStatusS
 describe('nexus status helpers', () => {
     it('summarizes the current HyperNexus nexus parity state honestly', () => {
         expect(getHyperNexusStatusSummary({ ready: true }, [
+import { TORMENTNEXUS_CAPABILITIES, getTormentNexusOperatorGuidance, getTormentNexusStatusSummary } from './tormentnexus-status';
+
+describe('tormentnexus status helpers', () => {
+    it('summarizes the current TormentNexus tormentnexus parity state honestly', () => {
+        expect(getTormentNexusStatusSummary({ ready: true }, [
             { id: 'browser-extension-chromium', status: 'ready' },
             { id: 'browser-extension-firefox', status: 'ready' },
         ])).toEqual({
@@ -29,6 +34,13 @@ describe('nexus status helpers', () => {
 
     it('treats degraded startup compat fallback as a first-class operator state', () => {
         expect(getHyperNexusStatusSummary({
+        expect(getTormentNexusStatusSummary({ ready: false }).coreStatusLabel).toBe('Core warming up');
+        expect(getTormentNexusStatusSummary({ ready: false }).coreStatusTone).toBe('warming');
+        expect(getTormentNexusStatusSummary(null).coreReady).toBe(false);
+    });
+
+    it('treats degraded startup compat fallback as a first-class operator state', () => {
+        expect(getTormentNexusStatusSummary({
             ready: false,
             status: 'degraded',
             summary: 'Using local MCP config fallback for 64 configured server(s); live startup telemetry is unavailable.',
@@ -42,6 +54,7 @@ describe('nexus status helpers', () => {
 
     it('surfaces pending startup checks even after core reaches ready state', () => {
         expect(getHyperNexusStatusSummary({
+        expect(getTormentNexusStatusSummary({
             ready: true,
             checks: {
                 configSync: { ready: true },
@@ -61,6 +74,7 @@ describe('nexus status helpers', () => {
 
     it('counts extension install artifacts as a pending startup check until both bundles are ready', () => {
         expect(getHyperNexusStatusSummary({
+        expect(getTormentNexusStatusSummary({
             ready: true,
             checks: {
                 configSync: { ready: true },
@@ -73,6 +87,7 @@ describe('nexus status helpers', () => {
         });
 
         expect(getHyperNexusStatusSummary({
+        expect(getTormentNexusStatusSummary({
             ready: true,
             checks: {
                 configSync: { ready: true },
@@ -90,6 +105,7 @@ describe('nexus status helpers', () => {
 
     it('does not double-count install artifacts when startup telemetry already reports that check', () => {
         expect(getHyperNexusStatusSummary({
+        expect(getTormentNexusStatusSummary({
             ready: true,
             checks: {
                 extensionInstallArtifacts: { ready: false },
@@ -105,6 +121,7 @@ describe('nexus status helpers', () => {
 
     it('guides operators when the adapter store has not been created yet', () => {
         expect(getHyperNexusOperatorGuidance({
+        expect(getTormentNexusOperatorGuidance({
             exists: false,
             defaultSectionCount: 5,
             presentDefaultSectionCount: 0,
@@ -118,13 +135,14 @@ describe('nexus status helpers', () => {
             },
         })).toEqual({
             title: 'Adapter store not created yet',
-            detail: 'No HyperNexus-managed claude_mem store exists yet. When the adapter initializes, it seeds 5 default buckets for project context, user facts, style preferences, commands, and general notes.',
+            detail: 'No TormentNexus-managed claude_mem store exists yet. When the adapter initializes, it seeds 5 default buckets for project context, user facts, style preferences, commands, and general notes.',
             tone: 'warning',
         });
     });
 
     it('guides operators when data exists but default bucket coverage is incomplete', () => {
         expect(getHyperNexusOperatorGuidance({
+        expect(getTormentNexusOperatorGuidance({
             exists: true,
             totalEntries: 3,
             defaultSectionCount: 5,
@@ -146,6 +164,8 @@ describe('nexus status helpers', () => {
 
     it('warns when nexus is not part of the active memory pipeline', () => {
         expect(getHyperNexusOperatorGuidance({
+    it('warns when tormentnexus is not part of the active memory pipeline', () => {
+        expect(getTormentNexusOperatorGuidance({
             exists: true,
             totalEntries: 3,
             defaultSectionCount: 5,
@@ -161,6 +181,8 @@ describe('nexus status helpers', () => {
         })).toEqual({
             title: 'HyperNexus adapter not active in the runtime pipeline',
             detail: 'Core reports the active memory pipeline as json with json. The adapter file can still exist on disk, but HyperNexus is not currently writing new memories through nexus.',
+            title: 'TormentNexus adapter not active in the runtime pipeline',
+            detail: 'Core reports the active memory pipeline as json with json. The adapter file can still exist on disk, but TormentNexus is not currently writing new memories through tormentnexus.',
             tone: 'warning',
         });
     });

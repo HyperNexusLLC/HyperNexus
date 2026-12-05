@@ -10,6 +10,7 @@ This document provides practical examples of using the cli-orchestrator council 
    ```
 
    The council now ships inside the hypernexus monorepo as the **cli-orchestrator** lane rather than as a standalone `hypernexus-orchestrator-council` package.
+   The council now ships inside the tormentnexus monorepo as the **cli-orchestrator** lane rather than as a standalone `tormentnexus-orchestrator-council` package.
 
 2. **Create configuration**:
    Create `.opencode/council.json` in your project:
@@ -354,4 +355,5 @@ Store debate history for analysis:
 
 For issues, questions, or contributions:
 - GitHub Issues: use the main hypernexus repository issue tracker.
+- GitHub Issues: use the main tormentnexus repository issue tracker.
 - Documentation: [README.md](../README.md)

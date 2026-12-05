@@ -11,34 +11,34 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ADDONS = [
-  { dir: "openchamber-gui", label: "OpenChamber", id: "openchamber-gui" },
-  { dir: "juggler-gui", label: "Juggler", id: "juggler-gui" },
-  { dir: "paseo-gui", label: "Paseo", id: "paseo-gui" },
+	{ dir: "openchamber-gui", label: "OpenChamber", id: "openchamber-gui" },
+	{ dir: "juggler-gui", label: "Juggler", id: "juggler-gui" },
+	{ dir: "paseo-gui", label: "Paseo", id: "paseo-gui" },
 ];
 
 const commands = {
-  "hn-plan.md": `# hn-plan
+	"hn-plan.md": `# hn-plan
 
 Create, list, view, or complete a project plan in HyperNexus L2 memory. Usage: hn-plan [create|list|view|complete]. Plans are stored as category "plan" memories with a system:plan tag; list/view read via /api/memory/search (or search_memory), create persists via add_memory.`,
-  "hn-purge.md": `# hn-purge
+	"hn-purge.md": `# hn-purge
 
 Delete a HyperNexus L2 memory by id (or preview-then-delete by tag search). Usage: hn-purge <id> or hn-purge --tag <tag>. Preview matches first; confirm before deleting. Destructive — never purge without an explicit user request.`,
-  "hn-remember.md": `# hn-remember
+	"hn-remember.md": `# hn-remember
 
 Store a decision or insight to HyperNexus L2 with a category. Usage: hn-remember "content" [category] [tags]. Category is one of general|pattern|decision|convention|insight|failure|correction|preference. Preferred path: add_memory MCP tool; HTTP fallback POST /api/memory/facts/add.`,
-  "hn-restore.md": `# hn-restore
+	"hn-restore.md": `# hn-restore
 
 Restore the last HyperNexus handoff (goal + next steps) into the session. Usage: hn-restore [artifact-id]. Reads via POST /api/agent-memory/pickup (empty body restores the latest). If no handoff exists, say so plainly — never invent one.`,
-  "hn-summary.md": `# hn-summary
+	"hn-summary.md": `# hn-summary
 
 Persist a session summary to HyperNexus L2 and hand off to the next session. Summarize goals, decisions, failures, and next steps; store via add_memory (tags: system:session_summary, topic) and write the handoff via POST /api/agent-memory/handoff. Keep it under 2000 chars.`,
-  "hn-orchestrate.md": `# hn-orchestrate
+	"hn-orchestrate.md": `# hn-orchestrate
 
 Run the HyperNexus discipline loop for a task: RECALL (fts-search prior context) -> DISCOVER (mcp tools/search + mcp_list_tools) -> EXECUTE (do the work with parity tools) -> PERSIST (add_memory the outcome) -> VERIFY (system_status + billing_status). Usage: hn-orchestrate "<task>".`,
 };
 
 function skillOps(label) {
-  return `# HyperNexus ops skill (${label})
+	return `# HyperNexus ops skill (${label})
 
 Production operations against the HyperNexus control plane. Kernel: http://127.0.0.1:7778 (health: GET /health). All calls are budgeted and must never stall a turn.
 
@@ -51,7 +51,7 @@ Production operations against the HyperNexus control plane. Kernel: http://127.0
 }
 
 function skillWorkflows(label) {
-  return `# HyperNexus workflows skill (${label})
+	return `# HyperNexus workflows skill (${label})
 
 Multi-step orchestration through the HyperNexus control plane. Kernel: http://127.0.0.1:7778.
 
@@ -67,7 +67,7 @@ Multi-step orchestration through the HyperNexus control plane. Kernel: http://12
 }
 
 function hookLifecycle(id) {
-  return `#!/usr/bin/env node
+	return `#!/usr/bin/env node
 /**
  * hn-hook.mjs — Budgeted, fail-open ${id} lifecycle hook for HyperNexus.
  * Events: SessionStart | PreToolUse | PostToolUse
@@ -169,7 +169,7 @@ const hooksJson = `{
 `;
 
 function swarmBlock(id) {
-  return `# HyperNexus swarm prompt block (${id})
+	return `# HyperNexus swarm prompt block (${id})
 
 Paste at session start for multi-agent work:
 
@@ -195,8 +195,8 @@ One session can direct the others through the kernel-backed session bus
 }
 
 function parityRule(label, id) {
-  void id;
-  return `---
+	void id;
+	return `---
 trigger: always_on
 description: HyperNexus parity tool routing, L2 memory discipline, and multi-session swarm coordination for ${label}
 ---
@@ -212,7 +212,7 @@ description: HyperNexus parity tool routing, L2 memory discipline, and multi-ses
 }
 
 function preferredTools() {
-  return `# Preferred HyperNexus tool routes
+	return `# Preferred HyperNexus tool routes
 
 When the HyperNexus control plane is available, prefer these routes over raw equivalents:
 
@@ -230,20 +230,30 @@ Shell tools stay DISABLED under the Meta subscription (403 client_attestation_de
 }
 
 for (const addon of ADDONS) {
-  const dir = path.join(ROOT, "addons", addon.dir);
-  const write = (rel, content) => {
-    const dest = path.join(dir, rel);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, content);
-    console.log("wrote", path.relative(ROOT, dest));
-  };
-  for (const [name, content] of Object.entries(commands)) write(path.join("commands", name), content);
-  write(path.join("skills", "hypernexus-ops", "SKILL.md"), skillOps(addon.label));
-  write(path.join("skills", "hypernexus-workflows", "SKILL.md"), skillWorkflows(addon.label));
-  write(path.join("hooks", "hn-hook.mjs"), hookLifecycle(addon.id));
-  write(path.join("hooks", "hooks.json"), hooksJson);
-  write("swarm-prompt-block.md", swarmBlock(addon.id));
-  write(path.join("rules", "hypernexus-parity.md"), parityRule(addon.label, addon.id));
-  write("preferred-tools.md", preferredTools());
+	const dir = path.join(ROOT, "addons", addon.dir);
+	const write = (rel, content) => {
+		const dest = path.join(dir, rel);
+		fs.mkdirSync(path.dirname(dest), { recursive: true });
+		fs.writeFileSync(dest, content);
+		console.log("wrote", path.relative(ROOT, dest));
+	};
+	for (const [name, content] of Object.entries(commands))
+		write(path.join("commands", name), content);
+	write(
+		path.join("skills", "hypernexus-ops", "SKILL.md"),
+		skillOps(addon.label),
+	);
+	write(
+		path.join("skills", "hypernexus-workflows", "SKILL.md"),
+		skillWorkflows(addon.label),
+	);
+	write(path.join("hooks", "hn-hook.mjs"), hookLifecycle(addon.id));
+	write(path.join("hooks", "hooks.json"), hooksJson);
+	write("swarm-prompt-block.md", swarmBlock(addon.id));
+	write(
+		path.join("rules", "hypernexus-parity.md"),
+		parityRule(addon.label, addon.id),
+	);
+	write("preferred-tools.md", preferredTools());
 }
 console.log("DONE");

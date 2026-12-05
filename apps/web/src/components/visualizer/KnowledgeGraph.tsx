@@ -4,6 +4,7 @@
 import dynamic from 'next/dynamic';
 import React, { useRef } from 'react';
 import { trpc } from '@/utils/trpc'; // Assuming standard TRPC hook location or adjust
+import { Card, CardHeader, CardTitle, CardContent, useResizeObserver } from '@hypernexus/ui';
 import { Card, CardHeader, CardTitle, CardContent, useResizeObserver } from '@tormentnexus/ui';
 
 // ForceGraph must be dynamically imported as it uses window

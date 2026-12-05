@@ -3,6 +3,11 @@
 ## Project Purpose
 
 HyperNexus is a Cognitive Kernel / Universal AI Control Plane for multi-agent workflows, MCP tools, and context-aware memory. It assimilates MCP servers from public catalogs, generates Go-native implementations, and provides a unified API surface via a Go sidecar + Next.js dashboard.
+# TormentNexus — Project Roadmap
+
+## Project Purpose
+
+TormentNexus is a Cognitive Kernel / Universal AI Control Plane for multi-agent workflows, MCP tools, and context-aware memory. It assimilates MCP servers from public catalogs, generates Go-native implementations, and provides a unified API surface via a Go sidecar + Next.js dashboard.
 
 ## Current State (June 22, 2026)
 
@@ -30,6 +35,9 @@ HyperNexus is a Cognitive Kernel / Universal AI Control Plane for multi-agent wo
 - HyperNexusSidecar
 - HyperNexusDashboard
 - HyperNexusWatchdog
+- TormentNexusSidecar
+- TormentNexusDashboard
+- TormentNexusWatchdog
 
 ## Key Decisions Made
 
@@ -38,6 +46,7 @@ HyperNexus is a Cognitive Kernel / Universal AI Control Plane for multi-agent wo
 3. **No more free-llm-fallback**: Removed because it returned empty responses 90% of the time.
 4. **pythonw for silent workers**: All Python workers run with `pythonw.exe` + `CREATE_NO_WINDOW` to prevent console popups.
 5. **Git LFS narrowed**: Only specific large DB files (`provider_metrics.db`, `hypernexus.db`, `catalog.db`) are LFS-tracked — small DBs stay under regular git.
+5. **Git LFS narrowed**: Only specific large DB files (`provider_metrics.db`, `tormentnexus.db`, `catalog.db`) are LFS-tracked — small DBs stay under regular git.
 6. **Ports moved**: Orchestrator 8080→7778, Dashboard 3000→7779, tRPC 4100→7779.
 
 ## Completed Milestones
@@ -63,6 +72,7 @@ HyperNexus is a Cognitive Kernel / Universal AI Control Plane for multi-agent wo
 9. **Fleet-Wide Intelligence** — cross-machine memory sharing
 10. **Wails Native Runtime** — Go-native desktop shell
 11. **Deep Link Protocol** — `hypernexus://` protocol
+11. **Deep Link Protocol** — `tormentnexus://` protocol
 12. **Compliance Boundary** — SSO/RBAC/Audit enterprise wrapper
 13. **New Native Tools** — browser-use and browsermcp specialized logic
 

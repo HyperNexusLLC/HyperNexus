@@ -15,9 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	_ "github.com/glebarez/go-sqlite"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/ai"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/controlplane"
+	_ "github.com/glebarez/go-sqlite"
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/database"
 )
@@ -28,6 +28,12 @@ const (
 	// (working/long_term) memories surface first, while archived ones remain
 	// fully recallable (they hold real history, just lower priority).
 	archiveRankPenalty = 0.55
+	// turnEchoRankPenalty demotes harvested conversation turns and tool results
+	// (tags system:turn / system:tool_result) below curated memories (facts,
+	// decisions, patterns, gotchas) at equal relevance. They remain recallable
+	// — pure-echo queries still reach them via the keyword fallback — but they
+	// no longer crowd out the curated vault in mixed searches.
+	turnEchoRankPenalty = 0.5
 	// Hybrid retrieval bounds the expensive vector scan to an FTS-retrieved
 	// candidate set. Fast + full-coverage; falls back to a full scan when FTS
 	// returns too few candidates (pure-semantic matches with no keyword overlap).
@@ -347,26 +353,35 @@ func (s *VectorStore) Commit(ctx context.Context, entry controlplane.L2VaultReco
 		}
 		s.vecCacheRefresh(ctx, entry.ID)
 	} else if entry.Content != "" {
-		// Embed + store the vector asynchronously so the write returns immediately.
-		// localEmbed runs ONNX inference which can take seconds under load; blocking
-		// here made every memory write (and any op contending on the store) slow.
+		// Embed + store the vector through the bounded embed queue so the write
+		// returns immediately and ONNX inference can never stampede the kernel.
 		// FTS (updated by trigger on l2_vault) is searchable synchronously — the
 		// semantic vector lands a moment later.
-		id, content := entry.ID, entry.Content
-		go func() {
-			vec := localEmbed(context.Background(), content)
-			if vec == nil {
-				vec = simpleEmbed(content, fallbackDim)
-			}
-			_, _ = s.db.Exec(`
-				INSERT INTO vec_l2_vault (id, embedding)
-				VALUES (?, ?)
-				ON CONFLICT(id) DO UPDATE SET embedding = excluded.embedding
-			`, id, encodeVec(vec))
-			s.vecCacheRefresh(context.Background(), id)
-		}()
+		if !tryQueueEmbed(entry.Content, func(vec []float32) {
+			s.storeEmbedding(entry.ID, entry.Content, vec)
+		}) {
+			// Queue saturated or model unavailable: degrade to the cheap hash
+			// vector immediately instead of queueing without limit.
+			s.storeEmbedding(entry.ID, entry.Content, nil)
+		}
 	}
 	return nil
+}
+
+// storeEmbedding persists an embedding for an L2 record (falling back to the
+// cheap deterministic hash vector when the semantic model returned nothing)
+// and refreshes the in-process vector cache. Safe to call from the embed
+// worker or inline: it touches the DB and vecMu, never s.mu.
+func (s *VectorStore) storeEmbedding(id, content string, vec []float32) {
+	if vec == nil {
+		vec = simpleEmbed(content, fallbackDim)
+	}
+	_, _ = s.db.Exec(`
+		INSERT INTO vec_l2_vault (id, embedding)
+		VALUES (?, ?)
+		ON CONFLICT(id) DO UPDATE SET embedding = excluded.embedding
+	`, id, encodeVec(vec))
+	s.vecCacheRefresh(context.Background(), id)
 }
 
 // DeleteMemory removes a memory from the L2 vault AND every in-process cache.
@@ -883,6 +898,12 @@ func (s *VectorStore) boostWithRelationsLocked(ctx context.Context, candidates [
 	return candidates
 }
 
+// isTurnEchoTags reports whether a record is a harvested conversation turn or
+// tool result (the context harvester tags them system:turn / system:tool_result).
+func isTurnEchoTags(tags string) bool {
+	return strings.Contains(tags, "system:turn") || strings.Contains(tags, "system:tool_result")
+}
+
 func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, limit int) ([]controlplane.L2VaultRecord, []string, error) {
 
 	// Try parsing structured query payload or direct JSON float array
@@ -1005,6 +1026,11 @@ func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, li
 			if mType == "archive" {
 				boostedSim *= archiveRankPenalty
 			}
+			// Harvested turns/tool-results are conversation echoes; rank them
+			// below curated memories so facts and decisions surface first.
+			if isTurnEchoTags(r.Tags) {
+				boostedSim *= turnEchoRankPenalty
+			}
 			if boostedSim >= 0.3 {
 				candidates = append(candidates, scored{record: r, score: boostedSim})
 			}
@@ -1055,6 +1081,12 @@ func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, li
 		}
 		if len(l1Results) > 0 {
 			sort.Slice(l1Results, func(i, j int) bool {
+				// Harvested turns/tool-results rank below curated memories at
+				// equal relevance (same demotion as the vector/FTS paths).
+				echoI, echoJ := isTurnEchoTags(l1Results[i].Tags), isTurnEchoTags(l1Results[j].Tags)
+				if echoI != echoJ {
+					return !echoI
+				}
 				return l1Results[i].Importance > l1Results[j].Importance
 			})
 			if len(l1Results) > limit {
@@ -1087,7 +1119,7 @@ func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, li
 					ftsQuery += " AND category = ?"
 					ftsArgs = append(ftsArgs, filterCategory)
 				}
-				ftsQuery += " ORDER BY (memory_type = 'archive') ASC, importance DESC, heat_score DESC, created_at DESC LIMIT ?"
+				ftsQuery += " ORDER BY (memory_type = 'archive') ASC, (tags LIKE '%system:turn%' OR tags LIKE '%system:tool_result%') ASC, importance DESC, heat_score DESC, created_at DESC LIMIT ?"
 				ftsArgs = append(ftsArgs, limit)
 
 				rows, qErr := s.db.QueryContext(ctx, ftsQuery, ftsArgs...)
@@ -1182,35 +1214,16 @@ func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, li
 }
 
 func (s *VectorStore) fallbackL3Search(ctx context.Context, results []controlplane.L2VaultRecord, queryText string, limit int) ([]controlplane.L2VaultRecord, error) {
-	if queryText == "" || s.coldArchive == nil {
+	if len(results) > 0 || queryText == "" || s.coldArchive == nil {
 		return results, nil
 	}
-
-	// Always search L3 if we have room for more results
-	if len(results) >= limit {
-		return results, nil
-	}
-
-	// Unlock for L3 operations (Commit re-acquires the lock internally)
 	s.mu.Unlock()
 	defer s.mu.Lock()
-
-	remaining := limit - len(results)
-	coldResults, err := s.coldArchive.SearchCold(ctx, queryText, remaining)
+	coldResults, err := s.coldArchive.SearchCold(ctx, queryText, limit)
 	if err != nil {
 		return results, nil
 	}
-
-	// Deduplicate: don't add L3 results that are already in L2 results
-	existing := make(map[string]bool)
-	for _, r := range results {
-		existing[r.ID] = true
-	}
-
 	for _, r := range coldResults {
-		if existing[r.ID] {
-			continue
-		}
 		promoted, err := s.coldArchive.Promote(ctx, r.ID)
 		if err == nil && promoted != nil {
 			errCommit := s.Commit(ctx, *promoted)
@@ -1668,7 +1681,7 @@ func (s *VectorStore) MentalModelReflection(ctx context.Context) error {
 	}
 	prompt += "\nSynthesize them into 1-3 generalized facts, project rules, or mental model guidelines. Return ONLY the new synthesized items, one per line, starting with 'Fact:' or 'Guideline:'. Do not write any preamble, explanation, or markdown formatting."
 
-	// Call LLM — try AutoRoute first, fall back to Ollama
+	// Call LLM
 	messages := []ai.Message{
 		{Role: "user", Content: prompt},
 	}

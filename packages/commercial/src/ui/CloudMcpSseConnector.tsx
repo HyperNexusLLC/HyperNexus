@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Card, CardHeader, CardTitle, CardContent } from '@tormentnexus/ui';
-import { Badge } from '@tormentnexus/ui';
-import { Button } from '@tormentnexus/ui';
-import { Input, Switch } from '@tormentnexus/ui';
+import { Card, CardHeader, CardTitle, CardContent } from '@hypernexus/ui';
+import { Badge } from '@hypernexus/ui';
+import { Button } from '@hypernexus/ui';
+import { Input, Switch } from '@hypernexus/ui';
 import { Zap, RotateCw, WalletCards } from 'lucide-react';
 import { toast } from 'sonner';
 

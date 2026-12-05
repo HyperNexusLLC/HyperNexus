@@ -1,6 +1,8 @@
 {
   "name": "hypernexus-extension",
+  "version": "1.0.95",
   "version": "1.0.89",
+  "version": "1.0.70",
   "description": "HyperNexus Extension",
   "license": "MIT",
   "private": true,
@@ -67,6 +69,7 @@
     "cross-env": "^7.0.3",
     "deepmerge": "^4.3.1",
     "esbuild": "^0.25.2",
+    "esbuild": "^0.28.1",
     "eslint": "^9.20.1",
     "eslint-config-airbnb-typescript": "18.0.0",
     "eslint-config-prettier": "^10.0.1",
@@ -84,6 +87,7 @@
     "jsdom": "^28.1.0",
     "lint-staged": "^15.2.7",
     "postcss": "^8.5.15",
+    "postcss": "^8.5.19",
     "postcss-load-config": "^6.0.1",
     "prettier": "^3.6.2",
     "rimraf": "^6.0.1",
@@ -94,6 +98,7 @@
     "typescript": "5.8.1-rc",
     "typescript-eslint": "^8.20.0",
     "vite": "6.4.2",
+    "vite": "6.4.3",
     "vitest": "^4.1.8"
   },
   "lint-staged": {

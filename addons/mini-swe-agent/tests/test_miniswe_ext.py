@@ -8,7 +8,8 @@ Checks:
   P4 mcp.json parses with hypernexus stdio server
   P5 meta-model pins muse-spark-1.3-contributor
   P6 installer --check passes
-  P7 kernel /health reachable (WARN-only; box may be loaded)
+  P7 kernel /health reachable (WARN-only; box may be loaded).
+  P8 agent orchestrator frontmatter carries no shell-named tools (Meta 403 policy).
 """
 import json
 import subprocess
@@ -110,6 +111,22 @@ try:
             warn("kernel health", str(body)[:120])
 except Exception as e:  # noqa: BLE001
     warn("kernel health", str(e)[:120])
+
+# P8: no shell-named tools in agent orchestrator frontmatter (Meta 403 policy:
+# shell-named/described model tools trip client_attestation_denied; shell needs
+# go through kernel parity tools via mcp_call).
+try:
+    import re as _re
+    orch = (HERE / "agent" / "hypernexus-orchestrator.md").read_text(encoding="utf-8")
+    m = _re.search(r"^tools:\s*(.+)$", orch, _re.MULTILINE)
+    tools_line = m.group(1) if m else ""
+    bad = [t for t in ("bash", "powershell", "shell") if t in tools_line.lower()]
+    if bad:
+        fail("orchestrator frontmatter has no shell tools", f"found: {bad}")
+    else:
+        ok("orchestrator frontmatter has no shell tools")
+except Exception as e:  # noqa: BLE001
+    fail("orchestrator frontmatter has no shell tools", str(e)[:160])
 
 print(f"\n=== mini-swe-agent smoke: {len(PASS)} pass, {len(WARN)} warn, {len(FAIL)} fail ===")
 sys.exit(1 if FAIL else 0)

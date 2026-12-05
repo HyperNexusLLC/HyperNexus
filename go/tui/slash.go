@@ -117,7 +117,7 @@ func handleAdapters(m *model) (tea.Model, tea.Cmd) {
 	mcpAdapter := adapters.NewMCPAdapter(m.director.WorkingDir)
 	payload, _ := json.MarshalIndent(map[string]any{
 		"hypernexus": hyper.Status(),
-		"mcp":       mcpAdapter.Status(),
+		"mcp":        mcpAdapter.Status(),
 	}, "", "  ")
 	m.history = append(m.history, "[Foundation Adapters]\n"+string(payload))
 	return *m, nil

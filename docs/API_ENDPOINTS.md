@@ -204,3 +204,10 @@ Standard response format: `{"success": true, "data": { ... }}`
 - `server_uuid`, `published_server_uuid` (not camelCase)
 - Inconsistent with all other routes
 
+This document provides a comprehensive list of the HTTP API endpoints available in the HyperNexus Go sidecar (Port 4300).
+# TormentNexus API Endpoints
+This document provides a comprehensive list of the HTTP API endpoints available in the TormentNexus Go sidecar (Port 4300).
+- `GET /version`: Build version for the Go sidecar.
+- `GET /api/index`: Self-describing index of the Go sidecar API surface.
+- `GET /api/mcp/status`: MCP runtime status and pool state.
+> **Note**: This is an abbreviated list. For a full, auto-generated list of all 600+ endpoints, use the `/api/index` endpoint on a running TormentNexus instance.

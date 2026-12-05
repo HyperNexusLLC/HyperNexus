@@ -1,4 +1,4 @@
-import { LLMService } from "@tormentnexus/ai";
+import { LLMService } from "@hypernexus/ai";
 import { RiskEvaluator, RiskResult } from "./RiskEvaluator.js";
 
 export interface Participant {

@@ -7,6 +7,10 @@ import {
 	CardHeader,
 	CardTitle,
 	CardDescription,
+} from "@hypernexus/ui";
+import { Input } from "@hypernexus/ui";
+import { Button } from "@hypernexus/ui";
+import { Badge } from "@hypernexus/ui";
 } from "@tormentnexus/ui";
 import { Input } from "@tormentnexus/ui";
 import { Button } from "@tormentnexus/ui";
@@ -40,6 +44,19 @@ function normalizeLoaded(value: unknown): LoadedSkill[] {
 	return value.filter((item): item is LoadedSkill => {
 		if (!item || typeof item !== "object") return false;
 		return typeof (item as LoadedSkill).id === "string";
+function normalizeSkills(value: unknown): SkillListItem[] {
+	if (!Array.isArray(value)) return [];
+
+	return value.filter((item): item is SkillListItem => {
+		if (!item || typeof item !== "object") return false;
+		const skill = item as Partial<SkillListItem>;
+		return (
+			typeof skill.id === "string" &&
+			typeof skill.name === "string" &&
+			typeof skill.description === "string" &&
+			typeof skill.content === "string" &&
+			typeof skill.path === "string"
+		);
 	});
 }
 
@@ -139,7 +156,9 @@ export default function SkillsPage() {
 		try {
 			const res = await fetch("/api/go/api/skills/list-loaded");
 			const body = await res.json();
-			setLoaded(normalizeLoaded(body?.skills ?? body?.data?.skills ?? body?.data));
+			setLoaded(
+				normalizeLoaded(body?.skills ?? body?.data?.skills ?? body?.data),
+			);
 		} catch {
 			setLoaded([]);
 		}
@@ -183,6 +202,16 @@ export default function SkillsPage() {
 			const body = await res.json().catch(() => null);
 			const data = body?.data ?? body;
 			if (res.ok && data?.success !== false) {
+	const assimilateMutation = trpc.skills.assimilate.useMutation({
+		onMutate: () => {
+			setStatus("assimilating");
+			setLogs([
+				"Initiating assimilation protocol...",
+				" contacting Deep Research...",
+			]);
+		},
+		onSuccess: (data) => {
+			if (data.success) {
 				setStatus("success");
 				setLogs((prev) => [
 					...prev,
@@ -229,8 +258,8 @@ export default function SkillsPage() {
 						<Terminal className="h-5 w-5" /> Goal-ranked disclosure
 					</CardTitle>
 					<CardDescription>
-						What are you trying to do? The top skills for that goal are revealed — not
-						the whole corpus.
+						What are you trying to do? The top skills for that goal are revealed
+						— not the whole corpus.
 					</CardDescription>
 				</CardHeader>
 				<CardContent className="space-y-4">
@@ -249,21 +278,32 @@ export default function SkillsPage() {
 							disabled={discloseBusy || !discloseGoal.trim()}
 							title="Reveal the top-5 skills for this goal"
 						>
-							{discloseBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Reveal top skills"}
+							{discloseBusy ? (
+								<Loader2 className="h-4 w-4 animate-spin" />
+							) : (
+								"Reveal top skills"
+							)}
 						</Button>
 					</div>
 
 					{discloseError ? (
-						<p className="text-sm text-red-500" title="The kernel rejected or failed the disclosure request — errors are errors, never empty success.">
+						<p
+							className="text-sm text-red-500"
+							title="The kernel rejected or failed the disclosure request — errors are errors, never empty success."
+						>
 							Disclosure failed: {discloseError}
 						</p>
 					) : discloseData ? (
 						<div className="space-y-2" data-testid="skills-disclosure-results">
 							<p className="text-xs text-muted-foreground">
-								{discloseData.matched} of {discloseData.total} skills matched this goal.
+								{discloseData.matched} of {discloseData.total} skills matched
+								this goal.
 							</p>
 							{discloseData.candidates.length === 0 ? (
-								<p className="text-sm text-amber-600" title="A truthful empty: the corpus has no skill for this goal yet.">
+								<p
+									className="text-sm text-amber-600"
+									title="A truthful empty: the corpus has no skill for this goal yet."
+								>
 									{discloseData.note || "no skill matched this goal"}
 								</p>
 							) : (
@@ -277,10 +317,16 @@ export default function SkillsPage() {
 											<div className="flex items-center gap-2">
 												<Badge variant="outline">{c.score.toFixed(1)}</Badge>
 												<span className="font-medium">{c.name || c.id}</span>
-												{c.folder ? <span className="text-xs text-muted-foreground">{c.folder}</span> : null}
+												{c.folder ? (
+													<span className="text-xs text-muted-foreground">
+														{c.folder}
+													</span>
+												) : null}
 											</div>
 											{c.description ? (
-												<div className="text-xs text-muted-foreground mt-1">{c.description}</div>
+												<div className="text-xs text-muted-foreground mt-1">
+													{c.description}
+												</div>
 											) : null}
 											<div className="text-[10px] text-muted-foreground mt-1">
 												{c.reasons.slice(0, 3).join(" · ")}
@@ -290,16 +336,26 @@ export default function SkillsPage() {
 								</div>
 							)}
 							{discloseData.workingSet.length > 0 ? (
-								<div className="flex flex-wrap gap-1 pt-1" title="Recently relevant skills (30-minute window) — recency nudges ties but never manufactures relevance.">
-									<span className="text-[10px] text-muted-foreground mr-1">working set:</span>
+								<div
+									className="flex flex-wrap gap-1 pt-1"
+									title="Recently relevant skills (30-minute window) — recency nudges ties but never manufactures relevance."
+								>
+									<span className="text-[10px] text-muted-foreground mr-1">
+										working set:
+									</span>
 									{discloseData.workingSet.map((id) => (
-										<Badge key={id} variant="secondary" className="text-[10px]">{id}</Badge>
+										<Badge key={id} variant="secondary" className="text-[10px]">
+											{id}
+										</Badge>
 									))}
 								</div>
 							) : null}
 						</div>
 					) : (
-						<p className="text-sm text-muted-foreground" title="Idle until you describe a goal.">
+						<p
+							className="text-sm text-muted-foreground"
+							title="Idle until you describe a goal."
+						>
 							Describe a goal above to see the skills that matter for it.
 						</p>
 					)}
@@ -367,7 +423,11 @@ export default function SkillsPage() {
 					</CardHeader>
 					<CardContent>
 						<div className="mb-3 space-y-1">
-							<label htmlFor="skill-library-filter" className="text-xs font-medium text-zinc-300" title="Filter the Skill Library by name, description, or id without reloading from the kernel">
+							<label
+								htmlFor="skill-library-filter"
+								className="text-xs font-medium text-zinc-300"
+								title="Filter the Skill Library by name, description, or id without reloading from the kernel"
+							>
 								Filter skills
 							</label>
 							<Input
@@ -424,6 +484,15 @@ export default function SkillsPage() {
 										</div>
 									);
 								})}
+								{skillList.map((skill, i) => (
+									<div
+										key={i}
+										className="flex items-center justify-between p-3 rounded-md border border-zinc-800 bg-zinc-900/50"
+									>
+										<div className="font-medium">{skill.name}</div>
+										<Badge variant="outline">Active</Badge>
+									</div>
+								))}
 							</div>
 						</div>
 					</CardContent>

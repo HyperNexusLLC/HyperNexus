@@ -24,6 +24,8 @@
 !packages/nexus/**
 !go/
 !go/**
+!packages/core/
+!packages/core/**
 !packages/mcp-registry/
 !packages/mcp-registry/**
 !packages/memory/
@@ -60,3 +62,4 @@
 !apps/web/.next-build/standalone/node_modules/**
 !apps/web/.next-build/standalone/apps/web/.next/
 !apps/web/.next-build/standalone/apps/web/.next/**
+*.tmp

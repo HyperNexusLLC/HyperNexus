@@ -1,6 +1,5 @@
 import type {
 	ExtensionAPI,
-	isToolCallEventType,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
@@ -493,7 +492,7 @@ export default function (pi: ExtensionAPI) {
 	// AUTO-STORE INTERESTING TOOL RESULTS TO L2
 	// ══════════════════════════════════════════════
 
-	pi.on("tool_result", async (event, ctx) => {
+	pi.on("tool_result", async (event, _ctx) => {
 		// Only store results from key tools that produce useful context
 		const storeTools = [
 			"bash",
@@ -529,7 +528,7 @@ export default function (pi: ExtensionAPI) {
 	// USER BASH — AUDIT LOGGING
 	// ══════════════════════════════════════════════
 
-	pi.on("user_bash", async (event, ctx) => {
+	pi.on("user_bash", async (event, _ctx) => {
 		tnOk("/api/enterprise/audit/log", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
@@ -599,7 +598,7 @@ export default function (pi: ExtensionAPI) {
 	// AUTO-LOGGING
 	// ══════════════════════════════════════════════
 
-	pi.on("turn_end", async (event, ctx) => {
+	pi.on("turn_end", async (event, _ctx) => {
 		if (!event.toolResults || event.toolResults.length === 0) return;
 
 		const summary = event.message?.content
@@ -628,8 +627,8 @@ export default function (pi: ExtensionAPI) {
 	// COMPACTION HOOKS
 	// ══════════════════════════════════════════════
 
-	pi.on("session_before_compact", async (event, ctx) => {
-		const { preparation, branchEntries, customInstructions, reason, signal } =
+	pi.on("session_before_compact", async (event, _ctx) => {
+		const { preparation, branchEntries, reason, signal } =
 			event;
 		const summaryParts: string[] = [];
 
@@ -682,7 +681,7 @@ export default function (pi: ExtensionAPI) {
 		};
 	});
 
-	pi.on("session_compact", async (event, ctx) => {
+	pi.on("session_compact", async (event, _ctx) => {
 		if (!event.compactionEntry?.summary) return;
 		tnOk("/api/memory/add", {
 			method: "POST",
@@ -2046,28 +2045,32 @@ export default function (pi: ExtensionAPI) {
 				signal,
 			).catch(() => null);
 			const mems = (body as any)?.memories ?? (body as any)?.data ?? [];
-			const items = (Array.isArray(mems) ? mems : [])
+			const parsed = (Array.isArray(mems) ? mems : [])
 				.slice(0, params.limit ?? 15)
-				.map((m: any, i: number) => {
-					let o = m;
+				.map((m: any) => {
 					if (typeof m === "string") {
 						try {
-							o = JSON.parse(m);
+							return JSON.parse(m);
 						} catch {
-							o = { content: m };
+							return { content: m };
 						}
 					}
-					return `  ${i + 1}. [${(o.tags ?? []).join(",")}] ${String(o.content ?? "").slice(0, 120)}`;
-				})
+					return m;
+				});
+			const items = parsed
+				.map(
+					(o: any, i: number) =>
+						`  ${i + 1}. [${(o.tags ?? []).join(",")}] ${String(o.content ?? "").slice(0, 120)}`,
+				)
 				.join("\n");
 			return {
 				content: [
 					{
 						type: "text",
-						text: `\ud83d\udcda ${mems.length ?? 0} recent memories:\n${items}`,
+						text: `\ud83d\udcda ${parsed.length} recent memories:\n${items}`,
 					},
 				],
-				structuredContent: { count: mems.length ?? 0, memories: [] },
+				structuredContent: { count: parsed.length, memories: parsed },
 			};
 		},
 	});
@@ -3461,20 +3464,55 @@ export default function (pi: ExtensionAPI) {
 		label: "TN Audit Query",
 		description: "Search the HyperNexus audit log by action, agent, or level.",
 		promptSnippet: "Search audit log",
-		promptGuidelines: ["Use to verify who/what changed state, or to trace a production change."],
-		namespace: { name: "mcp__hypernexus", description: "HyperNexus L2 memory, tool catalog, sessions, and skills" },
+		promptGuidelines: [
+			"Use to verify who/what changed state, or to trace a production change.",
+		],
+		namespace: {
+			name: "mcp__hypernexus",
+			description: "HyperNexus L2 memory, tool catalog, sessions, and skills",
+		},
 		exposure: "codemode",
-		annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-		outputSchema: Type.Object({ ok: Type.Boolean(), entries: Type.Optional(Type.Any()) }),
+		annotations: {
+			readOnlyHint: true,
+			destructiveHint: false,
+			idempotentHint: true,
+			openWorldHint: false,
+		},
+		outputSchema: Type.Object({
+			ok: Type.Boolean(),
+			entries: Type.Optional(Type.Any()),
+		}),
 		parameters: Type.Object({
-			query: Type.Optional(Type.String({ description: "Filter text (action/agent/level)" })),
-			limit: Type.Optional(Type.Number({ description: "Max entries (default 10)" })),
+			query: Type.Optional(
+				Type.String({ description: "Filter text (action/agent/level)" }),
+			),
+			limit: Type.Optional(
+				Type.Number({ description: "Max entries (default 10)" }),
+			),
 		}),
 		async execute(_toolCallId, params, signal) {
 			const body = params.query
-				? await tnJson("/api/audit/query", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: params.query, limit: params.limit ?? 10 }) }, signal).catch(() => null)
-				: await tnJson(`/api/audit?limit=${params.limit ?? 10}`, {}, signal).catch(() => null);
-			return { content: [{ type: "text", text: JSON.stringify(body).slice(0, 3000) }], structuredContent: { ok: !!body, entries: body } };
+				? await tnJson(
+						"/api/audit/query",
+						{
+							method: "POST",
+							headers: { "Content-Type": "application/json" },
+							body: JSON.stringify({
+								query: params.query,
+								limit: params.limit ?? 10,
+							}),
+						},
+						signal,
+					).catch(() => null)
+				: await tnJson(
+						`/api/audit?limit=${params.limit ?? 10}`,
+						{},
+						signal,
+					).catch(() => null);
+			return {
+				content: [{ type: "text", text: JSON.stringify(body).slice(0, 3000) }],
+				structuredContent: { ok: !!body, entries: body },
+			};
 		},
 	});
 
@@ -3482,22 +3520,55 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "hypernexus_enclave_status",
 		label: "TN Enclave Status",
-		description: "Secure enclave (VRL-1) status: tenants, keys, secrets, capability usage, recent audit. Never returns secret values.",
+		description:
+			"Secure enclave (VRL-1) status: tenants, keys, secrets, capability usage, recent audit. Never returns secret values.",
 		promptSnippet: "Enclave security status",
-		promptGuidelines: ["Use before/after key or secret operations; secrets are never revealed by this tool."],
-		namespace: { name: "mcp__hypernexus", description: "HyperNexus L2 memory, tool catalog, sessions, and skills" },
+		promptGuidelines: [
+			"Use before/after key or secret operations; secrets are never revealed by this tool.",
+		],
+		namespace: {
+			name: "mcp__hypernexus",
+			description: "HyperNexus L2 memory, tool catalog, sessions, and skills",
+		},
 		exposure: "codemode",
-		annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-		outputSchema: Type.Object({ ok: Type.Boolean(), enclave: Type.Optional(Type.Any()) }),
+		annotations: {
+			readOnlyHint: true,
+			destructiveHint: false,
+			idempotentHint: true,
+			openWorldHint: false,
+		},
+		outputSchema: Type.Object({
+			ok: Type.Boolean(),
+			enclave: Type.Optional(Type.Any()),
+		}),
 		parameters: Type.Object({
-			audit: Type.Optional(Type.Boolean({ description: "Include recent enclave audit entries" })),
+			audit: Type.Optional(
+				Type.Boolean({ description: "Include recent enclave audit entries" }),
+			),
 		}),
 		async execute(_toolCallId, params, signal) {
-			const status = await tnJson("/api/enclave/status", {}, signal).catch(() => null);
-			if (!params.audit) return { content: [{ type: "text", text: JSON.stringify(status).slice(0, 2500) }], structuredContent: { ok: !!status, enclave: status } };
-			const audit = await tnJson("/api/enclave/audit?limit=10", {}, signal).catch(() => null);
+			const status = await tnJson("/api/enclave/status", {}, signal).catch(
+				() => null,
+			);
+			if (!params.audit)
+				return {
+					content: [
+						{ type: "text", text: JSON.stringify(status).slice(0, 2500) },
+					],
+					structuredContent: { ok: !!status, enclave: status },
+				};
+			const audit = await tnJson(
+				"/api/enclave/audit?limit=10",
+				{},
+				signal,
+			).catch(() => null);
 			const merged = { status, audit };
-			return { content: [{ type: "text", text: JSON.stringify(merged).slice(0, 3000) }], structuredContent: { ok: !!status, enclave: merged } };
+			return {
+				content: [
+					{ type: "text", text: JSON.stringify(merged).slice(0, 3000) },
+				],
+				structuredContent: { ok: !!status, enclave: merged },
+			};
 		},
 	});
 
@@ -3505,17 +3576,42 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "hypernexus_memory_maintenance",
 		label: "TN Memory Maintenance",
-		description: "Run L2 vault maintenance (dedupe + compaction). Heavy op on large vaults — allow up to 60s.",
+		description:
+			"Run L2 vault maintenance (dedupe + compaction). Heavy op on large vaults — allow up to 60s.",
 		promptSnippet: "Compact/dedupe L2 memory",
-		promptGuidelines: ["Run occasionally when memory_stats shows bloat; not on every turn."],
-		namespace: { name: "mcp__hypernexus", description: "HyperNexus L2 memory, tool catalog, sessions, and skills" },
+		promptGuidelines: [
+			"Run occasionally when memory_stats shows bloat; not on every turn.",
+		],
+		namespace: {
+			name: "mcp__hypernexus",
+			description: "HyperNexus L2 memory, tool catalog, sessions, and skills",
+		},
 		exposure: "deferred",
-		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-		outputSchema: Type.Object({ ok: Type.Boolean(), result: Type.Optional(Type.Any()) }),
+		annotations: {
+			readOnlyHint: false,
+			destructiveHint: false,
+			idempotentHint: true,
+			openWorldHint: false,
+		},
+		outputSchema: Type.Object({
+			ok: Type.Boolean(),
+			result: Type.Optional(Type.Any()),
+		}),
 		parameters: Type.Object({}),
 		async execute(_toolCallId, _params, signal) {
-			const body = await tnJson("/api/memory/maintenance", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }, signal).catch(() => null);
-			return { content: [{ type: "text", text: JSON.stringify(body).slice(0, 2000) }], structuredContent: { ok: !!body, result: body } };
+			const body = await tnJson(
+				"/api/memory/maintenance",
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: "{}",
+				},
+				signal,
+			).catch(() => null);
+			return {
+				content: [{ type: "text", text: JSON.stringify(body).slice(0, 2000) }],
+				structuredContent: { ok: !!body, result: body },
+			};
 		},
 	});
 
@@ -3523,17 +3619,36 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "hypernexus_observability_summary",
 		label: "TN Observability",
-		description: "Kernel route health: request counts, errors, p50/p95 latency, cache hit telemetry.",
+		description:
+			"Kernel route health: request counts, errors, p50/p95 latency, cache hit telemetry.",
 		promptSnippet: "Route latency + error health",
-		promptGuidelines: ["Use after deploys or when diagnosing slowness; complements system_status."],
-		namespace: { name: "mcp__hypernexus", description: "HyperNexus L2 memory, tool catalog, sessions, and skills" },
+		promptGuidelines: [
+			"Use after deploys or when diagnosing slowness; complements system_status.",
+		],
+		namespace: {
+			name: "mcp__hypernexus",
+			description: "HyperNexus L2 memory, tool catalog, sessions, and skills",
+		},
 		exposure: "codemode",
-		annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-		outputSchema: Type.Object({ ok: Type.Boolean(), summary: Type.Optional(Type.Any()) }),
+		annotations: {
+			readOnlyHint: true,
+			destructiveHint: false,
+			idempotentHint: true,
+			openWorldHint: false,
+		},
+		outputSchema: Type.Object({
+			ok: Type.Boolean(),
+			summary: Type.Optional(Type.Any()),
+		}),
 		parameters: Type.Object({}),
 		async execute(_toolCallId, _params, signal) {
-			const body = await tnJson("/api/observability/summary", {}, signal).catch(() => null);
-			return { content: [{ type: "text", text: JSON.stringify(body).slice(0, 3000) }], structuredContent: { ok: !!body, summary: body } };
+			const body = await tnJson("/api/observability/summary", {}, signal).catch(
+				() => null,
+			);
+			return {
+				content: [{ type: "text", text: JSON.stringify(body).slice(0, 3000) }],
+				structuredContent: { ok: !!body, summary: body },
+			};
 		},
 	});
 
@@ -3541,19 +3656,42 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "hypernexus_server_health",
 		label: "TN Server Health",
-		description: "Check health of one configured MCP server by UUID (see hypernexus_mcp_servers for the list).",
+		description:
+			"Check health of one configured MCP server by UUID (see hypernexus_mcp_servers for the list).",
 		promptSnippet: "MCP server health check",
-		promptGuidelines: ["Use when a specific MCP server misbehaves; pass its serverUuid."],
-		namespace: { name: "mcp__hypernexus", description: "HyperNexus L2 memory, tool catalog, sessions, and skills" },
+		promptGuidelines: [
+			"Use when a specific MCP server misbehaves; pass its serverUuid.",
+		],
+		namespace: {
+			name: "mcp__hypernexus",
+			description: "HyperNexus L2 memory, tool catalog, sessions, and skills",
+		},
 		exposure: "deferred",
-		annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-		outputSchema: Type.Object({ ok: Type.Boolean(), health: Type.Optional(Type.Any()) }),
+		annotations: {
+			readOnlyHint: true,
+			destructiveHint: false,
+			idempotentHint: true,
+			openWorldHint: false,
+		},
+		outputSchema: Type.Object({
+			ok: Type.Boolean(),
+			health: Type.Optional(Type.Any()),
+		}),
 		parameters: Type.Object({
-			serverUuid: Type.String({ description: "Server UUID from hypernexus_mcp_servers" }),
+			serverUuid: Type.String({
+				description: "Server UUID from hypernexus_mcp_servers",
+			}),
 		}),
 		async execute(_toolCallId, params, signal) {
-			const body = await tnJson(`/api/server-health/check?serverUuid=${encodeURIComponent(params.serverUuid)}`, {}, signal).catch(() => null);
-			return { content: [{ type: "text", text: JSON.stringify(body).slice(0, 2500) }], structuredContent: { ok: !!body, health: body } };
+			const body = await tnJson(
+				`/api/server-health/check?serverUuid=${encodeURIComponent(params.serverUuid)}`,
+				{},
+				signal,
+			).catch(() => null);
+			return {
+				content: [{ type: "text", text: JSON.stringify(body).slice(0, 2500) }],
+				structuredContent: { ok: !!body, health: body },
+			};
 		},
 	});
 
@@ -3563,15 +3701,37 @@ export default function (pi: ExtensionAPI) {
 		label: "TN Skills Read",
 		description: "Read the full content of a registered skill module by name.",
 		promptSnippet: "Read skill module content",
-		promptGuidelines: ["Use after hypernexus_skills_search to load a skill's instructions."],
-		namespace: { name: "mcp__hypernexus", description: "HyperNexus L2 memory, tool catalog, sessions, and skills" },
+		promptGuidelines: [
+			"Use after hypernexus_skills_search to load a skill's instructions.",
+		],
+		namespace: {
+			name: "mcp__hypernexus",
+			description: "HyperNexus L2 memory, tool catalog, sessions, and skills",
+		},
 		exposure: "direct",
-		annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-		outputSchema: Type.Object({ ok: Type.Boolean(), skill: Type.Optional(Type.Any()) }),
-		parameters: Type.Object({ name: Type.String({ description: "Skill name" }) }),
+		annotations: {
+			readOnlyHint: true,
+			destructiveHint: false,
+			idempotentHint: true,
+			openWorldHint: false,
+		},
+		outputSchema: Type.Object({
+			ok: Type.Boolean(),
+			skill: Type.Optional(Type.Any()),
+		}),
+		parameters: Type.Object({
+			name: Type.String({ description: "Skill name" }),
+		}),
 		async execute(_toolCallId, params, signal) {
-			const body = await tnJson(`/api/skills/read?name=${encodeURIComponent(params.name)}`, {}, signal).catch(() => null);
-			return { content: [{ type: "text", text: JSON.stringify(body).slice(0, 3000) }], structuredContent: { ok: !!body, skill: body } };
+			const body = await tnJson(
+				`/api/skills/read?name=${encodeURIComponent(params.name)}`,
+				{},
+				signal,
+			).catch(() => null);
+			return {
+				content: [{ type: "text", text: JSON.stringify(body).slice(0, 3000) }],
+				structuredContent: { ok: !!body, skill: body },
+			};
 		},
 	});
 

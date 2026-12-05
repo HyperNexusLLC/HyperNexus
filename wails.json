@@ -2,6 +2,8 @@
   "$schema": "https://wails.io/schemas/config.v2.json",
   "name": "hypernexus",
   "outputfilename": "hypernexus-gui",
+  "name": "tormentnexus",
+  "outputfilename": "tormentnexus-gui",
   "frontend:dir": "apps/web",
   "frontend:install": "pnpm install",
   "frontend:build": "pnpm build:wails",
@@ -14,6 +16,12 @@
   "info": {
     "companyName": "HyperNexus",
     "productName": "HyperNexus",
+    "name": "TormentNexus Team",
+    "email": "dev@tormentnexus.org"
+  },
+  "info": {
+    "companyName": "TormentNexus",
+    "productName": "TormentNexus",
     "productVersion": "1.0.0",
     "copyright": "Copyright 2026",
     "comments": "Go-native desktop harness"
