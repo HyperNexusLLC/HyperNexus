@@ -2,7 +2,7 @@
   "name": "hypernexus",
   "displayName": "HyperNexus",
   "description": "AI Control Plane with Persistent Memory & 26,000+ MCP Tools",
-  "version": "1.0.94",
+  "version": "1.0.95",
   "publisher": "hypernexus",
   "engines": {
     "vscode": "^1.85.0"

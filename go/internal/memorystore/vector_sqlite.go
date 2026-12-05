@@ -347,26 +347,35 @@ func (s *VectorStore) Commit(ctx context.Context, entry controlplane.L2VaultReco
 		}
 		s.vecCacheRefresh(ctx, entry.ID)
 	} else if entry.Content != "" {
-		// Embed + store the vector asynchronously so the write returns immediately.
-		// localEmbed runs ONNX inference which can take seconds under load; blocking
-		// here made every memory write (and any op contending on the store) slow.
+		// Embed + store the vector through the bounded embed queue so the write
+		// returns immediately and ONNX inference can never stampede the kernel.
 		// FTS (updated by trigger on l2_vault) is searchable synchronously — the
 		// semantic vector lands a moment later.
-		id, content := entry.ID, entry.Content
-		go func() {
-			vec := localEmbed(context.Background(), content)
-			if vec == nil {
-				vec = simpleEmbed(content, fallbackDim)
-			}
-			_, _ = s.db.Exec(`
-				INSERT INTO vec_l2_vault (id, embedding)
-				VALUES (?, ?)
-				ON CONFLICT(id) DO UPDATE SET embedding = excluded.embedding
-			`, id, encodeVec(vec))
-			s.vecCacheRefresh(context.Background(), id)
-		}()
+		if !tryQueueEmbed(entry.Content, func(vec []float32) {
+			s.storeEmbedding(entry.ID, entry.Content, vec)
+		}) {
+			// Queue saturated or model unavailable: degrade to the cheap hash
+			// vector immediately instead of queueing without limit.
+			s.storeEmbedding(entry.ID, entry.Content, nil)
+		}
 	}
 	return nil
+}
+
+// storeEmbedding persists an embedding for an L2 record (falling back to the
+// cheap deterministic hash vector when the semantic model returned nothing)
+// and refreshes the in-process vector cache. Safe to call from the embed
+// worker or inline: it touches the DB and vecMu, never s.mu.
+func (s *VectorStore) storeEmbedding(id, content string, vec []float32) {
+	if vec == nil {
+		vec = simpleEmbed(content, fallbackDim)
+	}
+	_, _ = s.db.Exec(`
+		INSERT INTO vec_l2_vault (id, embedding)
+		VALUES (?, ?)
+		ON CONFLICT(id) DO UPDATE SET embedding = excluded.embedding
+	`, id, encodeVec(vec))
+	s.vecCacheRefresh(context.Background(), id)
 }
 
 // DeleteMemory removes a memory from the L2 vault AND every in-process cache.
