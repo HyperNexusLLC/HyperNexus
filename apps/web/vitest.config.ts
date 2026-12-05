@@ -53,6 +53,7 @@ export default defineConfig({
 			"**/.next/**",
 			"**/.next-build/**",
 			"**/.next-build2/**",
+			"**/.next-build-locked*/**",
 			"**/.next-dev/**",
 			"**/.turbo/**",
 			"**/dist/**",

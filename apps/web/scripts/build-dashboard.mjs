@@ -51,6 +51,22 @@ function copyRecursiveSync(src, dest) {
 	}
 }
 
+// Best-effort cleanup of stale temp dist dirs from earlier locked-mode
+// builds. They accumulate one per build and leak into test discovery
+// (2026-12-04: vitest collected test-file copies inside them). A dir whose
+// lock has since been released deletes fine; a still-locked one is skipped.
+for (const entry of fs.readdirSync(webRoot)) {
+	if (entry.startsWith(".next-build-locked-")) {
+		const stale = path.join(webRoot, entry);
+		// Only reap dirs older than 1 hour so the current build's dir survives.
+		try {
+			if (Date.now() - fs.statSync(stale).mtimeMs > 3600_000) {
+				fs.rmSync(stale, { recursive: true, force: true });
+				log(`reaped stale temp dist dir ${entry}`);
+			}
+		} catch { /* still locked - leave it */ }
+	}
+}
 // ── 1. clean (best effort; the lock case is handled below) ────────────────
 run(process.execPath, [path.join(__dirname, "clean-build.mjs")]);
 const distStillThere = fs.existsSync(distDir);

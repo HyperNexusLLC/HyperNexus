@@ -233,3 +233,4 @@ bin/_mcpall*.txt
 .hypernexus/memory/
 .codex-gui/
 apps/web/_dash.err
+apps/web/.next-build-locked-*/
