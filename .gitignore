@@ -232,3 +232,4 @@ bin/_pitest*.txt
 bin/_mcpall*.txt
 .hypernexus/memory/
 .codex-gui/
+apps/web/_dash.err
