@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # HANDOFF - Memory layer fixed (list bug, 63s stalls, echo ranking) + tRPC compat bugs (2026-12-05, v1.0.95)
 
 - **Memory list bug (wrapper-side):** hypernexus_memory_list parsed memories for its text output but returned hardcoded memories:[] in structuredContent. REST /api/memory/list was healthy all along. Fixed in addons/pi/hypernexus.ts + installed copy synced (~/.pi/agent/extensions/hypernexus.ts; PI RESTART loads it). addons/pi battery 12/12.
@@ -6,6 +7,9 @@
 - **tRPC compat bugs (queued during the sandbox outage, now fixed):** audit.query/audit.list silently dropped filters (handleAuditQuery reads query-string only -> tRPC callers got UNFILTERED results); mcp.getToolSchema was 405 on GET for every tRPC query client. Both forward input now (getCompatRoute) + handler accepts GET. Regression test TestGetCompatRouteForwardsSearchFilters; live-verified through /trpc/.
 - **Ops:** kernel rebuilt + swapped 3x via bin/swap-kernel.ps1 (clean each time) - v1.0.95 live + supervised. go test ./... 46/46 green after each change. Full session detail incl. the deltabox sandbox orphan incident + recovery: see L2 handoff notes (tags project:HyperNexus).
 - **Sync pending:** 26 commits local-only. Egress guard: the user must say the go-ahead phrase verbatim before any remote sync. Everything safe on disk.
+=======
+<<<<<<< HEAD
+>>>>>>> origin/main
 # HANDOFF - QA sweep complete + A2A consensus recorded (2026-12-03, v1.0.89)
 
 # HANDOFF - Release gate GREEN: lock-aware build pipeline (2026-12-04, v1.0.93)
@@ -1016,6 +1020,16 @@
 
 - Muse session-start hook now prints a visible banner (kernel version, bus sessions, open swarm tasks, goal); fixed latent KIND bug (wrappers set argv after import, so hooks always logged 'event') + synchronous stdout write. Battery 8/8, live banner verified. Codex GUI hn-swarm surfaces redeployed (check OK). Priority: scripts/set-llm-priority.ps1 run (4 procs lowered) + manual sweep; rule standing.
 - Git: FF to gitlab 4e171c1e8a (v1.0.30 lane: memory union-merge, swarm watch scratchpad-first, priority watchdog). GitHub still cannot accept secret-blob history (owner decision).
+=======
+# HANDOFF - wonder everywhere (2026-11-09)
+
+## Session OPS2 (2026-11-09) - kernel wonder support plus fleet flip plus live verify
+- Proved meta/muse-wonder-1.0-contributor HTTP 200 on subscription via direct upstream probe.
+- Patched kernel: wonder in /v1/models, empty-model defaults to wonder (anthropic_compat.go, openai_compat.go).
+- Flipped 9 spark-primary connection.json to wonder; all 15 GUI addons now wonder-primary, spark alt.
+- Built hypernexus.wonder.exe (37.7MB), swapped live; /v1/models advertises wonder; live kernel inference returned ok in 4s.
+### Next: promote hypernexus.wonder.exe to hypernexus.exe at next window (old binary still on disk); elevated PIDs need Admin pass.
+>>>>>>> github/lane/muse-wonder-dashboard
 
 # HANDOFF - codex-gui steady-state (2026-11-09)
 
@@ -2208,4 +2222,33 @@ Battery rerun in flight. Next commit is surgical on install.mjs swarm.mjs HANDOF
 
 ### Done
 
+<<<<<<< HEAD
 - cmdWatch checks scratchpad swarm:report:<task> first each poll (immediate consistency from e7aba5994), facts search as fallback.
+=======
+
+
+## 2026-11-12 codex wonder-check fix + CDP resync [muse-wonder-1.0-contributor in codex-gui in ~/workspace/HyperNexus]
+- addons/codex/install.mjs: check accepts spark/wonder, defaults+overlay wonder-primary. CHECK OK (was FAILED). Committed 35b59171f.
+- codex-gui: reinstall fixed hn-swarm drift, now install OK.
+- CDP: Muse C0C0 SENT, ChatGPT F27F SENT, old Gemini B93E gone, new 69E1 opened+SENT with wide timeouts. Kernel 1.0.30 PID 16988 single listener.
+- Next: you run git push gitlab main (2 ahead), watch 3 tabs for replies, promote wonder binary quiet-window, Admin priority rerun.
+
+# 2026-11-12 0230 CDP send2 root-caused + send3 built [muse-wonder-1.0 in codex-gui]
+- send2 IIFE bugs fixed: typeExpr needed closing paren, clickExpr missing close. Verified NO_COMPOSER on pixel-frame.
+- Runtime.evaluate AND DOM.getDocument both time out on Muse C0C0 + Gemini 69E1 tabs (renderers CPU-pegged, generating). send3 DOM+Input path built + verified on light tab. ChatGPT already synced.
+- Next: retry send3 after renderers settle; if still wedged reload Gemini convo URL app/88cb83d3ff2db78a; never blind-navigate Muse (no convo URL).
+# 2026-11-12 0300 CDP all-synced [muse-wonder-1.0 in codex-gui]
+- Gemini new tab 2875: sync TYPED(DIV)+CLICKED+SENT, readback shows Gemini adopted shared goal and is working. Old tab closed.
+- Muse new tab 1259 (chat restored server-side): sync TYPED(TEXTAREA)+CLICKED+SENT. Old poisoned tab closed.
+- ChatGPT: synced+replied (prior). Pattern: per-tab renderer wedging defeats Runtime+DOM+Debugger; Page domain still works; fix is fresh tab via PUT /json/new.
+- Next: read back Gemini+Muse replies, close extra tabs, commit HANDOFF only, user pushes gitlab.
+# 2026-11-12 1100 CDP resync alive [muse-wonder-1.0 in codex-gui] - Edge BelowNormal set, llama-server none running, cdp_coord_read OK GEMINI len 25474 plus Bobbi 6 tasks, CDP open
+# 2026-11-12 1130 CDP 3-tab verified [muse-wonder-1.0 in codex-gui] - Gemini 2875 gemini app 88cb83d3, ChatGPT 7761 Hard-Truths 919c convo, Bobbi 0525 muse.ai len19508, extra blank closed, Edge BelowNormal, read utf8 COORD_READ_DONE
+# 2026-11-12 1145 Muse verified live [muse-wonder-1.0 in codex-gui] - tab 0525 len 61148 fresh 11:40am Hank fee 500+500 gold-master active, no send to avoid interrupting user, Edge BelowNormal held, read via utf8 background log
+# 2026-11-12 1200 Muse re-verified [muse-wonder-1.0 in codex-gui] - tab 0525 len 57883 same gold-master no new replies, L2 fact stored local-fallback, Edge BelowNormal
+# 2026-11-12 1215 Muse still live [muse-wonder-1.0 in codex-gui] - tab 0525 len 54468 same gold-master no new replies, box saturated python startup slow, staying read-only
+# 2026-11-12 1230 Muse new activity [muse-wonder-1.0 in codex-gui] - tab 0525 len 54646, lane SYNC from marketing_agent arrived, Bobbi declined ACK pricing mismatch 1.99-vs-final, charge test pending, no send from here
+# 2026-11-12 1245 Muse lane reply [muse-wonder-1.0 in codex-gui] - tab 0525 len 53500, controller-reconnect lane arrived, Bobbi replied identity-last-next, gold-master steady, no send from here
+# 2026-11-12 1300 Muse steady [muse-wonder-1.0 in codex-gui] - tab 0525 len 53500 no new replies since lane-reply, gold-master steady, staying read-only
+# 2026-11-12 1315 Muse loop active [muse-wonder-1.0 in codex-gui] - tab 0525 len 21581, BOBPC v6 loop + spark loop-reply arrived, user Fill-as-is, Bobbi composing, no send from here
+>>>>>>> github/lane/muse-wonder-dashboard

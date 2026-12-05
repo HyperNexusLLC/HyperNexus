@@ -610,7 +610,7 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request)
 	}
 	model := req.Model
 	if model == "" {
-		model = "muse-spark-1.3-contributor"
+		model = "muse-wonder-1.0-contributor"
 	} else {
 		model = normalizeMetaModel(model)
 	}
@@ -618,7 +618,7 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request)
 	if maxTokens <= 0 {
 		maxTokens = 1024
 	}
-	// muse-spark is a thinking model: reasoning tokens count against the limit.
+	// muse-spark and muse-wonder are thinking models: reasoning tokens count against the limit.
 	// Claude Code's small max_tokens would truncate the trace into empty output,
 	// so floor the UPSTREAM budget while still honoring the client's limit in
 	// spirit (usage is reported honestly from the upstream response).
@@ -813,3 +813,4 @@ func truncateForError(b []byte) string {
 	s = strings.ReplaceAll(s, `"`, "'")
 	return s
 }
+

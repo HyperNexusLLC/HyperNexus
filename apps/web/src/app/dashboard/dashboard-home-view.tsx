@@ -21,6 +21,7 @@ import CommandDashboard from "./command/view";
 // High-value views consolidated into single-page dashboard
 import dynamic from "next/dynamic";
 import { DashboardConsolidatedSections } from "./dashboard-consolidated-sections";
+<<<<<<< HEAD
 import { DashboardMissionControlHeader } from "./dashboard-mission-control-header";
 
 // Below-fold sections are code-split with next/dynamic so the initial bundle
@@ -63,6 +64,9 @@ const DashboardWorkflowOrchestrationSection = dynamic(
 	() => import("./dashboard-workflow-orchestration-section").then((m) => m.DashboardWorkflowOrchestrationSection),
 	{ loading: sectionLoading },
 );
+=======
+import { CrossSessionBusPanel } from "./cross-session-bus-panel";
+>>>>>>> github/lane/muse-wonder-dashboard
 
 export interface DashboardStatusSummary {
 	initialized: boolean;
@@ -579,6 +583,7 @@ export function DashboardHomeView({
 						</div>
 						<div className="flex gap-1 overflow-x-auto">
 							{[
+<<<<<<< HEAD
 								{
 									href: "#mission-control",
 									label: "🌌 Mission Control",
@@ -644,6 +649,19 @@ export function DashboardHomeView({
 									label: "💼 Billing & Quotas",
 									tip: "Provider authentication, quota usage, fallback waterfall, and Stripe seat billing",
 								},
+=======
+								{ href: "#mission-control", label: "🌌 Mission Control" },
+								{ href: "#cross-session-coordination", label: "Sessions" },
+								{ href: "#memory-graphrag", label: "🧠 Memory" },
+								{ href: "#mcp-registry", label: "🔌 MCP & Tools" },
+								{ href: "#research-workflows", label: "🔬 Workflows" },
+								{ href: "#health-metrics", label: "📊 Health" },
+								{ href: "#skills-workflows", label: "⚡ Skills" },
+								{ href: "#security-audit", label: "🔒 Security" },
+								{ href: "#healer-cognition", label: "🧬 Cognition" },
+								{ href: "#integrations", label: "☁️ Integrations" },
+								{ href: "#governance-billing", label: "💼 Settings" },
+>>>>>>> github/lane/muse-wonder-dashboard
 							].map((item) => (
 								<a
 									key={item.href}
@@ -679,6 +697,8 @@ export function DashboardHomeView({
 					shutdownLoading={shutdownLoading}
 					triggerShutdown={triggerShutdown}
 				/>
+
+				<CrossSessionBusPanel />
 
 				{/* INTERACTIVE COMMAND CENTER */}
 				<div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-6 space-y-4">

@@ -124,7 +124,7 @@ const gaps = [];
 const raw = readIfExists(CONFIG); 
 if (raw == null) { gaps.push('missing ' + CONFIG); } 
 else { 
-if (raw.indexOf('muse-wonder-1.0-contributor') === -1) { gaps.push('config: no muse-wonder-1.0-contributor model'); } 
+if (raw.indexOf('muse-spark-1.3-contributor') === -1 && raw.indexOf('muse-wonder-1.0-contributor') === -1) { gaps.push('config: no muse-spark/wonder model'); } 
 if (raw.indexOf('[model_providers.meta]') === -1) { gaps.push('config: no [model_providers.meta]'); } 
 if (raw.indexOf('[mcp_servers.hypernexus]') === -1) { gaps.push('config: no [mcp_servers.hypernexus]'); } } 
 const all = CORE_SKILLS.concat(AGENTS).concat(COMMANDS); 
