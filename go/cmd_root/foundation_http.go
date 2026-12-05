@@ -70,7 +70,7 @@ func foundationAdaptersPayload(cwd string) map[string]any {
 	mcpAdapter := adapters.NewMCPAdapter(cwd)
 	return map[string]any{
 		"hypernexus": hyperAdapter.Status(),
-		"mcp":       mcpAdapter.Status(),
+		"mcp":        mcpAdapter.Status(),
 	}
 }
 
@@ -148,7 +148,6 @@ func generateFoundationRepomap(cwd string, body foundationrepomap.Options) (foun
 		body.BaseDir = cwd
 	}
 	return foundationrepomap.Generate(body)
-	return foundationrepomap.Generate(context.Background(), body)
 }
 
 func createFoundationSession(cwd string, body foundationSessionCreateRequest) (*foundationpi.SessionFile, error) {

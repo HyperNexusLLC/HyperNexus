@@ -33,11 +33,6 @@ func cmdStart(args []string) int {
 		return 1
 	}
 
-	fmt.Printf("[CLI] %s v%s\n", buildinfo.ProductName(), buildinfo.Version)
-		fmt.Println("[CLI] No Go binary found. Build with: cd go && go build -o hypernexus.exe ./cmd/hypernexus")
-		return 1
-	}
-
 	fmt.Printf("[CLI] HyperNexus v%s\n", buildinfo.Version)
 	fmt.Printf("[CLI] Workspace: %s\n", workspaceRoot)
 	fmt.Printf("[CLI] Go binary: %s\n", goBinary)

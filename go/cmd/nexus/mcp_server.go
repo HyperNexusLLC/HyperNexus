@@ -655,7 +655,6 @@ func (s *MCPServer) HandleRequest(req MCPRequest) MCPResponse {
 			"protocolVersion": "2024-11-05",
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "hypernexus", "version": ver},
-			"serverInfo":      map[string]any{"name": "hypernexus", "version": "1.0.0"},
 		}
 	case "notifications/initialized":
 		resp.Result = map[string]any{}
@@ -798,7 +797,6 @@ func (s *MCPServer) callTool(name string, args map[string]any) ToolResult {
 		"repograph_search", "repograph_find_references", "repograph_definitions", "repograph_stats",
 		"memory_fts_search", "session_bus", "harness_doctor",
 		"session_context", "tool_context", "memory_maintenance", "observability_summary", "imported_sessions":
-	case "memory_scratchpad_get", "memory_scratchpad_set", "memory_scratchpad_append", "memory_extract_relations":
 		return tnKernelCallNativeTool(s.tnKernelURL, name, args)
 	default:
 		// 1. Try root registry tools first
@@ -1074,7 +1072,6 @@ func tnKernelCallNativeTool(baseURL string, name string, args map[string]any) To
 }
 
 func buildMCPCallToolPayload(args map[string]any) map[string]any {
-func tnKernelCallTool(baseURL string, args map[string]any) ToolResult {
 	serverName, _ := args["serverName"].(string)
 	toolName, _ := args["toolName"].(string)
 	if toolName == "" {

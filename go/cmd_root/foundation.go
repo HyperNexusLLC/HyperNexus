@@ -7,12 +7,12 @@ import (
 	"os"
 	"text/tabwriter"
 
+	"github.com/spf13/cobra"
 	"gitlab.com/HyperNexusLLC/HyperNexus/foundation/adapters"
 	"gitlab.com/HyperNexusLLC/HyperNexus/foundation/assimilation"
 	"gitlab.com/HyperNexusLLC/HyperNexus/foundation/compat"
 	foundationpi "gitlab.com/HyperNexusLLC/HyperNexus/foundation/pi"
 	"gitlab.com/HyperNexusLLC/HyperNexus/foundation/repomap"
-	"github.com/spf13/cobra"
 )
 
 var foundationCmd = &cobra.Command{
@@ -170,7 +170,6 @@ var foundationRepomapCmd = &cobra.Command{
 		maxFiles, _ := cmd.Flags().GetInt("max-files")
 		includeTests, _ := cmd.Flags().GetBool("include-tests")
 		result, err := repomap.Generate(repomap.Options{
-		result, err := repomap.Generate(context.Background(), repomap.Options{
 			BaseDir:         baseDir,
 			MentionedFiles:  mentionedFiles,
 			MentionedIdents: mentionedIdents,
@@ -202,7 +201,7 @@ var foundationAdaptersCmd = &cobra.Command{
 		mcpAdapter := adapters.NewMCPAdapter(cwd)
 		payload := map[string]any{
 			"hypernexus": hyperAdapter.Status(),
-			"mcp":       mcpAdapter.Status(),
+			"mcp":        mcpAdapter.Status(),
 		}
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
