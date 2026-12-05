@@ -292,12 +292,38 @@ while ($true) {
     }
     # Keep LLM inference processes at BelowNormal so they never starve audio.
     $null = Set-LLMProcessPriorities
+function Test-TraceArmHealth {
+    # Any HTTP response means alive (the endpoint answers with a JSON body,
+    # possibly empty chains). Timeout/refusal means down.
+    try {
+        Invoke-WebRequest -Uri "http://127.0.0.1:7781/api/traces" -UseBasicParsing -TimeoutSec 8 | Out-Null
+        return $true
+    } catch { return $false }
+}
+
+function Start-TraceArm {
+    $root = Split-Path $script:WebDir -Parent
+    $script = Join-Path (Split-Path $root -Parent) "scripts/trace-arm.cjs"
+    if (-not (Test-Path $script)) { Write-Host "[trace-arm] missing: $script"; return $false }
+    Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Starting trace-arm (:7781)..."
+    Start-Process -FilePath "node" -ArgumentList "scripts/trace-arm.cjs" -WorkingDirectory (Split-Path $root -Parent) -WindowStyle Hidden
+    Start-Sleep -Seconds 3
+    if (Test-TraceArmHealth) { Write-Host "[$(Get-Date -Format 'HH:mm:ss')] trace-arm started"; return $true }
+    Write-Host "[$(Get-Date -Format 'HH:mm:ss')] trace-arm did not respond after start"
+    return $false
+}
+
     # Keep the dashboard (Next.js :7779) alive AND on the current build.
     if (Test-DashboardStale) {
         Restart-StaleDashboard
     } elseif (-not (Test-DashboardHealth)) {
         Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Dashboard down, restarting..."
         Start-Dashboard | Out-Null
+    }
+    # Keep the demo trace-arm (:7781, read-only chain collector) alive too.
+    if (-not (Test-TraceArmHealth)) {
+        Write-Host "[$(Get-Date -Format 'HH:mm:ss')] trace-arm down, restarting..."
+        Start-TraceArm | Out-Null
     }
     Start-Sleep -Seconds $CheckIntervalSec
 }
