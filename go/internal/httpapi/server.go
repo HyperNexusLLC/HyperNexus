@@ -1407,6 +1407,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/sessions/supervisor/heartbeat", s.handleSupervisorSessionHeartbeat)
 	s.mux.HandleFunc("/api/sessions/supervisor/restore", s.handleSupervisorSessionRestore)
 	s.mux.HandleFunc("/api/sessions/supervisor/restore-imported", s.handleSupervisorSessionRestoreImported)
+	s.registerSessionObservatoryRoutes()
 	s.mux.HandleFunc("/api/sessions/imported/list", s.handleImportedSessionList)
 	s.mux.HandleFunc("/api/sessions/imported/get", s.handleImportedSessionGet)
 	s.mux.HandleFunc("/api/sessions/imported/scan", s.handleImportedSessionScan)
