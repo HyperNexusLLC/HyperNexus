@@ -1631,7 +1631,7 @@ export function DashboardHomeView({
 				setActiveExecutionId((res as any).id);
 				refetchWorkflowExecutions();
 			}
-		} catch {}
+		} catch { /* submit failed — execution list stays as-is */ }
 	};
 
 	// --- INTEGRATION HUB & TARGET SURFACES ---
@@ -1671,7 +1671,7 @@ export function DashboardHomeView({
 			const d = await res.json();
 			setColdResults(d.data ?? []);
 			if (d.total !== undefined) setColdCount(d.total);
-		} catch {}
+		} catch { /* cold search fetch failed — panel degrades to empty */ }
 		setColdLoading(false);
 	}, []);
 
@@ -1682,7 +1682,7 @@ export function DashboardHomeView({
 			if (d.count !== undefined) setColdCount(d.count);
 			else if (d.data !== undefined && d.data.count !== undefined)
 				setColdCount(d.data.count);
-		} catch {}
+		} catch { /* count fetch failed — keep previous count */ }
 	}, []);
 
 	const promoteColdMemory = async (id: string) => {
@@ -1695,7 +1695,7 @@ export function DashboardHomeView({
 			});
 			setColdResults((prev) => prev.filter((r) => r.id !== id));
 			fetchColdCount();
-		} catch {}
+		} catch { /* delete failed — row stays visible */ }
 		setColdPromoting(null);
 	};
 
@@ -1724,7 +1724,7 @@ export function DashboardHomeView({
 			const valid = data.filter((s: any) => s.valid).length;
 			const imported = data.filter((s: any) => s.imported).length;
 			setImportStats({ total, valid, imported });
-		} catch {}
+		} catch { /* stats fetch failed — panel degrades to empty */ }
 		setImportLoading(false);
 	}, []);
 
@@ -1738,7 +1738,7 @@ export function DashboardHomeView({
 			});
 			setLastImportScan(new Date().toLocaleTimeString());
 			await fetchImportedSessions();
-		} catch {}
+		} catch { /* scan failed — last-scan time unchanged */ }
 		setImportScanning(false);
 	};
 
@@ -1753,7 +1753,7 @@ export function DashboardHomeView({
 				}),
 			});
 			fetchImportedSessions();
-		} catch {}
+		} catch { /* merge failed — imported list unchanged */ }
 	};
 
 	const restoreImportedSession = async (session: any) => {
@@ -1822,7 +1822,7 @@ export function DashboardHomeView({
 				setRoles(rList);
 				setEditingRoles(JSON.parse(JSON.stringify(rList)));
 			}
-		} catch {}
+		} catch { /* roles fetch failed — keep previous roles */ }
 		setCommercialLoading(false);
 	}, []);
 
@@ -2027,7 +2027,7 @@ export function DashboardHomeView({
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ force: true }),
 			});
-		} catch (e) {}
+		} catch (e) { /* sync force-failed — non-critical */ }
 		setTimeout(() => {
 			setRunningScan(false);
 		}, 1500);

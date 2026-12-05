@@ -3,34 +3,38 @@
 import React, { useEffect, useState } from 'react';
 import { useHealerStream } from '@hypernexus/ui';
 import {
-import React, { useState } from 'react';
-import { useHealerStream } from '@tormentnexus/ui';
-import { trpc } from '@/utils/trpc';
-import { 
     Shield, 
     Heart, 
     Zap, 
     Thermometer, 
     Database, 
-    Sparkles, 
     AlertTriangle, 
     CheckCircle, 
     RefreshCw, 
     Layers, 
-    Search,
-    BookOpen
 } from 'lucide-react';
-import { trpc } from '@/utils/trpc';
 
 export default function HealerDashboard() {
-    const { events, isLoading: isStreamLoading } = useHealerStream();
+    const { events } = useHealerStream();
     const [limit, setLimit] = useState(30);
 
     // Fetch persistent L2 Vault records via REST: tRPC
     // healer.vaultRecords is not supported natively (-32601). The
     // recent agent-memory endpoint serves the same L2 records; map its
     // camelCase fields onto the PascalCase shape this panel renders.
-    const [vaultRecords, setVaultRecords] = useState<any[]>([]);
+    // RawMemoryEntry: the agent-memory endpoint's camelCase/legacy field mix.
+    // Typed once at the boundary so the mapping below needs no any casts.
+    interface RawMemoryEntry {
+        importance?: number; heatScore?: number; accessCount?: number;
+        type?: string; memory_type?: string; category?: string;
+        createdAt?: number; created_at?: number;
+        content?: unknown; session_id?: string; sessionId?: string;
+    }
+    interface VaultRecord {
+        Importance: number; HeatScore: number; Type: string;
+        CreatedAt: number | string; Content: string; SessionID: string;
+    }
+    const [vaultRecords, setVaultRecords] = useState<VaultRecord[]>([]);
     const [isVaultLoading, setIsVaultLoading] = useState(false);
 
     const refetchVault = React.useCallback(async () => {
@@ -38,9 +42,9 @@ export default function HealerDashboard() {
         try {
             const r = await fetch(`/api/go/api/agent-memory/recent?limit=${limit}`);
             const body = await r.json().catch(() => null);
-            const entries = (body?.data ?? []) as Array<Record<string, any>>;
+            const entries = (body?.data ?? []) as RawMemoryEntry[];
             setVaultRecords(
-                entries.map((e) => ({
+                entries.map((e): VaultRecord => ({
                     Importance: typeof e.importance === "number" ? e.importance : 0.5,
                     HeatScore: typeof e.heatScore === "number" ? e.heatScore : typeof e.accessCount === "number" ? Math.min(100, e.accessCount * 10) : 50,
                     Type: e.type ?? e.memory_type ?? e.category ?? "Vault",
@@ -64,8 +68,8 @@ export default function HealerDashboard() {
 
     // Derive active streams
     const history = events || [];
-    const activeInfections = history.filter((e: any) => !e.success);
-    const resolvedCount = history.filter((e: any) => e.success).length;
+    const activeInfections = history.filter((e: { success?: boolean }) => !e.success);
+    const resolvedCount = history.filter((e: { success?: boolean }) => e.success).length;
     const successRate = history.length > 0 ? Math.round((resolvedCount / history.length) * 100) : 100;
     const lastHealTime = history.length > 0 ? new Date(history[history.length - 1]?.timestamp).toLocaleString() : 'Never';
 

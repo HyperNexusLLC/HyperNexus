@@ -32,18 +32,10 @@ function resolveKernelBase(): string {
  *
  * Browser requests to /api/go/<path> are forwarded to the TN Kernel
  * at <kernelBase>/<path>. The path is passed through verbatim so
- * that callers can target any kernel endpoint — e.g. /api/go/health
-const GO_SIDECAR_BASE =
-	process.env.TORMENTNEXUS_GO_SIDECAR_URL || "http://127.0.0.1:7778";
-
-/**
- * Go sidecar reverse proxy.
- *
- * Browser requests to /api/go/<path> are forwarded to the Go sidecar
- * at GO_SIDECAR_BASE/<path>.  The path is passed through verbatim so
- * that callers can target any sidecar endpoint — e.g. /api/go/health
- * → http://127.0.0.1:7778/health, or /api/go/api/mcp/status →
- * http://127.0.0.1:7778/api/mcp/status.
+ * that callers can target any kernel endpoint - e.g. /api/go/health
+ * -> http://127.0.0.1:7778/health, or /api/go/api/mcp/status ->
+ * http://127.0.0.1:7778/api/mcp/status. Legacy dashboard root aliases
+ * are remapped through remapPath below.
  */
 
 function remapPath(path: string): string {
@@ -82,13 +74,6 @@ const FORWARDED_AUTH_HEADERS = [
 	"x-api-key",
 	"x-hypernexus-token",
 ] as const;
-export async function GET(
-	request: NextRequest,
-	{ params }: { params: Promise<{ path: string[] }> },
-) {
-	const resolvedParams = await params;
-	const pathSegments = resolvedParams.path.join("/");
-	const targetURL = `${GO_SIDECAR_BASE}/${remapPath(pathSegments)}`;
 
 function buildUpstreamHeaders(
 	request: Request,
@@ -102,19 +87,6 @@ function buildUpstreamHeaders(
 		if (value) {
 			headers[headerName] = value;
 		}
-		// Non-JSON response — pass through as text
-		const text = await response.text();
-		return new NextResponse(text, {
-			status: response.status,
-			headers: { "content-type": contentType },
-		});
-	} catch (error) {
-		const message =
-			error instanceof Error ? error.message : "Go sidecar unreachable";
-		return NextResponse.json(
-			{ success: false, error: message, sidecarURL: targetURL },
-			{ status: 502 },
-		);
 	}
 	if (hasBody) {
 		headers["content-type"] =
@@ -139,7 +111,6 @@ async function proxyKernelRequest(
 	const pathSegments = resolvedParams.path.join("/");
 	const search = resolveSearch(request);
 	const targetURL = `${resolveKernelBase()}/${remapPath(pathSegments)}${search}`;
-	const targetURL = `${GO_SIDECAR_BASE}/${remapPath(pathSegments)}`;
 
 	try {
 		let body: string | undefined;
@@ -173,9 +144,6 @@ async function proxyKernelRequest(
 			error instanceof Error ? error.message : "TN Kernel unreachable";
 		return NextResponse.json(
 			{ success: false, error: message, kernelURL: targetURL },
-			error instanceof Error ? error.message : "Go sidecar unreachable";
-		return NextResponse.json(
-			{ success: false, error: message, sidecarURL: targetURL },
 			{ status: 502 },
 		);
 	}

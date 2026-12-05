@@ -67,9 +67,9 @@ func TestObservatoryListMergesLocalSupervisorAndBusSessions(t *testing.T) {
 	var payload struct {
 		Success bool `json:"success"`
 		Data    struct {
-			Machine  string               `json:"machine"`
-			Platform string               `json:"platform"`
-			Local    []observatorySession `json:"local"`
+			Machine  string                  `json:"machine"`
+			Platform string                  `json:"platform"`
+			Local    []observatorySession    `json:"local"`
 			Peers    []observatoryPeerStatus `json:"peers"`
 		} `json:"data"`
 	}

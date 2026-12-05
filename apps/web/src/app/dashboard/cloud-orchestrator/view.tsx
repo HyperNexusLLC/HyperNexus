@@ -2,17 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-	ExternalLink,
 	Rocket,
 	KeyRound,
-	PlugZap,
 	RefreshCw,
 	CheckCircle2,
 	XCircle,
-	Trash2,
-	ShieldCheck,
-	BarChart3,
-	Sparkles,
 	Terminal,
 	Bot,
 	Server,
@@ -26,7 +20,6 @@ import {
 	Card,
 	CardHeader,
 	CardTitle,
-	CardDescription,
 	CardContent,
 	Badge,
 	Button,
@@ -36,7 +29,6 @@ import {
 	TabsTrigger,
 	ScrollArea,
 } from "@hypernexus/ui";
-} from "@tormentnexus/ui";
 
 const JULES_API_KEY_STORAGE = "jules-api-key";
 const JULES_SYNC_LOG_STORAGE_KEY = "jules-session-sync-log-v1";
@@ -332,7 +324,6 @@ export default function CloudOrchestratorDashboardPage() {
 
 			<div className="p-6 flex-grow flex flex-col gap-6">
 				<Tabs value={activeTab} onValueChange={markVisited} className="w-full flex-grow flex flex-col gap-4">
-				<Tabs value={activeTab} onValueChange={setActiveTab} className="w-full flex-grow flex flex-col gap-4">
 					<TabsList className="bg-zinc-900 border border-zinc-800 p-1 rounded-md self-start flex-wrap h-auto">
 						<TabsTrigger value="jules" className="data-[state=active]:bg-zinc-800 text-xs px-3 py-1.5">Jules Autopilot</TabsTrigger>
 						<TabsTrigger value="claude" className="data-[state=active]:bg-zinc-800 text-xs px-3 py-1.5">Claude Cloud</TabsTrigger>
@@ -402,7 +393,6 @@ export default function CloudOrchestratorDashboardPage() {
 							) : (
 								<div className="flex items-center justify-center h-full text-zinc-500 text-sm">Click the Jules tab to load the autopilot panel</div>
 							)}
-							<iframe src={julesUrl} title="Jules Autopilot" className="w-full h-full border-0 bg-black" allow="clipboard-read; clipboard-write" />
 						</div>
 					</TabsContent>
 

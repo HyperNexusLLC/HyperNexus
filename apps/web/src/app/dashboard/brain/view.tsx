@@ -17,7 +17,6 @@ import {
 	ScrollArea,
 	KnowledgeGraph,
 } from "@hypernexus/ui";
-} from "@tormentnexus/ui";
 import {
 	Loader2,
 	Brain,
@@ -30,7 +29,6 @@ import {
 	Save,
 	Download,
 	RefreshCw,
-	ChevronRight,
 	Globe,
 	Sparkles,
 	Bot,
@@ -49,30 +47,18 @@ import {
 	getMemoryModeHint,
 	getMemoryPivotSections,
 	getMemoryPreview,
-	getMemoryProvenance,
 	getMemoryRecordKey,
 	getMemorySessionId,
-	getRelatedMemoryRecords,
 	getMemoryTimestamp,
 	getMemoryTitle,
-	groupMemoryWindowAroundAnchor,
 	groupMemoryRecordsByDay,
-	MEMORY_MODEL_PILLARS,
 	MEMORY_SEARCH_MODES,
 	sortMemoryRecordsByTimestamp,
 	type MemoryRecord,
 	type MemoryPivotAction,
-	type MemoryPivotSection,
-	type RelatedMemoryRecord,
 	type MemorySearchMode,
 } from "../memory/memory-dashboard-frontend-utils";
 
-type ExpertTrpc = {
-	expert: {
-		research: { useMutation: () => any };
-		code: { useMutation: () => any };
-	};
-};
 
 type MemoryInterchangeFormat =
 	| "json"
@@ -259,7 +245,7 @@ export default function CognitiveBrainDashboard() {
 	const [activePivot, setActivePivot] = useState<MemoryPivotAction | null>(
 		null,
 	);
-	const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
+	const [, setSelectedSessionId] = useState<string | null>(
 		null,
 	);
 	const [consolidating, setConsolidating] = useState(false);
@@ -719,15 +705,6 @@ export default function CognitiveBrainDashboard() {
 	// are not supported natively and have no kernel REST equivalent
 	// (both 404). Render their sections from the already-local related
 	// records instead of firing dead queries.
-	const timelineWindowQuery = { data: undefined as any, isLoading: false };
-	const crossSessionLinksQuery = { data: undefined as any, isLoading: false };
-
-	const relatedRecords = useMemo(() => {
-		if (!selectedMemory) {
-			return [];
-		}
-		return getRelatedMemoryRecords(selectedMemory, timelineRecords);
-	}, [selectedMemory, timelineRecords]);
 
 	const pivotSections = useMemo(() => {
 		if (!selectedMemory) {
@@ -735,31 +712,6 @@ export default function CognitiveBrainDashboard() {
 		}
 		return getMemoryPivotSections(selectedMemory);
 	}, [selectedMemory]);
-
-	const sessionWindowRecords = useMemo(() => {
-		if (!selectedMemory) {
-			return [];
-		}
-		return (
-			(timelineWindowQuery.data as MemoryRecord[] | undefined) ?? []
-		).filter(
-			(memory) =>
-				getMemoryRecordKey(memory) !== getMemoryRecordKey(selectedMemory),
-		);
-	}, [selectedMemory, timelineWindowQuery.data]);
-
-	const sessionWindowGroups = useMemo(() => {
-		if (!selectedMemory) {
-			return [];
-		}
-		return groupMemoryWindowAroundAnchor(sessionWindowRecords, selectedMemory.id);
-	}, [selectedMemory, sessionWindowRecords]);
-
-	const crossSessionLinks = useMemo(() => {
-		return (
-			(crossSessionLinksQuery.data as RelatedMemoryRecord[] | undefined) ?? []
-		);
-	}, [crossSessionLinksQuery.data]);
 
 	const handlePivotAction = (action: MemoryPivotAction) => {
 		setActivePivot(action);

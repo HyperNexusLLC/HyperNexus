@@ -61,12 +61,12 @@ type observatorySession struct {
 
 // observatoryPeerStatus reports one peer machine's observatory reachability.
 type observatoryPeerStatus struct {
-	Name      string              `json:"name"`
-	BaseURL   string              `json:"baseUrl,omitempty"`
-	Reachable bool                `json:"reachable"`
-	Error     string              `json:"error,omitempty"`
+	Name      string               `json:"name"`
+	BaseURL   string               `json:"baseUrl,omitempty"`
+	Reachable bool                 `json:"reachable"`
+	Error     string               `json:"error,omitempty"`
 	Sessions  []observatorySession `json:"sessions,omitempty"`
-	CheckedAt int64               `json:"checkedAt"`
+	CheckedAt int64                `json:"checkedAt"`
 }
 
 func machineIdentity() (string, string) {

@@ -1,12 +1,10 @@
 import { nexusEnv } from "@/lib/nexus-env";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
-export async function POST(request: NextRequest) {
+export async function POST() {
 	try {
 		const TN_KERNEL = nexusEnv("TN_KERNEL_URL") || "http://127.0.0.1:7778";
 		const res = await fetch(`${TN_KERNEL}/api/shutdown`, {
-		const GO_SIDECAR = process.env.TORMENTNEXUS_GO_SIDECAR_URL || "http://127.0.0.1:7778";
-		const res = await fetch(`${GO_SIDECAR}/api/shutdown`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({}),
@@ -16,7 +14,6 @@ export async function POST(request: NextRequest) {
 			const text = await res.text();
 			return NextResponse.json(
 				{ success: false, error: `Kernel error: ${text}` },
-				{ success: false, error: `Sidecar error: ${text}` },
 				{ status: res.status },
 			);
 		}
