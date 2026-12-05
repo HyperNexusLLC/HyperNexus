@@ -53,4 +53,89 @@ check("installer references hypernexus", () => {
   assert.match(src("install.mjs"), /hypernexus/i);
 });
 
+// ── full-surface parity (v1.0.95): verify the documented surface from the
+// README (36 tools, 10 intercepts, 11 commands, 3 skills, 2 agents, hooks,
+// parity extras) the same way the gui batteries verify theirs.
+
+check("full command set (11 hn-commands)", () => {
+  const installer = src("install.mjs");
+  const m = installer.match(/const COMMANDS = \[([^\]]+)\]/);
+  assert.ok(m, "COMMANDS array not found in install.mjs");
+  const names = m[1].split(",").map((s) => s.trim().replace(/^"|"$/g, "")).filter(Boolean);
+  assert.equal(names.length, 11, `expected 11 commands, got ${names.length}`);
+  for (const cmd of names) {
+    assert.ok(has(`commands/${cmd}.md`), `missing commands/${cmd}.md`);
+  }
+  assert.equal(fs.readdirSync(path.join(ADDON, "commands")).length, 11, "unexpected extra commands");
+});
+
+check("full skill set (3 skills)", () => {
+  const installer = src("install.mjs");
+  const m = installer.match(/const SKILLS = \[([^\]]+)\]/);
+  assert.ok(m, "SKILLS array not found in install.mjs");
+  const names = m[1].split(",").map((s) => s.trim().replace(/^"|"$/g, "")).filter(Boolean);
+  assert.deepEqual(names.sort(), ["hypernexus", "hypernexus-ops", "hypernexus-workflows"]);
+  for (const skill of names) {
+    assert.ok(has(`skills/${skill}/SKILL.md`), `missing skills/${skill}/SKILL.md`);
+  }
+});
+
+check("agents present (orchestrator + researcher)", () => {
+  for (const agent of ["hypernexus-orchestrator.md", "hypernexus-researcher.md"]) {
+    assert.ok(has(`agents/${agent}`), `missing agents/${agent}`);
+  }
+});
+
+check("runtime sidecar declares 36 tools + 10 intercepts", () => {
+  const sidecar = src("runtime/bin/hypernexus-reasonix.mjs");
+  const m = sidecar.match(/const TOOL_NAMES = \[([^\]]+)\]/);
+  assert.ok(m, "TOOL_NAMES table not found");
+  const names = m[1].split(",").map((s) => s.trim().replace(/^"|"$/g, "")).filter(Boolean);
+  assert.equal(names.length, 36, `expected 36 tools, got ${names.length}`);
+  // the installer's EXPECTED_TOOLS must stay in lockstep with the sidecar
+  const im = src("install.mjs").match(/const EXPECTED_TOOLS = \[([^\]]+)\]/);
+  assert.ok(im, "EXPECTED_TOOLS not found in install.mjs");
+  const expected = im[1].split(",").map((s) => s.trim().replace(/^"|"$/g, "")).filter(Boolean);
+  assert.deepEqual([...names].sort(), [...expected].sort(), "sidecar TOOL_NAMES drifted from installer EXPECTED_TOOLS");
+  // intercept handling exists for the documented 10 points
+  for (const point of [
+    "input.receive", "context.prepare", "system_prompt.build", "agent.before_start",
+    "tool.before", "tool.after", "permission.decision", "session.start",
+    "session.end", "compaction.prepare",
+  ]) {
+    assert.ok(sidecar.includes(point), `sidecar missing intercept ${point}`);
+  }
+  const manifest = JSON.parse(src("reasonix-plugin.json"));
+  assert.equal(manifest.runtime?.intercepts?.length ?? manifest.runtime?.intercepts, 10, "manifest intercepts != 10");
+});
+
+check("hooks wired (2 plugin context + 3 native shell)", () => {
+  for (const f of [
+    path.join("hooks", "context", "startup.md"),
+    path.join("hooks", "context", "precompact.md"),
+    path.join("hooks", "sh", "hn-session-start.sh"),
+    path.join("hooks", "sh", "hn-pre-tool-use.sh"),
+    path.join("hooks", "sh", "hn-post-tool-use.sh"),
+  ]) {
+    assert.ok(has(f), `missing ${f}`);
+    assert.ok(src("install.mjs").includes(path.basename(f)), `installer does not manage ${f}`);
+  }
+});
+
+check("parity extras present (preferred-tools + swarm block)", () => {
+  for (const f of ["preferred-tools.md", "swarm-prompt-block.md"]) {
+    assert.ok(has(f), `missing ${f}`);
+  }
+});
+
+check("installer manages the full surface", () => {
+  const installer = src("install.mjs");
+  // arrays cover commands + skills; tree checks cover agents + hooks + runtime
+  assert.match(installer, /const COMMANDS = \[/);
+  assert.match(installer, /const SKILLS = \[/);
+  for (const rel of ["agents", "hooks", "runtime", "reasonix-plugin.json"]) {
+    assert.ok(installer.includes(rel), `installer does not reference ${rel}`);
+  }
+});
+
 process.stdout.write(`\n${passed}/${passed} checks passed\n`);

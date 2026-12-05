@@ -28,7 +28,6 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import os from "node:os";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -235,7 +234,7 @@ if (MODE === "check") {
     console.log(`  GAP ${g}`);
     gaps++;
   }
-  if (!treeGaps.length) console.log(`  ok plugin tree (36 runtime tools, ${COMMANDS.length} commands, ${SKILLS.length} skills, 1 agent, 10 intercepts)`);
+  if (!treeGaps.length) console.log(`  ok plugin tree (36 runtime tools, ${COMMANDS.length} commands, ${SKILLS.length} skills, 2 agents, 10 intercepts)`);
   const version = repoVersion();
   if (manifest && manifest.version !== version) {
     console.log(`  GAP reasonix-plugin.json version ${manifest.version} != VERSION ${version}`);
