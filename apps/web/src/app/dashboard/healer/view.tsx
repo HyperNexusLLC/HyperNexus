@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from 'react';
 import { useHealerStream } from '@hypernexus/ui';
 import {
-import { trpc } from '@/utils/trpc';
     Shield, 
     Heart, 
     Zap, 
@@ -17,6 +16,7 @@ import { trpc } from '@/utils/trpc';
     Search,
     BookOpen
 } from 'lucide-react';
+import { trpc } from '@/utils/trpc';
 
 export default function HealerDashboard() {
     const { events, isLoading: isStreamLoading } = useHealerStream();
