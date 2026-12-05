@@ -335,7 +335,7 @@ func HandleRepomap(ctx context.Context, args map[string]interface{}) (ToolRespon
 	}
 	repomapCache.mu.RUnlock()
 
-	result, genErr := foundationrepomap.Generate(ctx, foundationrepomap.Options{
+	result, genErr := foundationrepomap.Generate(foundationrepomap.Options{
 		BaseDir:         baseDir,
 		MentionedFiles:  mentionedFiles,
 		MentionedIdents: mentionedIdents,

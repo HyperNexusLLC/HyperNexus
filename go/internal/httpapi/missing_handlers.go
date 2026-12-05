@@ -17,6 +17,9 @@ import (
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/tools"
 )
 
+//go:embed dashboard.html
+var dashboardHTML string
+
 func (s *Server) handleGetMemory(w http.ResponseWriter, r *http.Request) {
 	s.handleMemoryList(w, r)
 }
@@ -169,7 +172,6 @@ func (s *Server) handleMemorySearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	results, localErr := s.localMemoryQueryResults(query, limit)
 	if localErr != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{
 			"success": false,
@@ -177,6 +179,10 @@ func (s *Server) handleMemorySearch(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+
+	mergedLocal := make([]map[string]any, 0, len(localResults)+len(vectorResults))
+	mergedLocal = append(mergedLocal, localResults...)
+	mergedLocal = append(mergedLocal, vectorResults...)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,

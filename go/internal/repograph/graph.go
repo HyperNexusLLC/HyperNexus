@@ -115,7 +115,6 @@ func (rgs *RepoGraphService) Build(ctx context.Context) (*Graph, error) {
 	}
 
 	// 1. First pass: index all files to build the node map
-	fileCount := 0
 	// 2500 covers the whole workspace's real source (measured 2026-11-14:
 	// ~1600 files in apps/go/packages/addons/scripts after exclusions) at
 	// ~40s background-build time, inside the 2-minute budget. The old 500
