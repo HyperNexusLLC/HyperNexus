@@ -17,6 +17,7 @@ interface SwarmEvent {
 export function SwarmTranscript() {
     const [events, setEvents] = useState<SwarmEvent[]>([]);
     const [lastEventId, setLastEventId] = useState<number | undefined>(undefined);
+    const [subUnavailable, setSubUnavailable] = useState(false);
     const scrollRef = useRef<HTMLDivElement>(null);
 
     // Subscribe to swarm events
@@ -33,8 +34,10 @@ export function SwarmTranscript() {
         },
         onError: (err: any) => {
             console.error('Swarm subscription error:', err);
-            // Re-subscription happens automatically via react-query/trpc,
-            // and using lastEventId will trigger history replay.
+            // agent.swarmEvents is not backed by the Go kernel (tRPC answers
+            // -32601): show an honest unavailable state instead of an
+            // indefinitely "awaiting signals" empty transcript.
+            setSubUnavailable(true);
         }
     });
 
@@ -63,12 +66,21 @@ export function SwarmTranscript() {
             <CardContent className="flex-1 p-0 overflow-hidden relative">
                 <ScrollArea className="h-full p-4">
                     <div className="space-y-4">
-                        {events.length === 0 && (
+                        {events.length === 0 && (subUnavailable ? (
+                            <div className="flex flex-col items-center justify-center h-40 text-amber-400 gap-2" title="The agent.swarmEvents procedure is not backed by this kernel build — honest unavailable state, not a permanent loader.">
+                                <span className="px-2 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-400">
+                                    UNAVAILABLE
+                                </span>
+                                <p className="text-xs text-zinc-500">
+                                    live swarm events are not backed by this kernel build
+                                </p>
+                            </div>
+                        ) : (
                             <div className="flex flex-col items-center justify-center h-40 text-zinc-500 gap-2 opacity-50">
                                 <Zap className="w-8 h-8 animate-pulse" />
                                 <p className="text-xs">Awaiting swarm signals...</p>
                             </div>
-                        )}
+                        ))}
 
                         {events.map((ev, i) => (
                             <div key={i} className="flex flex-col gap-1 animate-in fade-in slide-in-from-bottom-2 duration-300">

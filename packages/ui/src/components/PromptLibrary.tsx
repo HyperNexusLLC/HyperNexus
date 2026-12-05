@@ -84,10 +84,17 @@ export function PromptLibrary() {
                             className="bg-black/30 border-zinc-800"
                         />
                         {error ? (
-                            <div className="text-xs text-red-400 flex items-center justify-between">
-                                <span>Load failed: {error}</span>
-                                <Button size="sm" variant="ghost" onClick={() => utils.prompts.list.invalidate()}>Retry</Button>
-                            </div>
+                            error.includes("not supported natively") ? (
+                                <div className="text-xs text-amber-400 flex items-center gap-2" title="The prompts procedures are not backed by this kernel build — honest unavailable state, not a permanent loader.">
+                                    <span className="px-2 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-400">UNAVAILABLE</span>
+                                    <span>prompt library is not backed by this kernel build</span>
+                                </div>
+                            ) : (
+                                <div className="text-xs text-red-400 flex items-center justify-between">
+                                    <span>Load failed: {error}</span>
+                                    <Button size="sm" variant="ghost" onClick={() => utils.prompts.list.invalidate()}>Retry</Button>
+                                </div>
+                            )
                         ) : null}
                     </div>
                 </div>
