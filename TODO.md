@@ -33,7 +33,7 @@
 
 ## 🟢 Low / cleanup
 
-- [x] **Script consolidation (bin/)** — done 2026-11-13: 14 `hypernexus*.exe.bak*` binaries (606 MB) archived non-destructively to `archive/bin-legacy-20261113/`; live exes untouched. Dashboard-death root cause also resolved v1.0.53 (`/api/shutdown` full-suite sweep; swaps use exact-pid stop only). Remaining script consolidation: — `bin/` has many one-off `hypernexus-*.exe.bak` binaries + old `serve-*.log`; archive (non-destructively) to an `archive/` dir. (binaries already `.gitignore`d.)
+- [x] **Script consolidation (bin/)** — done 2026-11-13: 14 `hypernexus*.exe.bak*` binaries (606 MB) archived non-destructively to `archive/bin-legacy-20261113/`; live exes untouched. Dashboard-death root cause also resolved v1.0.53 (`/api/shutdown` full-suite sweep; swaps use exact-pid stop only). Remaining script consolidation: **none — verified clean 2026-12-05** (zero `*.exe.bak`/`serve-*.log` left in `bin/`).
 - [x] **`bin/_pitest*.txt` + `_mcpall*.txt`** test artifacts — deleted; added to `.gitignore` (2026-11-14).
 - [x] **Docs sweep** - VISION/MEMORY/IDEAS refreshed (`v1.0.71`) and `ROADMAP.md` refreshed from `v1.0.52` through `v1.0.72` (2026-11-14).
 - [x] **RepoGraph API & Memory SQL hardening** - `/api/repograph/search` accepts `?q=` and `?query=` with deterministic exact-first symbol ranking; `/api/repograph/stats` + `/api/repograph/definitions` added; `GetAllVaultRecords` missing `LIMIT ?` bind fixed (`v1.0.72`, 2026-11-14).
