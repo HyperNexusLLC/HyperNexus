@@ -8,16 +8,11 @@
 >
 > 1. **Proactive Tooling**: You MUST use available tools frequently and proactively. Prioritize tool execution for researching, editing, executing, and validating.
 > 2. **Codebase AST & Search**: Always analyze impact and dependencies using codebase analysis/AST/search tools (`hypernexus__repograph_search`, `hypernexus__repograph_find_references`) before modifying code.
-> **TormentNexus Advanced Agent Mandates:**
->
-> 1. **Proactive Tooling**: You MUST use available tools frequently and proactively. Prioritize tool execution for researching, editing, executing, and validating.
-> 2. **Codebase AST & Search**: Always analyze impact and dependencies using codebase analysis/AST/search tools (`tormentnexus__repograph_search`, `tormentnexus__repograph_find_references`) before modifying code.
 > 3. **Context Harvesting & Compaction**: Perform automatic context harvesting and compaction/pruning of the LLM context to prevent token blowups. Summarize or discard old logs/history dynamically.
 > 4. **Tool Output Compaction & Deduplication**: Deduplicate and compact verbose tool outputs. Avoid displaying duplicate or redundant logs in responses.
 > 5. **Session & Skill Injection**: Inspect and update sessions and memory states using scratchpads (`memory_scratchpad_set`) to persist key findings, rules, and skill recommendations.
 
 # AGENTS — HyperNexus Kernel & HyperNexus Contributor Guide
-# AGENTS — TormentNexus Kernel & TormentNexus Contributor Guide
 
 > **CRITICAL: ALL AGENTS MUST READ `docs/UNIVERSAL_LLM_INSTRUCTIONS.md` BEFORE PROCEEDING.**
 
@@ -70,7 +65,6 @@ This file serves as the primary coordination point for multi-agent workflows and
 4. Update `CHANGELOG.md` with recent feature implementations.
 5. Commit clean changes with version tag: `feat: description (v1.0.0-alpha.X)`.
 6. Push commits to `origin` and `hypernexus-upstream` remotes.
-6. Push commits to `origin` and `tormentnexus-upstream` remotes.
 
 ---
 
@@ -79,7 +73,6 @@ This file serves as the primary coordination point for multi-agent workflows and
 | Service | Port | Purpose |
 |---|---|---|
 | HyperNexus Go Kernel | 7778 | Authoritative native sidecar (HTTP API + tRPC) |
-| TormentNexus Go Kernel | 7778 | Authoritative native sidecar (HTTP API + tRPC) |
 | Next.js Dashboard | 7779 | Web observation deck |
 
 ---
@@ -136,13 +129,6 @@ npm publish         # requires npm login as package owner
 
 - SKILL.md: `.codewhale/plugins/hypernexus/skills/SKILL.md`
 - Plugin config: `.codewhale/plugins/hypernexus/plugin.toml`
-- Source: `.pi/extensions/tormentnexus.ts`
-- Installed to `~/.pi/agent/extensions/tormentnexus.ts`
-- Must be kept in sync with the CodeWhale extension feature set
-
-### .codewhale Skill & Plugin
-- SKILL.md: `.codewhale/plugins/tormentnexus/skills/SKILL.md`
-- Plugin config: `.codewhale/plugins/tormentnexus/plugin.toml`
 - Install script: `scripts/install_codewhale.bat`
 - All must be kept current when tn-extension hook behavior changes
 
@@ -163,7 +149,6 @@ Review these when any TN API endpoint or slash command changes.
 
 - **Binary Exclusions during Renaming**: When executing global text replacements, you must explicitly exclude:
   - Database directories: `.hypernexus/`, `lancedb/`, `data/`
-  - Database directories: `.tormentnexus/`, `lancedb/`, `data/`
   - Turbopack/Next cache directories: `.next-dev/`, `.next-build/`, `.turbo/`
   - Binary extensions: `.db`, `.lance`, `.sst`, `.bin`, `.exe`, `.png`, `.jpg`
 - **Windows Recursive Deletion**: On Windows hosts, if `Remove-Item` fails due to path locks or nested git indices, fall back to executing `cmd.exe /c "rmdir /S /Q <path>"` synchronously to ensure complete directory pruning.
@@ -254,7 +239,7 @@ Discipline loop: RECALL -> DISCOVER -> EXECUTE -> PERSIST -> VERIFY
 - VERIFY: system_status plus billing_status before and after production changes.
 - Skills: hypernexus, hypernexus-ops, hypernexus-workflows, hypernexus-orchestrator, hypernexus-researcher
   plus command-skills hn-status, hn-search, hn-store, hn-session, hn-context, hn-summary, hn-tools, hn-purge, hn-plan, hn-remember, hn-restore, hn-auth, hn-models.
-- Model: meta/muse-spark-1.3-contributor (default) or meta/muse-wonder-1.0-contributor (opt-in via META_MODEL) via model_providers.meta (env_key MODEL_API_KEY).
+- Model: meta/muse-wonder-1.0-contributor via model_providers.meta (env_key MODEL_API_KEY).
   Mint with node addons/codex/bin/meta-muse-key.mjs (pi owns OAuth refresh).
   Launch with use-meta-model.ps1 after setting MODEL_API_KEY in your shell.
 - Hooks (by-convention, CODEX_HOME/hooks): hn-session.sh bootstrap, hn-rbac.sh deny-list, hn-pre-tool.sh allow-gate.
@@ -351,3 +336,18 @@ Discipline loop for multi-step work: **RECALL → DISCOVER → EXECUTE → PERSI
   continue with local tools — never mock state.
 <!-- hypernexus:end:grok -->
 
+---
+
+# Merged from main
+
+> **TormentNexus Advanced Agent Mandates:**
+> 2. **Codebase AST & Search**: Always analyze impact and dependencies using codebase analysis/AST/search tools (`tormentnexus__repograph_search`, `tormentnexus__repograph_find_references`) before modifying code.
+# AGENTS — TormentNexus Kernel & TormentNexus Contributor Guide
+6. Push commits to `origin` and `tormentnexus-upstream` remotes.
+| TormentNexus Go Kernel | 7778 | Authoritative native sidecar (HTTP API + tRPC) |
+- Source: `.pi/extensions/tormentnexus.ts`
+- Installed to `~/.pi/agent/extensions/tormentnexus.ts`
+- SKILL.md: `.codewhale/plugins/tormentnexus/skills/SKILL.md`
+- Plugin config: `.codewhale/plugins/tormentnexus/plugin.toml`
+  - Database directories: `.tormentnexus/`, `lancedb/`, `data/`
+- Model: meta/muse-spark-1.3-contributor (default) or meta/muse-wonder-1.0-contributor (opt-in via META_MODEL) via model_providers.meta (env_key MODEL_API_KEY).

@@ -1,15 +1,31 @@
 # HyperNexus API Endpoints
 
-This document provides a comprehensive list of the HTTP API endpoints available in the HyperNexus Go sidecar (Port 4300).
-# TormentNexus API Endpoints
 
-This document provides a comprehensive list of the HTTP API endpoints available in the TormentNexus Go sidecar (Port 4300).
+## Authentication
+
+Write endpoints (POST/PUT/DELETE) require an API key in the X-API-Key header:
+
+`ash
+curl -X POST http://localhost:7778/api/config/upsert \
+  -H "X-API-Key: your-api-key" \
+  -H "Content-Type: application/json" \
+  -d '{"key":"test","value":"test"}'
+`
+
+Read endpoints (GET) are open for local access.
+
+## Rate Limiting
+
+- 100 requests/minute per IP for read endpoints
+- 30 requests/minute per IP for write endpoints
+
+This document provides a comprehensive list of the HTTP API endpoints available in the HyperNexus Go kernel (Port 7778).
 
 ## Metadata & Health
 - `GET /api/service/connectivity`: Service health and discovery overview.
 - `GET /health`: Basic service health check.
-- `GET /version`: Build version for the Go sidecar.
-- `GET /api/index`: Self-describing index of the Go sidecar API surface.
+- `GET /version`: Build version for the Go kernel.
+- `GET /api/index`: Self-describing index of the Go kernel API surface.
 - `GET /api/health/server`: Health check alias for API consumers.
 
 ## Configuration
@@ -27,7 +43,6 @@ This document provides a comprehensive list of the HTTP API endpoints available 
 ## MCP (Model Context Protocol)
 - `POST /api/mcp/client-sync`: IDE configuration synchronization (Claude/Cursor/VSCode).
 - `GET /api/mcp/status`: MCP runtime status, pool state, and Aggregator connection count.
-- `GET /api/mcp/status`: MCP runtime status and pool state.
 - `GET /api/mcp/servers`: Aggregated list of all MCP servers.
 - `GET /api/mcp/tools`: Aggregated list of all MCP tools.
 - `POST /api/mcp/tools/search`: Search tools with optional profile hinting.
@@ -49,10 +64,6 @@ This document provides a comprehensive list of the HTTP API endpoints available 
 - `POST /api/mcp/config/jsonc`: Save MCP config from JSONC.
 - `POST /api/mcp/native/load`: Load a native MCP module.
 - `POST /api/mcp/native/unload`: Unload a native MCP module.
-- `POST /api/mcp/tools/predict-conversational`: Predict relevant tools based on a conversational prompt context.
-- `POST /api/mcp/sync`: Trigger MCP server synchronization.
-- `POST /api/mcp/decision/search`: Search tools using the MCP Decision System.
-- `POST /api/mcp/decision/call`: Call a tool via the Decision System.
 
 ## Skills
 - `GET /api/skills/list`: List all registered skills from the A2A skill registry.
@@ -107,7 +118,6 @@ This document provides a comprehensive list of the HTTP API endpoints available 
 - `GET /api/symbols/find`: Search for pinned symbols.
 
 > **Note**: This is an abbreviated list. For a full, auto-generated list of all 600+ endpoints, use the `/api/index` endpoint on a running HyperNexus instance.
-> **Note**: This is an abbreviated list. For a full, auto-generated list of all 600+ endpoints, use the `/api/index` endpoint on a running TormentNexus instance.
 ## Verified API Response Envelope
 Standard response format: `{"success": true, "data": { ... }}`
 
@@ -194,3 +204,10 @@ Standard response format: `{"success": true, "data": { ... }}`
 - `server_uuid`, `published_server_uuid` (not camelCase)
 - Inconsistent with all other routes
 
+This document provides a comprehensive list of the HTTP API endpoints available in the HyperNexus Go sidecar (Port 4300).
+# TormentNexus API Endpoints
+This document provides a comprehensive list of the HTTP API endpoints available in the TormentNexus Go sidecar (Port 4300).
+- `GET /version`: Build version for the Go sidecar.
+- `GET /api/index`: Self-describing index of the Go sidecar API surface.
+- `GET /api/mcp/status`: MCP runtime status and pool state.
+> **Note**: This is an abbreviated list. For a full, auto-generated list of all 600+ endpoints, use the `/api/index` endpoint on a running TormentNexus instance.

@@ -135,12 +135,12 @@ build-dashboard:
   before_script:
     - npm install -g pnpm
   script:
+    - pnpm install --no-frozen-lockfile
     - cd apps/web
-    - npm ci --ignore-scripts
-    - npm run build
+    - pnpm run build
   artifacts:
     paths:
-      - apps/web/.next
+      - apps/web/.next-build
       - apps/web/out
     expire_in: 1 hour
   rules:

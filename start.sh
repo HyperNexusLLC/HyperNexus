@@ -17,7 +17,7 @@ echo ""
 if command -v go &>/dev/null; then
 	echo "[1/6] Building Go sidecar..."
 	(cd go && go build -ldflags "-s -w -X gitlab.com/HyperNexusLLC/HyperNexus/internal/buildinfo.Version=${VER}" -buildvcs=false -o ../bin/hypernexus ./cmd/nexus 2>/dev/null) && echo "      ✓ bin/hypernexus built" || echo "      [WARN] Go build failed"
-	echo "[1/4] Building Go kernel..."
+	echo "[1/6] Building Go kernel..."
 	(cd go && go build -ldflags "-s -w -X gitlab.com/HyperNexusLLC/HyperNexus/internal/buildinfo.Version=${VER}" -buildvcs=false -o ../bin/hypernexus ./cmd/tormentnexus 2>/dev/null) && echo "      ✓ bin/hypernexus built" || echo "      [WARN] Go build failed"
 else
 	echo "[1/6] Go not found — skipping sidecar build."
@@ -48,26 +48,17 @@ fi
 
 # ── 3. Install Dependencies ──────────────────────
 echo "[3/6] Installing dependencies..."
-HYPERNEXUS_SKIP_INSTALL="${HYPERNEXUS_SKIP_INSTALL:-0}"
-if [ "$HYPERNEXUS_SKIP_INSTALL" = "1" ]; then
-	echo "      Skipping (HYPERNEXUS_SKIP_INSTALL=1)"
-# ── 2. Install Dependencies ──────────────────────
-echo "[2/5] Installing dependencies..."
-TORMENTNEXUS_SKIP_INSTALL="${TORMENTNEXUS_SKIP_INSTALL:-0}"
-if [ "$TORMENTNEXUS_SKIP_INSTALL" = "1" ]; then
-	echo "      Skipping (TORMENTNEXUS_SKIP_INSTALL=1)"
+SKIP_INSTALL="${HYPERNEXUS_SKIP_INSTALL:-${TORMENTNEXUS_SKIP_INSTALL:-0}}"
+if [ "$SKIP_INSTALL" = "1" ]; then
+	echo "      Skipping (SKIP_INSTALL=1)"
 else
 	pnpm install --frozen-lockfile 2>/dev/null || pnpm install
 fi
 
 # ── 4. Rebuild native modules ────────────────────
 echo "[4/6] Rebuilding native modules..."
-HYPERNEXUS_SKIP_NATIVE="${HYPERNEXUS_SKIP_NATIVE:-0}"
-if [ "$HYPERNEXUS_SKIP_NATIVE" != "1" ]; then
-# ── 3. Rebuild native modules ────────────────────
-echo "[3/5] Rebuilding native modules..."
-TORMENTNEXUS_SKIP_NATIVE="${TORMENTNEXUS_SKIP_NATIVE:-0}"
-if [ "$TORMENTNEXUS_SKIP_NATIVE" != "1" ]; then
+SKIP_NATIVE="${HYPERNEXUS_SKIP_NATIVE:-${TORMENTNEXUS_SKIP_NATIVE:-0}}"
+if [ "$SKIP_NATIVE" != "1" ]; then
 	pnpm rebuild better-sqlite3 2>/dev/null || true
 fi
 
@@ -111,5 +102,5 @@ cleanup() {
 }
 trap cleanup SIGINT SIGTERM
 
-node packages/cli/dist/cli/src/index.js start --port "$HYPERNEXUS_PORT" "$@"
-node packages/cli/dist/cli/src/index.js start --port "$TORMENTNEXUS_PORT" "$@"
+PORT="${HYPERNEXUS_PORT:-${TORMENTNEXUS_PORT:-7778}}"
+node packages/cli/dist/cli/src/index.js start --port "$PORT" "$@"

@@ -601,21 +601,23 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 				normalized_url TEXT UNIQUE NOT NULL,
 				title TEXT,
 				description TEXT,
-				tags TEXT,
-				source TEXT,
-				is_duplicate BOOLEAN DEFAULT 0,
+				tags TEXT NOT NULL DEFAULT '[]',
+				source TEXT NOT NULL DEFAULT 'manual',
+				is_duplicate INTEGER NOT NULL DEFAULT 0,
 				duplicate_of TEXT,
-				research_status TEXT DEFAULT 'pending',
+				research_status TEXT NOT NULL DEFAULT 'pending',
 				http_status INTEGER,
 				page_title TEXT,
 				page_description TEXT,
 				favicon_url TEXT,
+				researched_at INTEGER,
 				cluster_id TEXT,
 				bobbybookmarks_bookmark_id INTEGER,
-				import_session_id TEXT,
-				synced_at TEXT,
-				created_at TEXT,
-				updated_at TEXT
+				import_session_id INTEGER,
+				raw_payload TEXT,
+				synced_at INTEGER,
+				created_at INTEGER NOT NULL DEFAULT 0,
+				updated_at INTEGER NOT NULL DEFAULT 0
 			)
 		`); err != nil {
 			fmt.Printf("[Server] Failed to create links_backlog table: %v\n", err)
@@ -1455,6 +1457,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/billing/webhook", s.handleBillingWebhook)
 	s.mux.HandleFunc("/api/mcp/status", s.handleMCPStatus)
 	s.mux.HandleFunc("/api/system/overview", s.handleSystemOverview)
+	s.mux.HandleFunc("/api/system/status", s.handleSystemOverview)
 	s.mux.HandleFunc("/api/mcp/servers/runtime", s.handleMCPRuntimeServers)
 	s.mux.HandleFunc("/api/mcp/servers", s.handleMCPServersList)
 	s.mux.HandleFunc("/api/mcp/servers/configured", s.handleMCPConfiguredServers)
@@ -1916,6 +1919,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/memory/graph/cleanup", guard(s.handleMemoryGraphCleanup))
 	s.mux.HandleFunc("/dashboard", s.handleDashboard)
 	s.mux.HandleFunc("/api/memory/project/sync", s.handleProjectSync)
+	s.mux.HandleFunc("/api/memory/project/append", s.handleProjectAppend)
 	s.mux.HandleFunc("/api/memory/project/split", s.handleProjectSplit)
 	s.mux.HandleFunc("/api/memory/cold-archive", s.handleColdArchiveCount)
 	s.mux.HandleFunc("/api/memory/cold-archive/search", s.handleColdArchiveSearch)
@@ -2034,6 +2038,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/marketplace/publish", s.handleMarketplacePublish)
 	s.mux.HandleFunc("/api/catalog", s.handleCatalogList)
 	s.mux.HandleFunc("/api/catalog/get", s.handleCatalogGet)
+	s.mux.HandleFunc("/api/catalog/stats", s.handleCatalogStats)
 	s.mux.HandleFunc("/api/catalog/runs", s.handleCatalogRuns)
 	s.mux.HandleFunc("/api/catalog/ingest", s.handleCatalogIngest)
 	s.mux.HandleFunc("/api/catalog/validate", s.handleCatalogValidate)
@@ -14609,7 +14614,7 @@ func (s *Server) localAPIKey(uuid string) (any, error) {
 }
 
 func (s *Server) localLinksBacklogItem(uuid string) (any, error) {
-	db, err := database.Open("sqlite", filepath.Join(s.cfg.WorkspaceRoot, "catalog.db"))
+	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
 	if err != nil {
 		return nil, err
 	}
@@ -14659,7 +14664,7 @@ func (s *Server) localLinksBacklogItem(uuid string) (any, error) {
 }
 
 func (s *Server) localLinksBacklogStats() (any, error) {
-	db, err := database.Open("sqlite", filepath.Join(s.cfg.WorkspaceRoot, "catalog.db"))
+	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
 	if err != nil {
 		return nil, err
 	}
@@ -14737,7 +14742,7 @@ func (s *Server) localLinksBacklogList(limit, offset int, search, source, resear
 		offset = 0
 	}
 
-	db, err := database.Open("sqlite", filepath.Join(s.cfg.WorkspaceRoot, "catalog.db"))
+	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
 	if err != nil {
 		return nil, err
 	}
@@ -20745,6 +20750,22 @@ func (s *Server) localConfiguredMCPServersFromDB() ([]map[string]any, error) {
 		mergeServerEnv(server, secretEnv)
 		if name, _ := server["name"].(string); strings.TrimSpace(name) != "" {
 			server["_meta"] = metaByName[name]
+		}
+	}
+
+	// Merge in servers from JSONC config that aren't in the DB.
+	// The create/update/delete mutations write to JSONC; the DB may lag behind.
+	existingNames := map[string]bool{}
+	for _, srv := range servers {
+		if n, _ := srv["name"].(string); n != "" {
+			existingNames[n] = true
+		}
+	}
+	if jsoncServers, err := s.localConfiguredMCPServers(); err == nil {
+		for _, js := range jsoncServers {
+			if n, _ := js["name"].(string); n != "" && !existingNames[n] {
+				servers = append(servers, js)
+			}
 		}
 	}
 
