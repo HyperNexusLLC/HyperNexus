@@ -1,7 +1,11 @@
 {
   "apiVersion": "reasonix.io/plugin/v2",
   "name": "hypernexus",
+<<<<<<< HEAD
   "version": "1.0.84",
+=======
+  "version": "1.0.30",
+>>>>>>> github/lane/muse-wonder-dashboard
   "description": "HyperNexus AI control plane for Reasonix: persistent L2/L3 memory, semantic MCP tool discovery across 26k+ tools, knowledge graph, sessions, skills, billing, and agent orchestration. Uses tools, intercepts, skills, commands, agents, hooks, and MCP server config.",
   "requires": [],
   "provides": [
