@@ -610,10 +610,9 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request)
 	}
 	model := req.Model
 	if model == "" {
-		model = "muse-spark-1.3-contributor"
+		model = "muse-wonder-1.0-contributor"
 	} else {
 		model = normalizeMetaModel(model)
-		model = "muse-wonder-1.0-contributor"
 	}
 	maxTokens := req.MaxTokens
 	if maxTokens <= 0 {
