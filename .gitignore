@@ -232,3 +232,7 @@ bin/_pitest*.txt
 bin/_mcpall*.txt
 .hypernexus/memory/
 .codex-gui/
+
+# Stray runtime logs
+_dash.err
+*.err

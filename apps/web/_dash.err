@@ -1,0 +1,130 @@
+node:internal/modules/cjs/loader:1580
+  throw err;
+  ^
+
+Error: Cannot find module 'C:\Users\hyper\workspace\HyperNexus\apps\web\.next-build\standalone\apps\web\server.js'
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1576:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1118:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1142:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1169:12)
+    at Module._load (node:internal/modules/cjs/loader:1343:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v24.23.0
+node:internal/modules/cjs/loader:1580
+  throw err;
+  ^
+
+Error: Cannot find module 'C:\Users\hyper\workspace\HyperNexus\apps\web\.next-build\standalone\apps\web\server.js'
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1576:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1118:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1142:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1169:12)
+    at Module._load (node:internal/modules/cjs/loader:1343:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v24.23.0
+node:internal/modules/cjs/loader:1580
+  throw err;
+  ^
+
+Error: Cannot find module 'C:\Users\hyper\workspace\HyperNexus\apps\web\.next-build\standalone\apps\web\server.js'
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1576:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1118:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1142:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1169:12)
+    at Module._load (node:internal/modules/cjs/loader:1343:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v24.23.0
+node:internal/modules/cjs/loader:1580
+  throw err;
+  ^
+
+Error: Cannot find module 'C:\Users\hyper\workspace\HyperNexus\apps\web\.next-build\standalone\apps\web\server.js'
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1576:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1118:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1142:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1169:12)
+    at Module._load (node:internal/modules/cjs/loader:1343:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v24.23.0
+node:internal/modules/cjs/loader:1580
+  throw err;
+  ^
+
+Error: Cannot find module '@swc/helpers/_/_interop_require_default'
+Require stack:
+- C:\Users\hyper\workspace\HyperNexus\apps\web\.next-build\standalone\apps\web\node_modules\next\dist\shared\lib\constants.js
+- C:\Users\hyper\workspace\HyperNexus\apps\web\.next-build\standalone\apps\web\node_modules\next\dist\server\config.js
+- C:\Users\hyper\workspace\HyperNexus\apps\web\.next-build\standalone\apps\web\node_modules\next\dist\server\next.js
+- C:\Users\hyper\workspace\HyperNexus\apps\web\.next-build\standalone\apps\web\server.js
+    at Module.<anonymous> (node:internal/modules/cjs/loader:1576:15)
+    at C:\Users\hyper\workspace\HyperNexus\apps\web\.next-build\standalone\apps\web\node_modules\next\dist\server\require-hook.js:68:36
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1118:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1142:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1169:12)
+    at Module._load (node:internal/modules/cjs/loader:1343:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.<anonymous> (node:internal/modules/cjs/loader:1686:12)
+    at mod.require (C:\Users\hyper\workspace\HyperNexus\apps\web\.next-build\standalone\apps\web\node_modules\next\dist\server\require-hook.js:79:28)
+    at require (node:internal/modules/helpers:157:16) {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: [
+    'C:\\Users\\hyper\\workspace\\HyperNexus\\apps\\web\\.next-build\\standalone\\apps\\web\\node_modules\\next\\dist\\shared\\lib\\constants.js',
+    'C:\\Users\\hyper\\workspace\\HyperNexus\\apps\\web\\.next-build\\standalone\\apps\\web\\node_modules\\next\\dist\\server\\config.js',
+    'C:\\Users\\hyper\\workspace\\HyperNexus\\apps\\web\\.next-build\\standalone\\apps\\web\\node_modules\\next\\dist\\server\\next.js',
+    'C:\\Users\\hyper\\workspace\\HyperNexus\\apps\\web\\.next-build\\standalone\\apps\\web\\server.js'
+  ]
+}
+
+Node.js v24.23.0
+▲ Next.js 16.2.6
+- Local:         http://localhost:7779
+- Network:       http://0.0.0.0:7779
+✓ Ready in 0ms
+▲ Next.js 16.2.6
+- Local:         http://localhost:7779
+- Network:       http://0.0.0.0:7779
+✓ Ready in 0ms
+▲ Next.js 16.2.6
+- Local:         http://localhost:7779
+- Network:       http://0.0.0.0:7779
+✓ Ready in 0ms
+▲ Next.js 16.2.6
+- Local:         http://localhost:7779
+- Network:       http://0.0.0.0:7779
+✓ Ready in 0ms
+▲ Next.js 16.2.6
+- Local:         http://localhost:7779
+- Network:       http://0.0.0.0:7779
+✓ Ready in 0ms
+▲ Next.js 16.2.6
+- Local:         http://localhost:7779
+- Network:       http://0.0.0.0:7779
+✓ Ready in 0ms
+▲ Next.js 16.2.6
+- Local:         http://localhost:7779
+- Network:       http://0.0.0.0:7779
+✓ Ready in 0ms
