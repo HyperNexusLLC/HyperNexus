@@ -28,6 +28,12 @@ const (
 	// (working/long_term) memories surface first, while archived ones remain
 	// fully recallable (they hold real history, just lower priority).
 	archiveRankPenalty = 0.55
+	// turnEchoRankPenalty demotes harvested conversation turns and tool results
+	// (tags system:turn / system:tool_result) below curated memories (facts,
+	// decisions, patterns, gotchas) at equal relevance. They remain recallable
+	// — pure-echo queries still reach them via the keyword fallback — but they
+	// no longer crowd out the curated vault in mixed searches.
+	turnEchoRankPenalty = 0.5
 	// Hybrid retrieval bounds the expensive vector scan to an FTS-retrieved
 	// candidate set. Fast + full-coverage; falls back to a full scan when FTS
 	// returns too few candidates (pure-semantic matches with no keyword overlap).
@@ -892,6 +898,12 @@ func (s *VectorStore) boostWithRelationsLocked(ctx context.Context, candidates [
 	return candidates
 }
 
+// isTurnEchoTags reports whether a record is a harvested conversation turn or
+// tool result (the context harvester tags them system:turn / system:tool_result).
+func isTurnEchoTags(tags string) bool {
+	return strings.Contains(tags, "system:turn") || strings.Contains(tags, "system:tool_result")
+}
+
 func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, limit int) ([]controlplane.L2VaultRecord, []string, error) {
 
 	// Try parsing structured query payload or direct JSON float array
@@ -1014,6 +1026,11 @@ func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, li
 			if mType == "archive" {
 				boostedSim *= archiveRankPenalty
 			}
+			// Harvested turns/tool-results are conversation echoes; rank them
+			// below curated memories so facts and decisions surface first.
+			if isTurnEchoTags(r.Tags) {
+				boostedSim *= turnEchoRankPenalty
+			}
 			if boostedSim >= 0.3 {
 				candidates = append(candidates, scored{record: r, score: boostedSim})
 			}
@@ -1064,6 +1081,12 @@ func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, li
 		}
 		if len(l1Results) > 0 {
 			sort.Slice(l1Results, func(i, j int) bool {
+				// Harvested turns/tool-results rank below curated memories at
+				// equal relevance (same demotion as the vector/FTS paths).
+				echoI, echoJ := isTurnEchoTags(l1Results[i].Tags), isTurnEchoTags(l1Results[j].Tags)
+				if echoI != echoJ {
+					return !echoI
+				}
 				return l1Results[i].Importance > l1Results[j].Importance
 			})
 			if len(l1Results) > limit {
@@ -1096,7 +1119,7 @@ func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, li
 					ftsQuery += " AND category = ?"
 					ftsArgs = append(ftsArgs, filterCategory)
 				}
-				ftsQuery += " ORDER BY (memory_type = 'archive') ASC, importance DESC, heat_score DESC, created_at DESC LIMIT ?"
+				ftsQuery += " ORDER BY (memory_type = 'archive') ASC, (tags LIKE '%system:turn%' OR tags LIKE '%system:tool_result%') ASC, importance DESC, heat_score DESC, created_at DESC LIMIT ?"
 				ftsArgs = append(ftsArgs, limit)
 
 				rows, qErr := s.db.QueryContext(ctx, ftsQuery, ftsArgs...)
