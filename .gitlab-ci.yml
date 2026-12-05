@@ -15,8 +15,9 @@ variables:
   # GOMEMLIMIT forces the GC to work harder; GOFLAGS -p=1 compiles serially.
   GOMEMLIMIT: "2GiB"
   GOFLAGS: "-p=1"
-  # Redirect Go caches into the project dir so the CI cache can persist them across
-  # runs (GOPATH/pkg/mod + GOCACHE live outside the project by default).
+  # Redirect Go caches into the project dir so the CI cache can persist
+  # them across runs (GOPATH/pkg/mod + GOCACHE live outside the project
+  # by default).
   GOMODCACHE: "$CI_PROJECT_DIR/.gomodcache"
   GOCACHE: "$CI_PROJECT_DIR/.gocache"
   HETZNER_HOST: "5.161.250.43"
@@ -34,8 +35,9 @@ variables:
   # Persist Go module + build caches across runs so the Go jobs don't
   # re-download/re-compile the whole dependency graph (~5min) each time. The
   # caches are redirected into the project dir via GOMODCACHE/GOCACHE (see
-  # variables) so the cache can pick them up. Harmless for non-Go jobs (the
-  # paths are simply empty). key includes GO_VERSION so a version bump refreshes.
+  # variables) so the cache can pick them up. Harmless for non-Go jobs
+  # (the paths are simply empty). key includes GO_VERSION so a version
+  # bump refreshes.
   cache:
     key: "gocache-$GO_VERSION"
     paths:
@@ -130,7 +132,8 @@ build-go-darwin:
 build-dashboard:
   stage: build
   # Node 24: apps/nexus-extension requires engines.node >=22.12; node:20
-  # fails with ERR_PNPM_UNSUPPORTED_ENGINE. Node 24 matches the local dev toolchain.
+  # fails with ERR_PNPM_UNSUPPORTED_ENGINE. Node 24 matches the local
+  # dev toolchain.
   image: node:24-alpine
   before_script:
     - npm install -g pnpm

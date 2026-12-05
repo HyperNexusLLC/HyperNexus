@@ -21,7 +21,8 @@ jobs:
           if (Test-Path -LiteralPath 'go/NUL') {
             Write-Host 'Removing dangerous go/NUL path from working tree'
             git update-index --remove --force-remove go/NUL 2>$null
-            Remove-Item -LiteralPath 'go/NUL' -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath 'go/NUL' -Force `
+              -ErrorAction SilentlyContinue
           }
 
       - uses: actions/setup-go@v6
@@ -31,18 +32,27 @@ jobs:
 
       - name: Build kernel
         working-directory: go
-        run: go build -buildvcs=false -o ../bin/hypernexus-test.exe ./cmd/nexus/
+        run: >-
+          go build -buildvcs=false -o ../bin/hypernexus-test.exe
+          ./cmd/nexus/
 
       - name: Run unit tests
         working-directory: go
         env:
-          # Unit tests must not require live Ollama; embed falls back to simpleEmbed
+          # Unit tests must not require live Ollama; embed falls back to
+          # simpleEmbed
           OLLAMA_HOST: http://127.0.0.1:11434
-        run: go test ./internal/tools/ ./internal/memorystore/ ./internal/repograph/ ./foundation/repomap/ ./internal/httpapi/ -count=1 -timeout 120s
+        run: >-
+          go test ./internal/tools/ ./internal/memorystore/
+          ./internal/repograph/ ./foundation/repomap/
+          ./internal/httpapi/ -count=1 -timeout 120s
 
       - name: Vet
         working-directory: go
-        run: go vet ./internal/tools/ ./internal/memorystore/ ./internal/repograph/ ./foundation/repomap/ ./internal/httpapi/
+        run: >-
+          go vet ./internal/tools/ ./internal/memorystore/
+          ./internal/repograph/ ./foundation/repomap/
+          ./internal/httpapi/
 
   build-supervisor:
     runs-on: windows-latest
