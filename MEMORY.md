@@ -487,3 +487,11 @@ Memories should be stored both:
 - Remaining home-view sections (memory-graphrag, mcp-registry, research-workflows, governance/security) keep their state in the parent because sibling sections share it (diagnostics/schema results, workflow mutations); extract only with full props threading.
 - Semantic search embeds the query on every call via the bundled MiniLM ONNX model; `localEmbed` now LRU-caches (256 entries, 10 min TTL) — repeated queries skip inference under the store mutex.
 - Dashboard tests run under `apps/web/vitest.config.ts` (source aliases for `@hypernexus/ui`, single React copy, inlined deps, build-output excludes). 97 tests green; do not point vitest at `packages/ui/dist` (stale, unresolved `@/` imports).
+
+## 2026-12-04 — dashboard outage postmortem + supervisor map (v1.0.93)
+
+- Canonical supervision on this box = scheduled task `HyperNexus-KernelWatchdog` (elevated, 30s cycle) running `scripts/kernel-watchdog.ps1` (kernel + dashboard, stale-build detection). Its children run ELEVATED and survive user-level taskkill (Access denied, empty WMI CommandLine) — that is expected, not a mystery. `scripts/watchdog.py` is the cross-platform fallback only.
+- Wedge semantics (the outage): a wedged dashboard (accepts TCP, hangs HTTP) passes age checks and holds :7779 -> restarts hit EADDRINUSE forever. Free the port BEFORE restarting (now in Start-Dashboard + restart-dashboard.bat). A directory held as a process CWD blocks delete/rename but NOT file creation — build to HN_DIST_DIR and merge back (build-dashboard.mjs does this automatically when locked).
+- Next standalone + pnpm: the output tracer misses next private sibling deps (@swc/helpers, @next/env, styled-jsx) -> MODULE_NOT_FOUND at boot. Graft lives in copy-standalone-static.mjs. Do not remove it.
+- Windows scripting traps that bit: Start-Transcript fails SILENTLY in hidden WinPS 5.1 (shadow Write-Host instead); a function param named  is reserved (define fails silently — use automatic ); inline shell-escaped node -e patches STRIP backslashes (write patch files); nohup/Start-Process children die with the tool-call job object (dedupe Home/HOME env before Start-Process).
+- A2A K1-K6 + cross-implementation conformance (7/7 vs AngelAgent reference) COMPLETE — re-verified green on the v1.0.93 binary. `node scripts/a2a-conformance.cjs` is the rerunnable proof.
