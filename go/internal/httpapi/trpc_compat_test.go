@@ -75,6 +75,17 @@ func TestGetCompatRouteLocalEquivalents(t *testing.T) {
 		"squad.getIndexerStatus":     "/api/squad/indexer/status",
 		"squad.toggleIndexer":        "/api/squad/indexer/toggle",
 		"squad.chat":                 "/api/squad/chat",
+		// Round four (P2 sweep): handlers landed after the original pin.
+		"autoDev.startLoop":          "/api/autodev/start-loop",
+		"autoDev.cancelLoop":         "/api/autodev/cancel-loop",
+		"autoDev.getLoops":           "/api/autodev/loops",
+		"autoDev.clearCompleted":     "/api/autodev/clear-completed",
+		"policy.getRules":            "/api/policies",
+		"policy.updateRules":         "/api/policies/update",
+		"agent.chat":                 "/api/agent/chat",
+		"agent.getSwarmTranscript":   "/api/agent/swarm/transcript",
+		"swarm.startSwarm":           "/api/swarm/start",
+		"director.chat":              "/api/director/chat",
 	}
 	for proc, want := range cases {
 		if got := getCompatRoute(proc, nil); got != want {
@@ -96,8 +107,10 @@ func TestGetCompatRouteLocalEquivalents(t *testing.T) {
 	if got := getCompatRoute("mcp.searchTools", map[string]any{"query": "memory tools"}); got != "/api/mcp/tools/search?query=memory+tools" {
 		t.Errorf("getCompatRoute(mcp.searchTools) = %q", got)
 	}
-	// Procedures with no local equivalent stay unsupported on purpose.
-	for _, proc := range []string{"agent.chat", "council.runSession", "swarm.startSwarm"} {
+	// Procedures with no Go handler stay unsupported on purpose (streaming
+	// subscriptions and TS-era features without REST surfaces). The P2 client
+	// pass gives these honest-unavailable UI states.
+	for _, proc := range []string{"council.runSession", "agent.swarmEvents", "healer.subscribe", "policy.lockdown", "policy.unlock", "prompts.list", "prompts.save", "prompts.delete", "getTaskStatus", "indexingStatus"} {
 		if got := getCompatRoute(proc, nil); got != "" {
 			t.Errorf("getCompatRoute(%q) = %q, want unsupported", proc, got)
 		}

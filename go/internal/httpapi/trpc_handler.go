@@ -740,6 +740,29 @@ func getCompatRoute(procedurePath string, input map[string]any) string {
 		return "/api/squad/chat"
 	case "tools.setAlwaysOn":
 		return "/api/tools/always-on"
+	// Round four (v1.0.95 P2 sweep): procedures the dashboard called but the
+	// bridge answered -32601 even though Go REST handlers exist. Queries map
+	// to GET (handlers verified paramless); mutations forward the input body.
+	case "autoDev.startLoop":
+		return "/api/autodev/start-loop"
+	case "autoDev.cancelLoop":
+		return "/api/autodev/cancel-loop"
+	case "autoDev.getLoops":
+		return "/api/autodev/loops"
+	case "autoDev.clearCompleted":
+		return "/api/autodev/clear-completed"
+	case "policy.getRules":
+		return "/api/policies"
+	case "policy.updateRules":
+		return "/api/policies/update"
+	case "agent.chat":
+		return "/api/agent/chat"
+	case "agent.getSwarmTranscript":
+		return "/api/agent/swarm/transcript"
+	case "swarm.startSwarm":
+		return "/api/swarm/start"
+	case "director.chat":
+		return "/api/director/chat"
 	}
 	return ""
 }
