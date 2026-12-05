@@ -564,3 +564,7 @@ apps/web/.next-build-locked-*/
 .tormentnexus/session-*.json
 *.lock
 .tmp-pi-out.txt
+
+# Runtime databases (all paths)
+.tormentnexus/*.db
+.tormentnexus/**/*.db
