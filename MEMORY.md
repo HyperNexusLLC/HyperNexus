@@ -502,3 +502,9 @@ Memories should be stored both:
 - Memory search ranking: harvested turns/tool-results (tags system:turn / system:tool_result) carry turnEchoRankPenalty 0.5x so curated facts/decisions surface first. THREE ranking paths exist and all needed it: vector scoring, FTS SQL ORDER BY, and the L1 substring sort (the last one caught only by the regression test - remember L1 short-circuits substring queries).
 - tRPC compat trap (recurring class!): getCompatRoute maps procedures to REST routes, but GET forwarding puts NOTHING in the query string - any handler reading only r.URL.Query() silently returns unfiltered data (audit.query did; memory.searchObservations did before it). When adding a compat mapping for a query-with-params procedure, ALWAYS build the query string from input. Regression tests in trpc_compat_test.go.
 - pi extension tools: structuredContent must return real data - hypernexus_memory_list had memories:[] HARDCODED while count showed N. Wrapper bugs look identical to kernel bugs from the tool side; curl the REST route first to split them.
+
+## 2026-12-05 - nexus-extension postinstall failure ROOT CAUSE (not the script)
+
+- apps/nexus-extension pnpm postinstall (copy_env -> node ./scripts/copy-env.mjs) fails during pnpm install with ELIFECYCLE, but the script itself is a clean no-op (direct node run: exit 0). Real cause: the nested pnpm call resolves to a COREPACK SHIM under C:UsershyperAppDataLocal
+ode22... that tries to DOWNLOAD pnpm 9.15.1 and dies on ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION (old corepack TLS rejected by registry.npmjs.org). Do not chase the script. Durable fix rides on the owner-gated node/PATH + corepack maintenance item (Node 22/26 mix). Workaround for installs: run pnpm from the real binary (root pnpm works) and ignore the one failed postinstall - links land fine.
+
