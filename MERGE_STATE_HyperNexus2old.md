@@ -47,3 +47,35 @@ The union produced genuinely duplicated identifier lists, so the block needs
 rebuilt, not filtered.
 
 Go side is fully clean (go build + go vet). TypeScript is the last gap.
+
+## TypeScript typecheck: 58 -> 11 errors (47 merge defects fixed)
+
+Fixed, all from my merge resolution:
+- healer/view.tsx: union script spliced `import { trpc }` INTO a multi-line
+  lucide-react import, breaking parsing
+- api-keys/view.tsx, scripts/view.tsx: redundant lucide-react imports (strict
+  subset of the merged one) - removed the smaller line, kept the superset
+- mcp/page.tsx: duplicated react/next-navigation imports merged; 6 duplicated
+  dashboard component imports removed (same path both times)
+- 5 files: TormentNexus* type names -> HyperNexus* (defs + uses) - the rename
+  I had only half-applied
+- mcp/page.tsx: stale `./tormentnexus/view` path -> `./nexus/view`
+- built packages/ui + packages/commercial (their dist/ was absent)
+
+Method that worked: rebuild each import block from the two merge parents /
+remove a line only when it is a strict SUBSET of the sibling. The naive
+line-dedup I tried first made things worse (58 -> 117, broken JSX) and was
+reverted.
+
+### Remaining 11 - PRE-EXISTING, not merge-caused
+
+Verified against ours (491f848f7):
+  6x TS2307  missing modules: drizzle-orm (+node-postgres,+pg-core), pg,
+             @hypernexus/commercial - none declared in apps/web/package.json
+             except commercial (which IS declared; its dist/ needs building)
+  3x TS2353/2339  'nexus' property missing on the memory-state type in
+             dashboard-overview-model.ts
+  1x TS2305  authStore has no exported member 'getUserById'
+  1x TS2307  @hypernexus/commercial resolution (build output location)
+
+Go is fully clean. TypeScript now has only pre-existing gaps left.

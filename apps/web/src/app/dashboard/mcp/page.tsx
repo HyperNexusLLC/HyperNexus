@@ -2,8 +2,6 @@
 export const dynamic = "force-dynamic";
 
 import Link from "next/link";
-import { useMemo, useState, Suspense } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
 import type { ComponentType, FormEvent } from "react";
 import {
 	Button,
@@ -13,8 +11,8 @@ import {
 	CardTitle,
 } from "@hypernexus/ui";
 
-import { Suspense, useState, useEffect } from "react";
-import { useSearchParams } from "next/navigation";
+import { useMemo, useState, Suspense, useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { resolveMcpTab } from "./tabs";
 import ApiKeysDashboard from "./api-keys/view";
 import NamespacesDashboard from "./namespaces/view";
@@ -32,19 +30,13 @@ import RegistryDashboard from "./registry/view";
 import MCPSettings from "./settings/view";
 import AgentPlayground from "./agent/view";
 import AIToolsDashboard from "./ai-tools/view";
-import ApiKeysDashboard from "./api-keys/view";
 import AuditDashboard from "./audit/view";
 import DocsDashboard from "./docs/view";
-import EndpointsDashboard from "./endpoints/view";
-import NamespacesDashboard from "./namespaces/view";
 import ObservabilityDashboard from "./observability/view";
-import PoliciesDashboard from "./policies/view";
-import ScriptsDashboard from "./scripts/view";
 import SearchDashboardPage from "./search/view";
 import SystemStatusDashboard from "./system/view";
-import ToolSetsDashboard from "./tool-sets/view";
 import ToolsRegistryDashboard from "./tools/view";
-import TormentNexusPage from "./tormentnexus/view";
+import HyperNexusPage from "./nexus/view";
 import { trpc } from "@/utils/trpc";
 import { buildBulkImportServers } from "@/lib/mcp-import";
 import { toast } from "sonner";
@@ -2361,7 +2353,7 @@ function MCPDashboardContent(): React.JSX.Element {
 			case "tools":
 				return <ToolsRegistryDashboard />;
 			case "tormentnexus":
-				return <TormentNexusPage />;
+				return <HyperNexusPage />;
 			case "dashboard":
 			default:
 				return <MCPDashboardOverview />;

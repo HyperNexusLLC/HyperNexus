@@ -1,13 +1,13 @@
-export type TormentNexusCapabilityStatus = 'shipped' | 'partial' | 'missing';
+export type HyperNexusCapabilityStatus = 'shipped' | 'partial' | 'missing';
 
-export type TormentNexusCapability = {
+export type HyperNexusCapability = {
     title: string;
-    status: TormentNexusCapabilityStatus;
+    status: HyperNexusCapabilityStatus;
     note: string;
     evidence: string;
 };
 
-export type TormentNexusStartupSummary = {
+export type HyperNexusStartupSummary = {
     ready?: boolean;
     status?: string;
     summary?: string;
@@ -18,7 +18,7 @@ export type TormentNexusStartupSummary = {
     };
 };
 
-export type TormentNexusStatusSummary = {
+export type HyperNexusStatusSummary = {
     shippedCount: number;
     partialCount: number;
     missingCount: number;
@@ -31,12 +31,12 @@ export type TormentNexusStatusSummary = {
     pendingStartupChecks: number;
 };
 
-export type TormentNexusInstallSurfaceArtifact = {
+export type HyperNexusInstallSurfaceArtifact = {
     id: string;
     status: 'ready' | 'partial' | 'missing';
 };
 
-export type TormentNexusStoreSnapshot = {
+export type HyperNexusStoreSnapshot = {
     exists?: boolean;
     totalEntries?: number;
     defaultSectionCount?: number;
@@ -51,7 +51,7 @@ export type TormentNexusStoreSnapshot = {
     };
 };
 
-export type TormentNexusOperatorGuidance = {
+export type HyperNexusOperatorGuidance = {
     title: string;
     detail: string;
     tone: 'ready' | 'pending' | 'warning' | 'warming';
@@ -167,7 +167,7 @@ export const NEXUS_IMPLEMENTATION_FILES = [
     },
 ];
 
-function getPendingStartupChecks(startupStatus?: TormentNexusStartupSummary | null): number {
+function getPendingStartupChecks(startupStatus?: HyperNexusStartupSummary | null): number {
     if (!startupStatus?.checks) {
         return 0;
     }
@@ -180,12 +180,12 @@ const BROWSER_EXTENSION_SURFACE_IDS = [
     'browser-extension-firefox',
 ] as const;
 
-function hasStartupInstallArtifactCheck(startupStatus?: TormentNexusStartupSummary | null): boolean {
+function hasStartupInstallArtifactCheck(startupStatus?: HyperNexusStartupSummary | null): boolean {
     const keys = Object.keys(startupStatus?.checks ?? {});
     return keys.some((key) => /artifact|installsurface/i.test(key));
 }
 
-function getPendingInstallArtifactCheckCount(installSurfaceArtifacts?: TormentNexusInstallSurfaceArtifact[] | null): number {
+function getPendingInstallArtifactCheckCount(installSurfaceArtifacts?: HyperNexusInstallSurfaceArtifact[] | null): number {
     const relevantArtifacts = (installSurfaceArtifacts ?? []).filter((artifact) => BROWSER_EXTENSION_SURFACE_IDS.includes(artifact.id as (typeof BROWSER_EXTENSION_SURFACE_IDS)[number]));
     if (relevantArtifacts.length === 0) {
         return 1;
@@ -195,7 +195,7 @@ function getPendingInstallArtifactCheckCount(installSurfaceArtifacts?: TormentNe
     return allReady ? 0 : 1;
 }
 
-export function getTormentNexusOperatorGuidance(storeStatus?: TormentNexusStoreSnapshot | null): TormentNexusOperatorGuidance {
+export function getHyperNexusOperatorGuidance(storeStatus?: HyperNexusStoreSnapshot | null): HyperNexusOperatorGuidance {
     if (!storeStatus) {
         return {
             title: 'Reading adapter state',

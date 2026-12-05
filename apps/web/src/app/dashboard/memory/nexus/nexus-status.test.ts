@@ -22,13 +22,13 @@ describe('nexus status helpers', () => {
     });
 
     it('reports startup state when core readiness is still pending', () => {
-        expect(getTormentNexusStatusSummary({ ready: false }).coreStatusLabel).toBe('Core warming up');
-        expect(getTormentNexusStatusSummary({ ready: false }).coreStatusTone).toBe('warming');
-        expect(getTormentNexusStatusSummary(null).coreReady).toBe(false);
+        expect(getHyperNexusStatusSummary({ ready: false }).coreStatusLabel).toBe('Core warming up');
+        expect(getHyperNexusStatusSummary({ ready: false }).coreStatusTone).toBe('warming');
+        expect(getHyperNexusStatusSummary(null).coreReady).toBe(false);
     });
 
     it('treats degraded startup compat fallback as a first-class operator state', () => {
-        expect(getTormentNexusStatusSummary({
+        expect(getHyperNexusStatusSummary({
             ready: false,
             status: 'degraded',
             summary: 'Using local MCP config fallback for 64 configured server(s); live startup telemetry is unavailable.',
@@ -41,7 +41,7 @@ describe('nexus status helpers', () => {
     });
 
     it('surfaces pending startup checks even after core reaches ready state', () => {
-        expect(getTormentNexusStatusSummary({
+        expect(getHyperNexusStatusSummary({
             ready: true,
             checks: {
                 configSync: { ready: true },
@@ -60,7 +60,7 @@ describe('nexus status helpers', () => {
     });
 
     it('counts extension install artifacts as a pending startup check until both bundles are ready', () => {
-        expect(getTormentNexusStatusSummary({
+        expect(getHyperNexusStatusSummary({
             ready: true,
             checks: {
                 configSync: { ready: true },
@@ -72,7 +72,7 @@ describe('nexus status helpers', () => {
             coreStatusLabel: 'Core ready · 1 startup check pending',
         });
 
-        expect(getTormentNexusStatusSummary({
+        expect(getHyperNexusStatusSummary({
             ready: true,
             checks: {
                 configSync: { ready: true },
@@ -89,7 +89,7 @@ describe('nexus status helpers', () => {
     });
 
     it('does not double-count install artifacts when startup telemetry already reports that check', () => {
-        expect(getTormentNexusStatusSummary({
+        expect(getHyperNexusStatusSummary({
             ready: true,
             checks: {
                 extensionInstallArtifacts: { ready: false },
@@ -104,7 +104,7 @@ describe('nexus status helpers', () => {
     });
 
     it('guides operators when the adapter store has not been created yet', () => {
-        expect(getTormentNexusOperatorGuidance({
+        expect(getHyperNexusOperatorGuidance({
             exists: false,
             defaultSectionCount: 5,
             presentDefaultSectionCount: 0,
@@ -124,7 +124,7 @@ describe('nexus status helpers', () => {
     });
 
     it('guides operators when data exists but default bucket coverage is incomplete', () => {
-        expect(getTormentNexusOperatorGuidance({
+        expect(getHyperNexusOperatorGuidance({
             exists: true,
             totalEntries: 3,
             defaultSectionCount: 5,

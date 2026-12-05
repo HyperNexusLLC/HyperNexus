@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from "@hypernexus/ui";
 import { Button } from "@hypernexus/ui";
 import { AlertTriangle, Loader2, Plus, Key, Trash2, Copy, Check, Shield, Eye, Lock } from "lucide-react";
-import { Loader2, Plus, Key, Trash2, Copy, Check } from "lucide-react";
 import { trpc } from '@/utils/trpc';
 import { toast } from 'sonner';
 

@@ -94,7 +94,7 @@ describe("resolveUpstreamBases & resolveGoApiBase", () => {
 describe('legacy MCP dashboard compatibility bridge', () => {
   const originalFetch = global.fetch;
   const originalUpstream = process.env.TORMENTNEXUS_TRPC_UPSTREAM;
-  const originalTormentNexusConfigDir = process.env.TORMENTNEXUS_CONFIG_DIR;
+  const originalHyperNexusConfigDir = process.env.TORMENTNEXUS_CONFIG_DIR;
   let compatConfigDir = '';
 
 		expect(resolveUpstreamBases()[0]).toBe("http://127.0.0.1:17778/trpc");
@@ -143,10 +143,10 @@ describe("Go-native tRPC route proxy & fast-path bridge", () => {
 		}
 	});
 
-    if (originalTormentNexusConfigDir === undefined) {
+    if (originalHyperNexusConfigDir === undefined) {
       delete process.env.TORMENTNEXUS_CONFIG_DIR;
     } else {
-      process.env.TORMENTNEXUS_CONFIG_DIR = originalTormentNexusConfigDir;
+      process.env.TORMENTNEXUS_CONFIG_DIR = originalHyperNexusConfigDir;
     }
 
 	it("serves single Go-native fast-path procedures directly from the Go REST API", async () => {
