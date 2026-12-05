@@ -19,8 +19,7 @@
 # never stage the -wal/-shm sidecars). Root catalog.db/hypernexus.db predate
 # this and remain regular tracked files.
 
-# YAML configs: keep LF on every platform (yamllint expects 
-, not CRLF;
-# pins eol so autocrlf checkouts cannot re-trip the linter).
+# YAML configs: keep LF on every platform (yamllint expects LF line endings,
+# not CRLF; pins eol so autocrlf checkouts cannot re-trip the linter).
 *.yml text eol=lf
 *.yaml text eol=lf
