@@ -46,7 +46,19 @@
     ".next-build/types/**/*.ts",
     ".next-build/dev/types/**/*.ts",
     ".next-dev/types/**/*.ts",
-    ".next-dev/dev/types/**/*.ts"
+    ".next-dev/dev/types/**/*.ts",
+    ".next-build2/types/**/*.ts",
+    ".next-build2/dev/types/**/*.ts",
+    ".next-build-locked-1796427269086/types/**/*.ts",
+    ".next-build-locked-1796427269086/dev/types/**/*.ts",
+    ".next-build-locked-1796427564703/types/**/*.ts",
+    ".next-build-locked-1796427564703/dev/types/**/*.ts",
+    ".next-build-locked-1796430765958/types/**/*.ts",
+    ".next-build-locked-1796430765958/dev/types/**/*.ts",
+    ".next-build-locked-1796430986309/types/**/*.ts",
+    ".next-build-locked-1796430986309/dev/types/**/*.ts",
+    ".next-build-locked-1796455908408/types/**/*.ts",
+    ".next-build-locked-1796455908408/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

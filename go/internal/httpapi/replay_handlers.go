@@ -42,18 +42,18 @@ func replayEventFromObservation(rec map[string]any) map[string]any {
 		success = false
 	}
 	return map[string]any{
-		"kind":         "tool_call",
-		"ts":           replayTimestamp(so["recordedAt"], rec["createdAt"]),
-		"id":           rec["id"],
-		"title":        title,
-		"detail":       narrative,
-		"tool":         tool,
-		"success":      success,
+		"kind":          "tool_call",
+		"ts":            replayTimestamp(so["recordedAt"], rec["createdAt"]),
+		"id":            rec["id"],
+		"title":         title,
+		"detail":        narrative,
+		"tool":          tool,
+		"success":       success,
 		"filesModified": replayStringSlice(so["filesModified"]),
-		"filesRead":    replayStringSlice(so["filesRead"]),
-		"session":      meta["sessionId"],
-		"occurrences":  so["occurrences"],
-		"obsType":      so["type"],
+		"filesRead":     replayStringSlice(so["filesRead"]),
+		"session":       meta["sessionId"],
+		"occurrences":   so["occurrences"],
+		"obsType":       so["type"],
 	}
 }
 
@@ -70,12 +70,12 @@ func replayEventFromUserPrompt(rec map[string]any) map[string]any {
 		title = "User prompt #" + strconv.Itoa(int(n))
 	}
 	return map[string]any{
-		"kind":     "user_prompt",
-		"ts":       replayTimestamp(sp["recordedAt"], rec["createdAt"]),
-		"id":       rec["id"],
-		"title":    title,
-		"detail":   content,
-		"session":  meta["sessionId"],
+		"kind":       "user_prompt",
+		"ts":         replayTimestamp(sp["recordedAt"], rec["createdAt"]),
+		"id":         rec["id"],
+		"title":      title,
+		"detail":     content,
+		"session":    meta["sessionId"],
 		"promptRole": sp["role"],
 	}
 }
@@ -281,17 +281,17 @@ func (s *Server) handleReplayActivation(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data": map[string]any{
-			"captured":                obsCount > 0 || promptCount > 0 || summaryCount > 0,
-			"observationCount":        obsCount,
-			"userPromptCount":         promptCount,
-			"sessionSummaryCount":     summaryCount,
-			"distinctTools":           len(tools),
-			"firstObservationAt":      firstObsMs,
-			"firstPromptAt":           firstPromptMs,
-			"lastActivityAt":          lastMs,
+			"captured":                 obsCount > 0 || promptCount > 0 || summaryCount > 0,
+			"observationCount":         obsCount,
+			"userPromptCount":          promptCount,
+			"sessionSummaryCount":      summaryCount,
+			"distinctTools":            len(tools),
+			"firstObservationAt":       firstObsMs,
+			"firstPromptAt":            firstPromptMs,
+			"lastActivityAt":           lastMs,
 			"timeToFirstObservationMs": ttfoMs,
-			"capped":                  capped,
-			"scanCapPerSource":        replayScanCap,
+			"capped":                   capped,
+			"scanCapPerSource":         replayScanCap,
 		},
 	})
 }

@@ -314,17 +314,19 @@ export default function SessionReplayPage() {
 				title="Causal chains from the trace arm: a session's prompts (intent), tool observations (actions) and effects, linked chronologically. Optional enhancement — the demo works without it."
 				data-testid="replay-traces"
 			>
-				<h2 className="text-sm font-semibold text-zinc-200">🔗 Decision traces</h2>
+				<h2 className="text-sm font-semibold text-zinc-200">
+					🔗 Decision traces
+				</h2>
 				{tracesLive === false ? (
 					<p className="text-xs text-zinc-500">
 						Trace arm offline (optional) — start it with{" "}
-						<code className="text-cyan-300">node scripts/trace-arm.cjs</code> to see per-session
-						causal chains here.
+						<code className="text-cyan-300">node scripts/trace-arm.cjs</code> to
+						see per-session causal chains here.
 					</p>
 				) : traceChains.length === 0 ? (
 					<p className="text-xs text-zinc-500">
-						Trace arm online but no chains yet — chains appear as sessions record prompts and
-						observations.
+						Trace arm online but no chains yet — chains appear as sessions
+						record prompts and observations.
 					</p>
 				) : (
 					<div className="space-y-1">
@@ -336,7 +338,9 @@ export default function SessionReplayPage() {
 							>
 								<span className="truncate max-w-[16rem]">{c.session}</span>
 								<span className="text-zinc-500">{c.count} events</span>
-								<span className="text-zinc-500 ml-auto">last {relTime(c.last)}</span>
+								<span className="text-zinc-500 ml-auto">
+									last {relTime(c.last)}
+								</span>
 							</div>
 						))}
 					</div>

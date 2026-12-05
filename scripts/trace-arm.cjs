@@ -59,7 +59,9 @@ function collect() {
 	try {
 		const raw = fs.readFileSync(STORE, "utf8");
 		const parsed = JSON.parse(raw);
-		records = (Array.isArray(parsed) ? parsed : parsed.memories ?? []).slice(-LIMIT);
+		records = (Array.isArray(parsed) ? parsed : (parsed.memories ?? [])).slice(
+			-LIMIT,
+		);
 	} catch (e) {
 		// Missing store = honest empty; unreadable/corrupt = surfaced error.
 		if (e.code !== "ENOENT") parseErrors.push(`memories.json: ${e.message}`);
@@ -70,7 +72,10 @@ function collect() {
 	for (const record of records) {
 		const md = record.metadata ?? {};
 		try {
-			if (md.structuredObservation?.title && md.structuredObservation?.contentHash) {
+			if (
+				md.structuredObservation?.title &&
+				md.structuredObservation?.contentHash
+			) {
 				const obs = md.structuredObservation;
 				events.push({
 					kind: "observation",
@@ -83,14 +88,20 @@ function collect() {
 					filesModified: (md.filesModified ?? []).slice(0, 5),
 					filesRead: (md.filesRead ?? []).slice(0, 5),
 				});
-			} else if (md.structuredUserPrompt?.content && Number(md.structuredUserPrompt.recordedAt) > 0) {
+			} else if (
+				md.structuredUserPrompt?.content &&
+				Number(md.structuredUserPrompt.recordedAt) > 0
+			) {
 				events.push({
 					kind: "user_prompt",
 					ts: tsOf(record),
 					session: sessionOf(record),
 					title: String(md.structuredUserPrompt.content).slice(0, 100),
 				});
-			} else if (md.structuredSessionSummary?.sessionId && md.structuredSessionSummary?.status) {
+			} else if (
+				md.structuredSessionSummary?.sessionId &&
+				md.structuredSessionSummary?.status
+			) {
 				events.push({
 					kind: "session_summary",
 					ts: tsOf(record),
@@ -135,15 +146,27 @@ const server = http.createServer((req, res) => {
 		if (url.pathname === "/api/traces") {
 			// Summary form: chains without the full event payload.
 			const summary = data.chains.map(({ events: _drop, ...rest }) => rest);
-			res.end(JSON.stringify({ success: true, data: { chains: summary, errors: data.errors } }));
+			res.end(
+				JSON.stringify({
+					success: true,
+					data: { chains: summary, errors: data.errors },
+				}),
+			);
 			return;
 		}
 		const m = url.pathname.match(/^\/api\/traces\/([^/]+)$/);
 		if (m) {
-			const chain = data.chains.find((c) => c.session === decodeURIComponent(m[1]));
+			const chain = data.chains.find(
+				(c) => c.session === decodeURIComponent(m[1]),
+			);
 			if (!chain) {
 				res.statusCode = 404;
-				res.end(JSON.stringify({ success: false, error: "no trace for that session" }));
+				res.end(
+					JSON.stringify({
+						success: false,
+						error: "no trace for that session",
+					}),
+				);
 				return;
 			}
 			res.end(JSON.stringify({ success: true, data: chain }));

@@ -82,6 +82,9 @@ SERVICES = {
 # Alert thresholds
 MAX_RESTARTS_PER_HOUR = 5
 restart_counts: Dict[str, list] = {name: [] for name in SERVICES}
+FAILS_BEFORE_RESTART = 3  # consecutive unhealthy checks before the (destructive) restart
+fail_streaks: Dict[str, int] = {name: 0 for name in SERVICES}
+
 # Local override: the SERVICES table above is the Hetzner/production shape
 # (systemd units, /var/log paths). Dev boxes and other hosts can replace it
 # wholesale with scripts/watchdog.local.json (same schema as SERVICES).
@@ -342,6 +345,8 @@ def check_all_services():
         status = get_service_status(name, config)
         results[name] = status
 
+        if status["healthy"]:
+            fail_streaks[name] = 0
         if not status["healthy"]:
             issues.append(name)
             logger.warn(
@@ -349,6 +354,10 @@ def check_all_services():
             )
 
             if config.get("critical", False):
+                fail_streaks[name] = fail_streaks.get(name, 0) + 1
+                if fail_streaks[name] < FAILS_BEFORE_RESTART:
+                    logger.warn(f"{name}: unhealthy ({fail_streaks[name]}/{FAILS_BEFORE_RESTART} before restart)")
+                    continue
                 success = restart_service(name, config)
                 if not success:
                     send_alert(
@@ -376,7 +385,30 @@ def cleanup(signum, frame):
     sys.exit(0)
 
 
-def main():
+def acquire_single_instance_lock() -> None:
+    """Two watchdogs double-start services (EADDRINUSE races) and fight over
+    kill decisions. One instance only."""
+    lock = Path(__file__).resolve().parent / ".watchdog.pid"
+    if lock.exists():
+        try:
+            old = int(lock.read_text().strip())
+            # If the pid is alive AND is a watchdog, exit. Cross-platform probe.
+            if os.name == "nt":
+                r = subprocess.run(["tasklist", "/FI", f"PID eq {old}"], capture_output=True, text=True, timeout=10)
+                alive = str(old) in r.stdout
+            else:
+                alive = os.path.exists(f"/proc/{old}")
+            if alive:
+                print(f"watchdog already running (pid {old}); exiting")
+                raise SystemExit(0)
+        except SystemExit:
+            raise
+        except Exception:
+            pass
+    lock.write_text(str(os.getpid()))
+
+def main() -> None:
+    acquire_single_instance_lock()
     """Main watchdog loop."""
     signal.signal(signal.SIGTERM, cleanup)
     signal.signal(signal.SIGINT, cleanup)

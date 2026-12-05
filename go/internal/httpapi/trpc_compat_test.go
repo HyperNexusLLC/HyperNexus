@@ -76,16 +76,16 @@ func TestGetCompatRouteLocalEquivalents(t *testing.T) {
 		"squad.toggleIndexer":        "/api/squad/indexer/toggle",
 		"squad.chat":                 "/api/squad/chat",
 		// Round four (P2 sweep): handlers landed after the original pin.
-		"autoDev.startLoop":          "/api/autodev/start-loop",
-		"autoDev.cancelLoop":         "/api/autodev/cancel-loop",
-		"autoDev.getLoops":           "/api/autodev/loops",
-		"autoDev.clearCompleted":     "/api/autodev/clear-completed",
-		"policy.getRules":            "/api/policies",
-		"policy.updateRules":         "/api/policies/update",
-		"agent.chat":                 "/api/agent/chat",
-		"agent.getSwarmTranscript":   "/api/agent/swarm/transcript",
-		"swarm.startSwarm":           "/api/swarm/start",
-		"director.chat":              "/api/director/chat",
+		"autoDev.startLoop":        "/api/autodev/start-loop",
+		"autoDev.cancelLoop":       "/api/autodev/cancel-loop",
+		"autoDev.getLoops":         "/api/autodev/loops",
+		"autoDev.clearCompleted":   "/api/autodev/clear-completed",
+		"policy.getRules":          "/api/policies",
+		"policy.updateRules":       "/api/policies/update",
+		"agent.chat":               "/api/agent/chat",
+		"agent.getSwarmTranscript": "/api/agent/swarm/transcript",
+		"swarm.startSwarm":         "/api/swarm/start",
+		"director.chat":            "/api/director/chat",
 	}
 	for proc, want := range cases {
 		if got := getCompatRoute(proc, nil); got != want {

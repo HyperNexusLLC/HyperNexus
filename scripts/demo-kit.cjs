@@ -32,10 +32,14 @@ async function probe(name, required, fn) {
 }
 
 async function fetchJson(url, ms = 8000) {
-	const res = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(ms) });
+	const res = await fetch(url, {
+		headers: { accept: "application/json" },
+		signal: AbortSignal.timeout(ms),
+	});
 	if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);
 	const j = await res.json();
-	if (j?.success === false) throw new Error(`kernel reported failure for ${url}`);
+	if (j?.success === false)
+		throw new Error(`kernel reported failure for ${url}`);
 	return j?.data ?? j;
 }
 
@@ -47,7 +51,9 @@ async function main() {
 		return `v${h.version ?? "?"} up ${Math.round((h.uptimeSec ?? 0) / 60)}m`;
 	});
 	await probe("Dashboard serving", true, async () => {
-		const res = await fetch(`${DASH}/dashboard/session-replay`, { signal: AbortSignal.timeout(8000) });
+		const res = await fetch(`${DASH}/dashboard/session-replay`, {
+			signal: AbortSignal.timeout(8000),
+		});
 		if (!res.ok) throw new Error(`session-replay page HTTP ${res.status}`);
 		return "session-replay page reachable";
 	});
@@ -59,20 +65,32 @@ async function main() {
 		}
 		return `${activation.observationCount} observations / ${activation.distinctTools} tools`;
 	});
-	await probe("User prompts on record (demo needs at least one)", true, async () => {
-		if (!activation) throw new Error("activation unknown");
-		if ((activation.userPromptCount ?? 0) < 1) {
-			throw new Error("no user prompts captured — the demo story starts with a prompt; run one real session");
-		}
-		return `${activation.userPromptCount} prompts`;
-	});
+	await probe(
+		"User prompts on record (demo needs at least one)",
+		true,
+		async () => {
+			if (!activation) throw new Error("activation unknown");
+			if ((activation.userPromptCount ?? 0) < 1) {
+				throw new Error(
+					"no user prompts captured — the demo story starts with a prompt; run one real session",
+				);
+			}
+			return `${activation.userPromptCount} prompts`;
+		},
+	);
 
 	// ── Soft checks (demo is better with these; warn only) ──
-	await probe("Tracer arm (:7781) for live decision traces", false, async () => {
-		const res = await fetch("http://127.0.0.1:7781/api/traces", { signal: AbortSignal.timeout(4000) });
-		if (!res.ok) throw new Error("traces endpoint not serving");
-		return "optional";
-	});
+	await probe(
+		"Tracer arm (:7781) for live decision traces",
+		false,
+		async () => {
+			const res = await fetch("http://127.0.0.1:7781/api/traces", {
+				signal: AbortSignal.timeout(4000),
+			});
+			if (!res.ok) throw new Error("traces endpoint not serving");
+			return "optional";
+		},
+	);
 
 	const requiredFailed = checks.filter((c) => c.required && !c.ok);
 	const ready = requiredFailed.length === 0;
@@ -96,7 +114,9 @@ async function main() {
 	}
 	console.log("─".repeat(64));
 	if (!ready) {
-		console.log("NOT demo-ready. Fix the ❌ items above before booking the room.");
+		console.log(
+			"NOT demo-ready. Fix the ❌ items above before booking the room.",
+		);
 		for (const c of requiredFailed) console.log(`   • ${c.name}: ${c.detail}`);
 		process.exitCode = 1;
 		return;
@@ -105,17 +125,35 @@ async function main() {
 	const a = activation ?? {};
 	console.log("✅ DEMO-READY. Founder walkthrough (≈3 minutes):\n");
 	console.log(`1. OPEN  ${DASH}/dashboard/session-replay`);
-	console.log(`   "Everything you're about to see is replayed from what agents actually ran."`);
-	console.log(`   Live proof: ${Number(a.observationCount ?? 0).toLocaleString()} tool observations, ${a.distinctTools ?? 0} distinct tools.`);
+	console.log(
+		`   "Everything you're about to see is replayed from what agents actually ran."`,
+	);
+	console.log(
+		`   Live proof: ${Number(a.observationCount ?? 0).toLocaleString()} tool observations, ${a.distinctTools ?? 0} distinct tools.`,
+	);
 	console.log(`2. POINT at the activation header — time-to-first-observation.`);
-	console.log(`   "This is our onboarding metric. From a user's first prompt to their first`);
-	console.log(`   captured action: ${a.timeToFirstObservationMs != null ? Math.round(a.timeToFirstObservationMs / 1000) + "s" : "seconds"}."`);
-	console.log(`3. FILTER to '👤 User prompts', click one, then '🔧 Tool calls'.`);
-	console.log(`   "Your prompt, then exactly which tools ran, which files they touched,`);
+	console.log(
+		`   "This is our onboarding metric. From a user's first prompt to their first`,
+	);
+	console.log(
+		`   captured action: ${a.timeToFirstObservationMs != null ? Math.round(a.timeToFirstObservationMs / 1000) + "s" : "seconds"}."`,
+	);
+	console.log(
+		`3. FILTER to '👤 User prompts', click one, then '🔧 Tool calls'.`,
+	);
+	console.log(
+		`   "Your prompt, then exactly which tools ran, which files they touched,`,
+	);
 	console.log(`   and whether they succeeded. This is the flight recorder."`);
-	console.log(`4. CLOSE with the honest state: the empty state is truthful guidance,`);
-	console.log(`   errors are errors, capped scans say 'capped'. "Nothing here is simulated."`);
-	console.log(`\nHand them the URL and let them filter it themselves — the recorder is the company.`);
+	console.log(
+		`4. CLOSE with the honest state: the empty state is truthful guidance,`,
+	);
+	console.log(
+		`   errors are errors, capped scans say 'capped'. "Nothing here is simulated."`,
+	);
+	console.log(
+		`\nHand them the URL and let them filter it themselves — the recorder is the company.`,
+	);
 	process.exitCode = 0;
 }
 

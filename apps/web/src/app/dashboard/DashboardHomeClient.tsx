@@ -273,17 +273,12 @@ function DashboardHomeClientContent() {
 	}, [trpcReachable, serversQuery.data, goData.servers]);
 
 	// ── Traffic: tRPC → Go fallback → empty ──
-	const traffic = useMemo<DashboardTrafficSummary[]>(
-		() => {
-			const data =
-				trpcReachable && trafficQuery.data
-					? trafficQuery.data
-					: goData.traffic;
-			if (!Array.isArray(data)) return [];
-			return [...data].sort((left, right) => right.timestamp - left.timestamp);
-		},
-		[trpcReachable, trafficQuery.data, goData.traffic],
-	);
+	const traffic = useMemo<DashboardTrafficSummary[]>(() => {
+		const data =
+			trpcReachable && trafficQuery.data ? trafficQuery.data : goData.traffic;
+		if (!Array.isArray(data)) return [];
+		return [...data].sort((left, right) => right.timestamp - left.timestamp);
+	}, [trpcReachable, trafficQuery.data, goData.traffic]);
 
 	// ── Providers: tRPC → Go fallback → empty ──
 	const providers = useMemo<DashboardProviderSummary[]>(() => {
@@ -309,10 +304,18 @@ function DashboardHomeClientContent() {
 
 	// ── Sessions: tRPC → Go fallback → empty ──
 	const sessions = useMemo<DashboardSessionSummary[]>(() => {
-		if (trpcReachable && sessionsQuery.data && Array.isArray(sessionsQuery.data)) {
+		if (
+			trpcReachable &&
+			sessionsQuery.data &&
+			Array.isArray(sessionsQuery.data)
+		) {
 			return sortSessions(sessionsQuery.data as DashboardSessionSummary[]);
 		}
-		if (goData.sessions && Array.isArray(goData.sessions) && goData.sessions.length > 0) {
+		if (
+			goData.sessions &&
+			Array.isArray(goData.sessions) &&
+			goData.sessions.length > 0
+		) {
 			return sortSessions(goData.sessions as DashboardSessionSummary[]);
 		}
 		return [];

@@ -32,11 +32,15 @@ const sectionLoading = () => (
 	</div>
 );
 const DashboardIntegrationsSection = dynamic(
-	() => import("./dashboard-integrations-section").then((m) => m.DashboardIntegrationsSection),
+	() =>
+		import("./dashboard-integrations-section").then(
+			(m) => m.DashboardIntegrationsSection,
+		),
 	{ loading: sectionLoading },
 );
 const DashboardMemorySection = dynamic(
-	() => import("./dashboard-memory-section").then((m) => m.DashboardMemorySection),
+	() =>
+		import("./dashboard-memory-section").then((m) => m.DashboardMemorySection),
 	{ loading: sectionLoading },
 );
 const DashboardMcpSection = dynamic(
@@ -44,23 +48,38 @@ const DashboardMcpSection = dynamic(
 	{ loading: sectionLoading },
 );
 const DashboardResearchWorkflowsSection = dynamic(
-	() => import("./dashboard-research-workflows-section").then((m) => m.DashboardResearchWorkflowsSection),
+	() =>
+		import("./dashboard-research-workflows-section").then(
+			(m) => m.DashboardResearchWorkflowsSection,
+		),
 	{ loading: sectionLoading },
 );
 const DashboardGovernanceSecuritySection = dynamic(
-	() => import("./dashboard-governance-security-section").then((m) => m.DashboardGovernanceSecuritySection),
+	() =>
+		import("./dashboard-governance-security-section").then(
+			(m) => m.DashboardGovernanceSecuritySection,
+		),
 	{ loading: sectionLoading },
 );
 const DashboardSystemRecoverySection = dynamic(
-	() => import("./dashboard-system-recovery-section").then((m) => m.DashboardSystemRecoverySection),
+	() =>
+		import("./dashboard-system-recovery-section").then(
+			(m) => m.DashboardSystemRecoverySection,
+		),
 	{ loading: sectionLoading },
 );
 const DashboardPromptsDeploymentsSection = dynamic(
-	() => import("./dashboard-prompts-deployments-section").then((m) => m.DashboardPromptsDeploymentsSection),
+	() =>
+		import("./dashboard-prompts-deployments-section").then(
+			(m) => m.DashboardPromptsDeploymentsSection,
+		),
 	{ loading: sectionLoading },
 );
 const DashboardWorkflowOrchestrationSection = dynamic(
-	() => import("./dashboard-workflow-orchestration-section").then((m) => m.DashboardWorkflowOrchestrationSection),
+	() =>
+		import("./dashboard-workflow-orchestration-section").then(
+			(m) => m.DashboardWorkflowOrchestrationSection,
+		),
 	{ loading: sectionLoading },
 );
 
@@ -339,7 +358,6 @@ export interface StartupBlockingReasonImpactedCheck {
 	label: string;
 }
 
-
 type DashboardStartupChecks = DashboardStartupStatus["checks"];
 
 import {
@@ -370,7 +388,6 @@ import {
 	formatFallbackLabel,
 	getAlertTone,
 } from "./dashboard-overview-model";
-
 
 export function DashboardHomeView({
 	activeTab = "console",

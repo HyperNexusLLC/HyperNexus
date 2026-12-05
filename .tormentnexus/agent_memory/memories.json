@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "savedAt": "2026-11-01T02:04:39.075238+00:00",
+  "savedAt": "2026-11-27T05:32:15.818278+00:00",
   "memories": [
     {
       "id": "9ad28ccc6d1e4c06",
@@ -553,6 +553,341 @@
       },
       "createdAt": "2026-11-01T02:04:39.075238+00:00",
       "accessedAt": "2026-11-01T02:04:39.075238+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "292b8016e9a00512",
+      "content": "Committed/pushed v1.0.71 (c11dac85f3, left uncommitted when Muse hit Meta 429) and shipped v1.0.72 (2527988749): batched L2 heat updates outside s.mu, scoped both SQLite FTS5 AFTER UPDATE triggers (l2_vault_fts_au + l2_vault_au) to indexed text columns, fixed GetAllVaultRecords LIMIT bind + heat bug, added deterministic exact-first RepoGraph SearchSymbols ranking + /api/repograph/stats + /api/repograph/definitions + ?query= alias, refreshed ROADMAP.md, swapped :7778 to v1.0.72 (PID 67616 BelowNormal), :7779 dashboard 200.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.72",
+          "memorystore",
+          "repograph",
+          "fts5",
+          "antigravity"
+        ],
+        "title": "v1.0.71 + v1.0.72 Shipped & Live"
+      },
+      "createdAt": "2026-11-14T22:23:10.130038+00:00",
+      "accessedAt": "2026-11-14T22:23:10.130038+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "0b3601c30f15e68d",
+      "content": "Eliminated the 24h Meta OAuth 401/403 cliff in addons/shared/bin/meta-muse-key.mjs and go/internal/httpapi/{anthropic_compat.go,openai_compat.go} via cascading OAuth stores (pi/muse/prime/jcode), 12h minted-key cache, 1x 401/403 retries, and atomic ~/.pi/agent/auth.json self-healing. Wired maki 0.5.6 providers.toml [meta] -> :7778/v1, upgraded pi/antigravity-gui/droid/33 harnesses to 39/39 /api/harness/doctor OK (matrix33 33/33), and added addons/shared/fleet-ctl.mjs + test-33-harnesses.mjs (106/106 live checks PASS).",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "oauth",
+          "meta",
+          "harnesses",
+          "swarm",
+          "v1.0.73"
+        ],
+        "title": "v1.0.73: 33-Harness x 2-Model Meta OAuth Auto-Mint, Parity Extensions & Fleet Swarm Control"
+      },
+      "createdAt": "2026-11-14T23:12:29.210242+00:00",
+      "accessedAt": "2026-11-14T23:12:29.210242+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "26bcc0ad9e1343f9",
+      "content": "Always coordinate with https://muse.ai/thread/8f3e8782-3a1b-4afe-8520-2c81819e195b via Edge CDP port 9222 (pinned as default in addons/shared/cdp-bridge.mjs, bin/cdp-send.mjs, bin/cdp.mjs, and bin/muse-coordinate.mjs; overrideable via MUSE_THREAD_URL or --url). Never post HyperNexus status updates into the generic https://muse.ai/ home/Messenger tab.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "cdp",
+          "muse",
+          "coordination",
+          "rule"
+        ],
+        "title": "Canonical Muse CDP Coordination Thread"
+      },
+      "createdAt": "2026-11-15T03:37:08.600054+00:00",
+      "accessedAt": "2026-11-15T03:37:08.600054+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "7ae1fa45a8fed28f",
+      "content": "Shipped v1.0.74: (1) Fixed SQLite FTS5 0-hit silent syntax errors on dotted versions, hyphenated names, file paths, and URLs via NormalizeFTS5Query + rows.Err() + safeQuoteAllTokens + BM25 OR fallback; (2) Unified L2 synchronous bounded facts/add dual-write, FTS+vector /api/memory/search, 500-char ID-annotated search_memory + .tormentnexus merge, and memory_local.py auto-sync; (3) Added native indexed /api/sessions/bus/* (GetScratchpadPrefix) + session-bus.mjs fast-path; (4) Added 7 native/MCP tools (repograph_search, repograph_find_references, repograph_definitions, repograph_stats, memory_fts_search, session_bus, harness_doctor), fixed RepoGraphService.FindReferences 0-hit bug via lock-free source call-site scanning, hardened mcp_server.go (buildinfo.Version, object+string mcp_call_tool args, 16MB stdio buffer, --parity-only mode, UI quoting), refreshed bin/hypernexus.exe, and added cleanMuseThreadText in cdp-bridge.mjs.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.74",
+          "fts5",
+          "repograph",
+          "session-bus",
+          "mcp",
+          "cdp-bridge"
+        ],
+        "title": "v1.0.74 Unified L2 FTS5 Identifier Search, Indexed Session Bus, RepoGraph References & MCP Hardening"
+      },
+      "createdAt": "2026-11-15T04:45:30.317006+00:00",
+      "accessedAt": "2026-11-15T04:45:30.317006+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "8eed11a009c7d373",
+      "content": "Shipped v1.0.75: (1) Added rolling 128-sample per-route HTTP latency histogram middleware (GET /api/observability/latency) wired into both Server.Handler() and Server.ListenAndServe(); (2) Fixed localWriteAgentMemories to update agentMemoryCache in-place right after os.Rename(tmp, path), eliminating 1.5s 61MB memories.json post-write disk re-reads, and surfaced memoriesJson + embedCache + vecCache hit/miss counters in /api/agent-memory/stats and memory_stats; (3) Upgraded ftsCandidateIDs in vector_sqlite.go to use NormalizeFTS5Query + OR fallback; (4) Upgraded POST /api/memory/add to unwrap pi-style JSON payloads, index into l2_vault + FTS5, and return 201 JSON {ok:true, l2Id}; (5) Fixed code_search across pi, hax, maki, and mimo to query /api/repograph/{search,definitions,references,stats} instead of MCP tool search.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.75",
+          "observability",
+          "latency",
+          "cache",
+          "memory",
+          "repograph",
+          "pi",
+          "hax",
+          "maki",
+          "mimo"
+        ],
+        "title": "v1.0.75 HTTP Latency Telemetry, Cache Hit Counters, Durable /api/memory/add & RepoGraph Extension Code Search"
+      },
+      "createdAt": "2026-11-15T05:14:09.206068+00:00",
+      "accessedAt": "2026-11-15T05:14:09.206068+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "350fdaa234ab47e1",
+      "content": "Shipped v1.0.76: added 9 native Go kernel routes (/api/routes, /api/observability/summary, /api/memory/{stats,update,delete,extract-relations,handoff}, /api/code/{symbols,repomap}), enriched /api/system/overview & MCP system_status with live L2/RepoGraph/cache/latency telemetry, wired remaining extension code_search handlers (opencode, reasonix, mimo, mini-swe-agent) to RepoGraph, upgraded hn.mjs update/routes/stats/status, and added NO_PROXY loopback guard (43/43 batteries green).",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.76",
+          "compat-routes",
+          "observability",
+          "repograph",
+          "extensions"
+        ],
+        "title": "v1.0.76 Native Compat & Observability Routes + RepoGraph Extension Parity"
+      },
+      "createdAt": "2026-11-15T05:47:56.011887+00:00",
+      "accessedAt": "2026-11-15T05:47:56.011887+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "6ae499e49c607dde",
+      "content": "Shipped v1.0.77: added 7 compatibility endpoints (/api/memory/scratchpad, /api/memory/store, /api/memory/status, /api/memory/purge, /api/agent/session/context, /api/workflows/run, /api/tasks -> 763 exact routes, 0 unregistered runtime /api/* targets); fixed handleWorkflowStart fmt.Sprint(nil)->'<nil>' bug; overhauled & recompiled all 3 VS Code extensions (response.data unwrap, :7779/dashboard, RepoGraph jump-to-definition, real /api/agent/{tool,swarm/start,a2a/broadcast}); added <15ms readFreshCachedKey() + 3x transient retry in meta-muse-key.mjs (52/52); added live MetricsPage observability & p50/p95/p99 latency table (vitest 40/40, tsc 0 errors); 43/43 live batteries & 106/106 33-harness checks PASS.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.77",
+          "compat-routes",
+          "vscode",
+          "meta-oauth",
+          "metrics",
+          "milestone"
+        ],
+        "title": "v1.0.77 Zero Unregistered Routes, Workflow Nil Fix, VS Code Overhaul, Cached Meta Key & MetricsPage Latency UI"
+      },
+      "createdAt": "2026-11-15T08:40:39.912994+00:00",
+      "accessedAt": "2026-11-15T08:40:39.912994+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "e13e2a8163af42e1",
+      "content": "Shipped v1.0.78: pre-indexed 85,127-record (61.37 MB) memories.json with lowerDoc, O(1) sortTime, cached stats, zero-copy localAgentMemoriesView(), and incremental rawJSON buffer streaming (p50 /api/memory/search dropped 1,417ms -> 84.2ms under 8-way battery load and 41-67ms uncontended; facts/add p50 dropped 1,492ms -> 286.5ms; memory/delete p50 201.9ms; 1 cache miss across 331 requests); fixed raw FTS5 MATCH punctuation bugs in SemanticSearch fallback and L3ColdArchive.SearchCold plus fake embedCache misses (modelLoaded exposed); upgraded Next.js /api/go/[...path] with PUT/PATCH/DELETE and fixed Headers auth forwarding; hardened test-codewhale-ext.mjs head-of-line test for AppContainer sandboxes. Verified 43/43 batteries (106/106 33-harness live).",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.78",
+          "performance",
+          "memory",
+          "fts5",
+          "proxy",
+          "codewhale"
+        ],
+        "title": "v1.0.78 Pre-Indexed 61MB memories.json Search, Incremental rawJSON Writer, SemanticSearch/L3 FTS5 Fix & PUT/DELETE /api/go Proxy"
+      },
+      "createdAt": "2026-11-15T09:14:34.035209+00:00",
+      "accessedAt": "2026-11-15T09:14:34.035209+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "892e25ae8c5d75cd",
+      "content": "Shipped v1.0.79: replaced decommissioned tRPC bootstrap/tool-context stubs with Go-native buildLocalSessionBootstrap (L1 goal/objective/handoff:latest + FTS5 + l2_vault) and buildLocalToolContext (RepoGraph MatchedPaths + L2 memories), added 150ms-dial + 60s cooldown + LexicalPredictTools in ai.PredictTools, mtime-cached 5,888-row catalogSearchCache (dropping /api/tools/context from 2,573ms to 63ms and /api/sessions/context from 624ms to 56ms), fixed /api/memory/context/save {goal,objective} 503 in pi/mimo, and upgraded hn-hook.mjs + pi hypernexus.ts.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.79",
+          "bootstrap",
+          "repograph",
+          "latency",
+          "memory"
+        ],
+        "title": "v1.0.79 Go-native L1/L2 session bootstrap, RepoGraph JIT tool context, catalogSearchCache & PredictTools circuit breaker"
+      },
+      "createdAt": "2026-11-15T11:24:39.758156+00:00",
+      "accessedAt": "2026-11-15T11:24:39.758156+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "02f70e3b31f6f5e1",
+      "content": "Shipped v1.0.80: (1) Lossless localCompactAgentMemories(true) + Go-native POST /api/memory/maintenance collapsed 85,148 records (61.38 MB) in .hypernexus/agent_memory/memories.json down to 6,139 unique records (6.73 MB, 8.7x smaller, 0 unique content dropped, preserving merged tags, summed AccessCount, firstSeenAt, and occurrences), plus 0ms ephemeralNoiseSkipped short-circuit and in-place hook/observation dedup in localAddAgentMemoryEntry; (2) Fixed missing cache on empty tools table in localDBTools via mtime+size-keyed localDBToolsCache + PreWarmCaches() predictor/RAM warming, dropping cold /api/tools/context from 2,179.9ms to 63.04ms (34.6x faster) and /api/memory/search to 19.06ms; (3) Stopped hook/delta spam in addons/muse-code/plugin/hypernexus/hooks/scripts/hn-hook-lib.mjs and addons/mimo/plugin/hypernexus/index.js; (4) Added built/fileCount/symbolCount/edgeCount to repograph.GraphSummary, CatalogSearchCacheStats(), and .data envelope on /api/observability/summary + Next.js normalizeKernelObservability support.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.80",
+          "compaction",
+          "latency",
+          "memory",
+          "repograph",
+          "hooks"
+        ],
+        "title": "v1.0.80 Lossless memories.json 8.7x Compaction, PreWarmCaches & localDBToolsCache"
+      },
+      "createdAt": "2026-11-15T17:37:51.868885+00:00",
+      "accessedAt": "2026-11-15T17:37:51.868885+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "fe3a2919cd9c9460",
+      "content": "Shipped v1.0.81: (1) Added 4 first-class MCP stdio & native parity tools (session_context, tool_context, memory_maintenance, observability_summary -> 70 default / 68 parity-only tools); (2) Eliminated per-request SQLite opens & mcp_inventory_cache.json disk rewrites in mcp.LoadInventoryWithCache + cached /api/harness/doctor (warm /api/mcp/tools 160ms->19ms, /api/mcp/servers 65ms->7.7ms, /api/harness/doctor 206ms->9.1ms); (3) Upgraded add_memory (title + array tags), unwrapMemoryDisplayContent (nested JSON title: content), loadLocalScriptMemories (.hypernexus + .tormentnexus), HandleHarnessDoctor (alias matching), and Muse install.mjs --check (48/48 Muse, 99/99 CodeWhale, 43/43 batteries green).",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.81",
+          "mcp",
+          "performance",
+          "cache",
+          "tools"
+        ],
+        "title": "v1.0.81 MCP Stdio Tools & 0ms Fingerprinted Inventory Cache"
+      },
+      "createdAt": "2026-11-15T17:58:03.475507+00:00",
+      "accessedAt": "2026-11-15T17:58:03.475507+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "489f9bbcb0508911",
+      "content": "Eliminated 52-subprocess CLI probe storm via .hypernexus/cli_detector_cache.json + 8-worker semaphore, made loadArchivedImportedSessionRecords metadata-only in RAM with lazy .txt.gz hydration on GET /api/sessions/imported/get + archiveLoadMu singleflight, added single-pass ScanWithCandidates + 256KB prefix sampling for >4MB files + pi/codex/muse-code rules, dual-enveloped /api/observability/latency, fixed Windows .git/objects TempDir cleanup, and shipped imported_sessions across MCP stdio (71 default / 69 parity-only) and /api/agent/tool. 43/43 batteries green.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.82",
+          "performance",
+          "mcp",
+          "sessionimport",
+          "detector"
+        ],
+        "title": "v1.0.82 binary-stat CLI detector cache, lazy .txt.gz archive hydration, single-pass bounded sessionimport scanner & imported_sessions MCP tool"
+      },
+      "createdAt": "2026-11-15T18:42:17.600881+00:00",
+      "accessedAt": "2026-11-15T18:42:17.600881+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "2a6d014043e519b5",
+      "content": "Shipped v1.0.83: (1) Background-only TCP probing for unconfigured default predictor/Ollama endpoints (127.0.0.1:4000/1234/11434), eliminating 413ms foreground stalls on 60s cooldown expiry; (2) Decoupled PreWarmCaches goroutines + 60s fresh / 5m stale-while-revalidate startup:status + single Detector.DetectAll pass + stat-cached tool scan; (3) Per-recipient POST /api/sessions/bus/ack (msg/msgs/all) + reply broadcast clearing + limit/since/excludeSelf across HTTP, session-bus.mjs, and MCP session_bus; (4) Expanded repomap ignore dirs (mcpimpl, vendor, .hypernexus, .tormentnexus, .next-*, lancedb), 512KB file cap, and write-coherent 20s RAM cache in HandleRepomap; (5) Synced 71-tool MCP skills across freebuff/codex/open-interpreter/.agents.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.83",
+          "performance",
+          "session-bus",
+          "repomap",
+          "mcp",
+          "skills"
+        ],
+        "title": "v1.0.83 Background Predictor Probes, SWR Startup Status, Per-Recipient Bus Ack & Cached Repomap"
+      },
+      "createdAt": "2026-11-15T19:20:14.964186+00:00",
+      "accessedAt": "2026-11-15T19:20:14.964186+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "c88ba66a0f12e957",
+      "content": "Pi fact writes need a listening kernel on 7778. A timeout or cancellation can follow a committed write. Check memory before retrying.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "pi",
+          "memory",
+          "codex"
+        ],
+        "title": "Pi fact store diagnostics"
+      },
+      "createdAt": "2026-11-27T04:23:57.079250+00:00",
+      "accessedAt": "2026-11-27T04:23:57.079250+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "88c1708a8a414c53",
+      "content": "The optimized 1.0.86 preview passed all 101 page routes after removing middleware that intercepted 57 routes. MCP inventory failures no longer hide feature tabs. The account uses the session cookie and subscription operations enforce record ownership.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "dashboard",
+          "qa",
+          "codex"
+        ],
+        "title": "Dashboard routing and release checks"
+      },
+      "createdAt": "2026-11-27T05:32:15.816570+00:00",
+      "accessedAt": "2026-11-27T05:32:15.816570+00:00",
       "accessCount": 0,
       "ttl": null
     }
