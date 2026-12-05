@@ -27,9 +27,9 @@ _Consensus basis: cross-model roundtable (Bobbi/Muse + Gemini + ChatGPT) — "th
 | 1 | Session Replay flight recorder (kernel + dashboard, TTFO metric) | ✅ v1.0.89 |
 | 2 | Demo kit: one-command preflight + guided founder walkthrough | ✅ v1.0.89 |
 | 3 | Trace arm: per-session causal chains (:7781) | ✅ v1.0.89 |
-| 4 | Decision traces surfaced on the replay page | ⏳ |
+| 4 | Decision traces surfaced on the replay page | ✅ v1.0.90 |
 | 5 | Live-proof benchmark (routing/latency numbers) | 🔒 owner-gated (Ollama) |
-| 6 | Audit-shaped demo story (video script rewrite) | ⏳ |
+| 6 | Audit-shaped demo story (video script rewrite) | ✅ v1.0.90 |
 
 **Definition of done:** a prospect watches their own session get replayed and reaches for a
 card. The demo must never discover a broken precondition in front of a prospect —
@@ -51,6 +51,7 @@ card. The demo must never discover a broken precondition in front of a prospect 
 - **Demo-blockers only:** the H1 tRPC gap (78 procedures) is triaged to demo-blocking items only — everything else stays cut.
 - **Security:** rotate the exposed Hetzner credentials (`docs/API_KEY_ROTATION_CHECKLIST.md`) before any public launch.
 - **Fleet support:** keep batteries green across the 40 harness integrations; siblings get support in proportion to their place on this plan (fwber/CRM/site lanes = maintenance only).
+- **Ops reliability (2026-12-04, done):** the dashboard outage is root-caused and hardened — lock-aware build pipeline, pnpm-sibling graft (standalone MODULE_NOT_FOUND breaker), supervisor wedge-recovery + persistent logging. Release gate green on v1.0.93; runtime (kernel + dashboard) aligned to v1.0.93. A2A kernel contract K1-K6 + cross-implementation conformance (7/7) complete on the consensus track.
 
 ## What "success" looks like on Dec 15
 
