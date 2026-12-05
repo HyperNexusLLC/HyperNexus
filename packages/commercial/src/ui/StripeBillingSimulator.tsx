@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Card, CardHeader, CardTitle, CardContent } from '@tormentnexus/ui';
-import { Badge } from '@tormentnexus/ui';
-import { Button } from '@tormentnexus/ui';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@tormentnexus/ui';
+import { Card, CardHeader, CardTitle, CardContent } from '@hypernexus/ui';
+import { Badge } from '@hypernexus/ui';
+import { Button } from '@hypernexus/ui';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@hypernexus/ui';
 import { WalletCards, ExternalLink } from 'lucide-react';
 
 export function StripeBillingSimulator() {

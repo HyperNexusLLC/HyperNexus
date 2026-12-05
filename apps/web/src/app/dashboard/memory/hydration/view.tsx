@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@tormentnexus/ui";
-import { Button } from "@tormentnexus/ui";
+import { Card, CardContent, CardHeader, CardTitle } from "@hypernexus/ui";
+import { Button } from "@hypernexus/ui";
 import {
 	Brain,
 	Database,

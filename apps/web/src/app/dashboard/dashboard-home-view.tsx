@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { useHealerStream, WorkflowVisualizer } from "@tormentnexus/ui";
+import { useHealerStream, WorkflowVisualizer } from "@hypernexus/ui";
 import { trpc } from "../../utils/trpc";
 import { useState, useEffect, useCallback } from "react";
 import ProviderAuthBillingMatrix from "./billing/view";

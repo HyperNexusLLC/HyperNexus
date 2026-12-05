@@ -9,7 +9,7 @@ import { ScrollArea } from '@hypernexus/ui';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@hypernexus/ui";
 import { trpc } from '@/utils/trpc';
 import { GitBranch, GitCommit, Play, Rewind, CheckCircle, XCircle, AlertCircle, FileCode } from 'lucide-react';
-import { Alert, AlertDescription, AlertTitle } from "@tormentnexus/ui";
+import { Alert, AlertDescription, AlertTitle } from "@hypernexus/ui";
 
 async function planRequest(path: string, body?: unknown) {
     const res = await fetch(`/api/go${path}`, {

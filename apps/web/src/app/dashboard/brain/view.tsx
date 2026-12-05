@@ -16,7 +16,7 @@ import {
 	Badge,
 	ScrollArea,
 	KnowledgeGraph,
-} from "@tormentnexus/ui";
+} from "@hypernexus/ui";
 import {
 	Loader2,
 	Brain,

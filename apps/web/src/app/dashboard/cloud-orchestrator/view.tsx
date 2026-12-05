@@ -35,7 +35,7 @@ import {
 	TabsList,
 	TabsTrigger,
 	ScrollArea,
-} from "@tormentnexus/ui";
+} from "@hypernexus/ui";
 
 const JULES_API_KEY_STORAGE = "jules-api-key";
 const JULES_SYNC_LOG_STORAGE_KEY = "jules-session-sync-log-v1";

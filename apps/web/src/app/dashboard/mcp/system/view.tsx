@@ -1,7 +1,7 @@
 "use client";
 
-import { Card, CardContent } from "@tormentnexus/ui";
-import { Button } from "@tormentnexus/ui";
+import { Card, CardContent } from "@hypernexus/ui";
+import { Button } from "@hypernexus/ui";
 import {
 	Activity,
 	Server,

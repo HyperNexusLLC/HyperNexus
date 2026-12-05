@@ -1,1 +1,1 @@
-// @tormentnexus/tsconfig stub
+// @hypernexus/tsconfig stub

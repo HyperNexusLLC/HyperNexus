@@ -1,7 +1,7 @@
 "use client";
 
 import { TrafficInspector } from "@/components/TrafficInspector";
-import { resolveCoreSseUrl } from "@tormentnexus/ui";
+import { resolveCoreSseUrl } from "@hypernexus/ui";
 import Link from "next/link";
 
 function getBridgeDisplayUrl(): string {

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { Suspense, useEffect, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Button, Card, CardContent, CardHeader, CardTitle } from "@tormentnexus/ui";
+import { Button, Card, CardContent, CardHeader, CardTitle } from "@hypernexus/ui";
 import { Loader2, Search, Zap, Code, Layers, ExternalLink, Activity, Database, ArrowDownToLine, Sparkles, Trash2, SlidersHorizontal, History } from "lucide-react";
 import { trpc } from '@/utils/trpc';
 import { useMcpSearchTools, useMcpWorkingSet, useMcpEvictionHistory, useMcpTelemetry, useMcpPreferences, useMcpJsoncEditor } from '@/hooks/use-mcp-http';

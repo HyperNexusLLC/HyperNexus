@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Activity, Server, Radio, RefreshCw, Loader2, Users, Signal, Info } from "lucide-react";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@tormentnexus/ui";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@hypernexus/ui";
 
 interface PeerInfo {
   nodeId: string;

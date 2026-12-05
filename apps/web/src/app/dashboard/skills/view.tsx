@@ -7,10 +7,10 @@ import {
 	CardHeader,
 	CardTitle,
 	CardDescription,
-} from "@tormentnexus/ui";
-import { Input } from "@tormentnexus/ui";
-import { Button } from "@tormentnexus/ui";
-import { Badge } from "@tormentnexus/ui";
+} from "@hypernexus/ui";
+import { Input } from "@hypernexus/ui";
+import { Button } from "@hypernexus/ui";
+import { Badge } from "@hypernexus/ui";
 import {
 	Hammer,
 	BookOpen,

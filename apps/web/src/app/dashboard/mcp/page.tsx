@@ -11,7 +11,7 @@ import {
 	CardContent,
 	CardHeader,
 	CardTitle,
-} from "@tormentnexus/ui";
+} from "@hypernexus/ui";
 
 import { Suspense, useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";

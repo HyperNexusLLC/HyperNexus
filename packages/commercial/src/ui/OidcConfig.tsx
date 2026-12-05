@@ -1,13 +1,13 @@
 "use client";
 
 import React, { useEffect, useState } from 'react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@tormentnexus/ui';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@tormentnexus/ui';
-import { Badge } from '@tormentnexus/ui';
-import { Button } from '@tormentnexus/ui';
-import { Input } from '@tormentnexus/ui';
-import { Switch } from '@tormentnexus/ui';
-import { Label } from '@tormentnexus/ui';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@hypernexus/ui';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@hypernexus/ui';
+import { Badge } from '@hypernexus/ui';
+import { Button } from '@hypernexus/ui';
+import { Input } from '@hypernexus/ui';
+import { Switch } from '@hypernexus/ui';
+import { Label } from '@hypernexus/ui';
 import { Shield, Plus, Trash2, Key, Settings } from 'lucide-react';
 
 export function OidcConfig() {
