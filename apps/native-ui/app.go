@@ -15,6 +15,15 @@ type App struct {
 
 // HyperNexusServices holds references to the HyperNexus Go-sidecar services.
 type HyperNexusServices struct {
+// App is the main Wails application struct with TormentNexus bindings.
+type App struct {
+	ctx      context.Context
+	started  time.Time
+	services *TormentNexusServices
+}
+
+// TormentNexusServices holds references to the TormentNexus Go-sidecar services.
+type TormentNexusServices struct {
 	Status     func() map[string]interface{}
 	MemoryInfo func() map[string]interface{}
 	HealerInfo func() map[string]interface{}
@@ -36,6 +45,8 @@ func (a *App) startup(ctx context.Context) {
 
 // BindServices connects the Wails app to HyperNexus core services.
 func (a *App) BindServices(svc *HyperNexusServices) {
+// BindServices connects the Wails app to TormentNexus core services.
+func (a *App) BindServices(svc *TormentNexusServices) {
 	a.services = svc
 }
 
@@ -51,6 +62,7 @@ func (a *App) GetSystemStatus() map[string]interface{} {
 		"uptime":   time.Since(a.started).String(),
 		"version":  "1.0.0-alpha.62",
 		"protocol": "hypernexus://",
+		"protocol": "tormentnexus://",
 	}
 
 	if a.services != nil && a.services.Status != nil {

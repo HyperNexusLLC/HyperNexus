@@ -8,6 +8,16 @@ HyperNexus Extension is a Chrome extension that bridges the Model Context Protoc
 ## Overview
 
 hypernexus Extension is a Chrome extension that bridges the Model Context Protocol (MCP) with web-based AI platforms like ChatGPT, Claude, Perplexity, and others. It allows you to use your local tools and data directly within these AI interfaces, enhancing their capabilities with file system access, command execution, and more.
+# TormentNexus Extension User Manual
+
+## Overview
+
+TormentNexus Extension is a Chrome extension that bridges the Model Context Protocol (MCP) with web-based AI platforms like ChatGPT, Claude, Perplexity, and others. It allows you to use your local tools and data directly within these AI interfaces, enhancing their capabilities with file system access, command execution, and more.
+# tormentnexus Extension User Manual
+
+## Overview
+
+tormentnexus Extension is a Chrome extension that bridges the Model Context Protocol (MCP) with web-based AI platforms like ChatGPT, Claude, Perplexity, and others. It allows you to use your local tools and data directly within these AI interfaces, enhancing their capabilities with file system access, command execution, and more.
 
 ## Getting Started
 
@@ -16,6 +26,8 @@ hypernexus Extension is a Chrome extension that bridges the Model Context Protoc
 1.  **Install the Extension**: Load the extension in Chrome (Developer Mode) or install from the Chrome Web Store.
 2.  **Install the Proxy**: To connect to local MCP servers, you need to run the HyperNexus Extension Proxy.
 2.  **Install the Proxy**: To connect to local MCP servers, you need to run the hypernexus Extension Proxy.
+2.  **Install the Proxy**: To connect to local MCP servers, you need to run the TormentNexus Extension Proxy.
+2.  **Install the Proxy**: To connect to local MCP servers, you need to run the tormentnexus Extension Proxy.
 
 ### Proxy Setup
 
@@ -42,6 +54,8 @@ The proxy bridges the browser (extension) to your local MCP servers.
     ```bash
     npx -y @srbhptl39/hypernexus-extension-proxy@latest --config ./config.json
     npx -y @srbhptl39/hypernexus-extension-proxy@latest --config ./config.json
+    npx -y @srbhptl39/tormentnexus-extension-proxy@latest --config ./config.json
+    npx -y @srbhptl39/tormentnexus-extension-proxy@latest --config ./config.json
     ```
 
     By default, this starts an SSE server on port 3006. You can change the port using environment variables: `PORT=3007 npx ...`

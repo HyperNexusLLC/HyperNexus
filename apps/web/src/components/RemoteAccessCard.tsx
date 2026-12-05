@@ -36,6 +36,7 @@ export default function RemoteAccessCard() {
             await executeTool.mutateAsync({
                 name: isActive ? 'stop_remote_access' : 'start_remote_access',
                 args: isActive ? {} : { port: 3000, label: 'hypernexus-dashboard' },
+                args: isActive ? {} : { port: 3000, label: 'tormentnexus-dashboard' },
             });
             await refreshStatus();
         } catch (e: any) {
@@ -54,6 +55,7 @@ export default function RemoteAccessCard() {
 
             <p className="text-sm text-zinc-400 mb-4">
                 Expose your HyperNexus Dashboard securely via Cloudflare Tunnel to access it from your mobile device.
+                Expose your TormentNexus Dashboard securely via Cloudflare Tunnel to access it from your mobile device.
             </p>
 
             {error && (

@@ -12,6 +12,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@hypernexus/ui";
 import { ScrollArea } from '@hypernexus/ui';
 import { RefreshCcw, Dna, FlaskConical, Play, CheckCircle, XCircle } from 'lucide-react';
 import { useToast } from "@hypernexus/ui";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@tormentnexus/ui';
+import { Badge } from '@tormentnexus/ui';
+import { Button } from '@tormentnexus/ui';
+import { Input } from '@tormentnexus/ui';
+import { Textarea } from '@tormentnexus/ui';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@tormentnexus/ui";
+import { ScrollArea } from '@tormentnexus/ui';
+import { RefreshCcw, Dna, FlaskConical, Play, CheckCircle, XCircle } from 'lucide-react';
+import { useToast } from "@tormentnexus/ui";
 
 export default function EvolutionPage() {
     const { toast } = useToast();

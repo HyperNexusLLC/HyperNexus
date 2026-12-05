@@ -88,7 +88,7 @@ func NewRegistry() *Registry {
 	r := &Registry{
 		handlers: make(map[string]ToolHandler),
 	}
-	// Built-in tools — handlers are in server.go (the only clean handler file).
+	// Built-in tools â€” handlers are in server.go (the only clean handler file).
 	// Additional tools are served via the MCP server (mcp_server.go) and
 	// mcpimpl dispatch (5,400+ generated handlers).
 	r.Register("echo", HandleEcho)
@@ -105,13 +105,14 @@ func NewRegistry() *Registry {
 	r.Register("memory_fts_search", HandleMemoryFTSSearch)
 	r.Register("delete_memory", HandleDeleteMemory)
 	r.Register("memory_stats", HandleMemoryStats)
+	// Core memory scratchpad tools â€” Letta-style key/value store backed by GlobalVectorStore
 	// Core memory scratchpad tools — Letta-style key/value store backed by GlobalVectorStore
 	r.Register("memory_scratchpad_get", HandleScratchpadGet)
 	r.Register("memory_scratchpad_set", HandleScratchpadSet)
 	r.Register("memory_scratchpad_append", HandleScratchpadAppend)
 	r.Register("memory_extract_relations", HandleExtractRelations)
 	r.Register("memory_extract_relations_batch", HandleExtractRelationsBatch)
-	// Core I/O tools — accessible via POST /api/agent/tool
+	// Core I/O tools â€” accessible via POST /api/agent/tool
 	r.Register("bash", HandleBash)
 	r.Register("run_shell_command", HandleRunShellCommand)
 	r.Register("ls", HandleListDir)

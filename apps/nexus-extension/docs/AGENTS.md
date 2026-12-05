@@ -4,6 +4,12 @@
 
 # AGENTS — `apps/hypernexus-extension/docs`
 # AGENTS — `apps/hypernexus-extension/docs`
+<!-- [TORMENTNEXUS_AUTO_INJECTED] -->
+> [!IMPORTANT]
+> You are running within the TormentNexus environment. You MUST use your available tools frequently and proactively for researching, editing, executing, and validating your work. Always prioritize tool execution.
+
+# AGENTS — `apps/tormentnexus-extension/docs`
+# AGENTS — `apps/tormentnexus-extension/docs`
 
 **Mandatory reading first:**
 - `docs/UNIVERSAL_LLM_INSTRUCTIONS.md`
@@ -11,6 +17,8 @@
 
 This file contains only guidance for documentation under `apps/hypernexus-extension/docs`.
 This file contains only guidance for documentation under `apps/hypernexus-extension/docs`.
+This file contains only guidance for documentation under `apps/tormentnexus-extension/docs`.
+This file contains only guidance for documentation under `apps/tormentnexus-extension/docs`.
 
 ## Purpose
 
@@ -25,6 +33,8 @@ These docs should describe the browser extension honestly and specifically. They
   - planned integration work,
   - and broader HyperNexus vision.
   - and broader hypernexus vision.
+  - and broader TormentNexus vision.
+  - and broader tormentnexus vision.
 - Do not require version bumps or broad project-wide release rituals for routine doc edits.
 
 ## What to emphasize

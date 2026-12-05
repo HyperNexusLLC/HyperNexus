@@ -12,7 +12,7 @@ import (
 )
 
 // handleServiceConnectivity reports the health of connections between
-// the Go kernel and its downstream services.
+// the TN Kernel and all upstream/downstream services.
 func (s *Server) handleServiceConnectivity(w http.ResponseWriter, r *http.Request) {
 	sd := config.DefaultServiceDiscovery()
 
@@ -21,23 +21,20 @@ func (s *Server) handleServiceConnectivity(w http.ResponseWriter, r *http.Reques
 
 	services := map[string]any{}
 
-	// 1. Check external tRPC upstream (opt-in via HYPERNEXUS_TRPC_UPSTREAM)
-	if len(sd.TRPCUpstreamURLs) > 0 {
-		services["trpcUpstream"] = checkTRPCUpstream(ctx, sd.TRPCUpstreamURLs)
-	} else {
-		services["trpcUpstream"] = map[string]any{
-			"status":    "not-configured",
-			"reachable": true,
-			"note":      "Go kernel is the sole control plane; set HYPERNEXUS_TRPC_UPSTREAM to enable an external tRPC upstream",
-		}
-	}
+	// 1. Check tRPC upstream (TypeScript core)
+	trpcStatus := checkTRPCUpstream(ctx, sd.TRPCUpstreamURLs)
+	services["trpcUpstream"] = trpcStatus
 
 	// 2. Check dashboard (Next.js)
 	dashboardStatus := checkHTTPService(ctx, sd.DashboardBaseURL(), "dashboard")
 	services["dashboard"] = dashboardStatus
 
-	// 3. Go kernel self-status
-	services["goKernel"] = map[string]any{
+	// 3. Check bridge (SSE/WebSocket)
+	bridgeStatus := checkHTTPService(ctx, sd.BridgeBaseURL(), "bridge")
+	services["bridge"] = bridgeStatus
+
+	// 4. TN Kernel self-status
+	services["tnKernel"] = map[string]any{
 		"status":    "running",
 		"port":      sd.KernelPort,
 		"baseURL":   sd.KernelBaseURL(),
@@ -62,6 +59,7 @@ func (s *Server) handleServiceConnectivity(w http.ResponseWriter, r *http.Reques
 		"discovery": map[string]any{
 			"kernelPort":    sd.KernelPort,
 			"trpcUpstreams": sd.TRPCUpstreamURLs,
+			"bridgePort":    sd.BridgePort,
 			"dashboardPort": sd.DashboardPort,
 			"dashboardHost": sd.DashboardHost,
 		},
@@ -148,6 +146,7 @@ func (s *Server) handleMCPClientSync(w http.ResponseWriter, r *http.Request) {
 	sd := config.DefaultServiceDiscovery()
 	kernelBase := sd.KernelBaseURL()
 
+	// Build HyperNexus MCP server entries for the target client
 	servers := map[string]any{
 		"hypernexus": map[string]any{
 			"url":   fmt.Sprintf("%s/mcp", kernelBase),

@@ -15,9 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	_ "github.com/glebarez/go-sqlite"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/ai"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/controlplane"
+	_ "github.com/glebarez/go-sqlite"
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/database"
 )
@@ -1214,35 +1214,16 @@ func (s *VectorStore) semanticSearchLocked(ctx context.Context, query string, li
 }
 
 func (s *VectorStore) fallbackL3Search(ctx context.Context, results []controlplane.L2VaultRecord, queryText string, limit int) ([]controlplane.L2VaultRecord, error) {
-	if queryText == "" || s.coldArchive == nil {
+	if len(results) > 0 || queryText == "" || s.coldArchive == nil {
 		return results, nil
 	}
-
-	// Always search L3 if we have room for more results
-	if len(results) >= limit {
-		return results, nil
-	}
-
-	// Unlock for L3 operations (Commit re-acquires the lock internally)
 	s.mu.Unlock()
 	defer s.mu.Lock()
-
-	remaining := limit - len(results)
-	coldResults, err := s.coldArchive.SearchCold(ctx, queryText, remaining)
+	coldResults, err := s.coldArchive.SearchCold(ctx, queryText, limit)
 	if err != nil {
 		return results, nil
 	}
-
-	// Deduplicate: don't add L3 results that are already in L2 results
-	existing := make(map[string]bool)
-	for _, r := range results {
-		existing[r.ID] = true
-	}
-
 	for _, r := range coldResults {
-		if existing[r.ID] {
-			continue
-		}
 		promoted, err := s.coldArchive.Promote(ctx, r.ID)
 		if err == nil && promoted != nil {
 			errCommit := s.Commit(ctx, *promoted)
@@ -1700,7 +1681,7 @@ func (s *VectorStore) MentalModelReflection(ctx context.Context) error {
 	}
 	prompt += "\nSynthesize them into 1-3 generalized facts, project rules, or mental model guidelines. Return ONLY the new synthesized items, one per line, starting with 'Fact:' or 'Guideline:'. Do not write any preamble, explanation, or markdown formatting."
 
-	// Call LLM — try AutoRoute first, fall back to Ollama
+	// Call LLM
 	messages := []ai.Message{
 		{Role: "user", Content: prompt},
 	}

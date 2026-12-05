@@ -135,7 +135,7 @@ func (r *Registry) registerRepoMapTools() {
 			if strings.TrimSpace(baseDir) == "" {
 				baseDir = "."
 			}
-			result, err := foundationrepomap.Generate(context.Background(), foundationrepomap.Options{
+			result, err := foundationrepomap.Generate(foundationrepomap.Options{
 				BaseDir:         baseDir,
 				MentionedFiles:  toStringSlice(args["mention_file"]),
 				MentionedIdents: toStringSlice(args["mention_ident"]),

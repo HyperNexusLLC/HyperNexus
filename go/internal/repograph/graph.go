@@ -115,7 +115,6 @@ func (rgs *RepoGraphService) Build(ctx context.Context) (*Graph, error) {
 	}
 
 	// 1. First pass: index all files to build the node map
-	fileCount := 0
 	// 2500 covers the whole workspace's real source (measured 2026-11-14:
 	// ~1600 files in apps/go/packages/addons/scripts after exclusions) at
 	// ~40s background-build time, inside the 2-minute budget. The old 500
@@ -124,9 +123,6 @@ func (rgs *RepoGraphService) Build(ctx context.Context) (*Graph, error) {
 	err := filepath.WalkDir(rgs.root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
 		}
 
 		if d.IsDir() {
@@ -139,10 +135,6 @@ func (rgs *RepoGraphService) Build(ctx context.Context) (*Graph, error) {
 		ext := strings.ToLower(filepath.Ext(path))
 		switch ext {
 		case ".go", ".ts", ".tsx", ".js", ".jsx", ".py", ".rs":
-			fileCount++
-			if fileCount > maxFiles {
-				return filepath.SkipAll
-			}
 			relPath, _ := filepath.Rel(rgs.root, path)
 			relPath = filepath.ToSlash(relPath)
 			fileID := "file:" + relPath
@@ -169,9 +161,6 @@ func (rgs *RepoGraphService) Build(ctx context.Context) (*Graph, error) {
 	err = filepath.WalkDir(rgs.root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
 		}
 		if d.IsDir() {
 			if isExcludedDir(d.Name()) {

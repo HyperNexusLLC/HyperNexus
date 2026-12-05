@@ -32,6 +32,10 @@
         "../../packages/ui/src/index.tsx"
       ],
       "@hypernexus/ui/*": [
+      "@tormentnexus/ui": [
+        "../../packages/ui/src/index.tsx"
+      ],
+      "@tormentnexus/ui/*": [
         "../../packages/ui/src/*"
       ]
     }
@@ -65,4 +69,5 @@
     "**/*.test.ts",
     "**/*.test.tsx"
   ]
+}
 }

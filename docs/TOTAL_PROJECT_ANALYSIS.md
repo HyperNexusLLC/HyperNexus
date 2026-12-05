@@ -1,4 +1,5 @@
 # hypernexus v0.9.1: Total Project Analysis & Audit
+# tormentnexus v0.9.1: Total Project Analysis & Audit
 
 ## 1. Harness Compatibility Audit (1:1 Parity)
 
@@ -54,6 +55,9 @@
 - **Standalone IDE**: hypernexus will NOT become an editor. It is an operations layer.
 - **Model Training**: hypernexus provides context for inference; it does not train models.
 - **Vendor Specificity**: hypernexus will never prioritize one cloud provider over others.
+- **Standalone IDE**: tormentnexus will NOT become an editor. It is an operations layer.
+- **Model Training**: tormentnexus provides context for inference; it does not train models.
+- **Vendor Specificity**: tormentnexus will never prioritize one cloud provider over others.
 
 ## 6. Release Roadmap to v1.0
 1. [ ] **Sandbox v1**: First-class WASM execution for the standard library.
@@ -63,3 +67,4 @@
 
 ---
 *hypernexus v0.9.1 is stable, streamlined, and 1:1 compatible with the official tools models were born to use. Resistance to this standard is final.*
+*tormentnexus v0.9.1 is stable, streamlined, and 1:1 compatible with the official tools models were born to use. Resistance to this standard is final.*

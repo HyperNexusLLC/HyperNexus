@@ -2,6 +2,7 @@
 // HyperNexus paseo-gui extension - hermetic battery (no kernel, no network).
 // Run: node addons/paseo-gui/bin/test-paseo-gui-ext.mjs [--live]
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +24,28 @@ check("connection pins meta model via kernel proxy", () => {
 	assert.equal(c.altModel, "meta/muse-spark-1.3-contributor");
 	assert.match(c.baseUrl, /127\.0\.0\.1:7778\/v1/);
 	assert.ok(c.envKey, "envKey required");
+function check(name, fn) { fn(); passed += 1; process.stdout.write("PASS " + name + "\n"); }
+function src(f) { return fs.readFileSync(path.join(DIR, f), "utf8"); }
+check("connection pins spark default + wonder alt via kernel proxy", () => {
+  const c = JSON.parse(src("connection.json"));
+  assert.equal(c.model, "meta/muse-spark-1.3-contributor");
+  assert.equal(c.altModel, "meta/muse-wonder-1.0-contributor");
+  assert.equal(c.envKey, "META_MUSE_API_KEY");
+  assert.match(c.baseUrl, /127\.0\.0\.1:7778\/v1/);
+});
+check("installer honors META_MODEL (spark default, wonder opt-in)", () => {
+  const i = src("install.mjs");
+  assert.match(i, /META_MODEL/);
+  assert.match(i, /muse-spark-1.3-contributor/); assert.match(i, /muse-wonder-1.0-contributor/);
+  assert.match(i, /resolveConnection/);
+});
+check("launcher mints live + resolves META_MODEL, no stored key", () => {
+  const p = path.join(DIR, "use-meta-model.ps1");
+  assert.ok(fs.existsSync(p), "use-meta-model.ps1 required");
+  const s = fs.readFileSync(p, "utf8");
+  assert.match(s, /META_MODEL/); assert.match(s, /META_MUSE_API_KEY/);
+  assert.match(s, /meta-muse-key/);
+  assert.ok(!/\b(sk-|meta_muse_|muse_key_)[A-Za-z0-9]+/.test(s), "launcher must not embed a key literal");
 });
 check("mcp.json registers hypernexus stdio server", () => {
 	const m = JSON.parse(src("mcp.json"));
@@ -44,6 +67,12 @@ check("meta-model doc pins dual models + 403 guard, no secrets", () => {
 	assert.match(d, /meta\/muse-wonder-1.0-contributor/);
 	assert.match(d, /client_attestation_denied/);
 	assert.match(d, /MINIMAL|minimal/i);
+  const d = src("meta-model.paseo-gui.md");
+  assert.match(d, /meta\/muse-spark-1.3-contributor/);
+  assert.match(d, /meta\/muse-wonder-1.0-contributor/);
+  assert.match(d, /META_MODEL/); assert.match(d, /META_MUSE_API_KEY/);
+  assert.match(d, /client_attestation_denied/);
+  assert.match(d, /MINIMAL|minimal/i);
 });
 check("installer supports install/check/uninstall", () => {
 	const i = src("install.mjs");
@@ -56,6 +85,13 @@ check("README documents model, mcp, parity policy", () => {
 	assert.match(r, /muse-wonder-1.0-contributor/);
 	assert.match(r, /parity tools/);
 	assert.match(r, /shell tools disabled/i);
+check("README documents dual models, mcp, parity policy", () => {
+  const r = src("README.md");
+  assert.match(r, /muse-spark-1.3-contributor/);
+  assert.match(r, /muse-wonder-1.0-contributor/);
+  assert.match(r, /META_MODEL/);
+  assert.match(r, /parity tools/);
+  assert.match(r, /shell tools disabled/i);
 });
 check("skills + commands + swarm present", () => {
 	assert.ok(
@@ -187,5 +223,24 @@ if (process.argv.includes("--live")) {
 	assert.equal(health.ok, true);
 	process.stdout.write("PASS live kernel health (" + health.version + ")\n");
 	passed += 1;
+  const health = await (await fetch("http://127.0.0.1:7778/health")).json();
+  assert.equal(health.ok, true);
+  process.stdout.write("PASS live kernel health (" + health.version + ")\n");
+  passed += 1;
+  const c = JSON.parse(src("connection.json"));
+  const key = execFileSync(process.execPath, [path.join(DIR, "bin", "meta-muse-key.mjs")], { encoding: "utf8" }).trim();
+  assert.ok(key.length > 10, "minted key required for live PONG");
+  for (const model of [c.model, c.altModel]) {
+    const res = await fetch(c.baseUrl + "/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
+      body: JSON.stringify({ model, messages: [{ role: "user", content: "PONG" }], max_tokens: 8 }),
+    });
+    assert.equal(res.status, 200, "PONG " + model + " must be 200 via proxy");
+    const j = await res.json();
+    assert.ok(j.choices && j.choices.length, "PONG " + model + " needs choices");
+    process.stdout.write("PASS live PONG 200 " + model + "\n");
+    passed += 1;
+  }
 }
 process.stdout.write("RESULT pass=" + passed + " fail=0\n");

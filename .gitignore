@@ -1,22 +1,19 @@
 # === Dependencies ===
 node_modules/
 .pnpm-store/
-
 # === Build outputs ===
 dist/
 build/
 *.tsbuildinfo
 bin/*.exe
 bin/*.exe~
-go/nexus
-go/nexus.exe
+go/tormentnexus
+go/tormentnexus.exe
 !bin/.gitkeep
-
 # === Environment and secrets ===
 .env
 .env.local
 .secrets.json
-
 # === Logs ===
 *.log
 swarm_*.out
@@ -25,20 +22,233 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
-
 # === OS specific ===
 .DS_Store
 Thumbs.db
-
 # === IDEs ===
 .idea/
 .vscode/
 *.swp
 *.swo
+# === Taskplane working files ===
+.pi/
+**/.pi/
+.pi-logs/
+# === pi-lens cache (auto-generated) ===
+.pi-lens/cache/
+.pi-lens/
+# === Coverage ===
+coverage/
+.nyc_output/
+# === Temporary files ===
+tmp/
+temp/
+tmp_*/
+temp_*/
+.tmp-*/
+# === Shell/PS artifacts ===
+$null
+^
+"path here"
+# === Cloned/imported temp repos ===
+akb/
+akb_repo/
+appwrite_utils_temp/
+mcp-server-*/
+yorck-mcp-src/
+# === Verification ===
+verification/
+reader_output.json
+reader_error.txt
+chat.json
+chat2.json
+push_err.txt
+push_out.txt
+screenshot*.png
+audit-*.jsonl
+# === Temp files ===
+# === Standalone test/experiment files ===
+test_*.py
+test*.txt
+fix_build*.py
+cleanup_tools.py
+batch_generate.py
+# === Cloned/imported repos ===
+# === Next.js / Turbopack ===
+.next/
+.next-build*
+.next-dev*/
+**/.next-dev*/
+.turbo/
+**/.turbo/
+# === TormentNexus runtime state ===
+.tormentnexus/
+**/.tormentnexus/
+.tormentnexus-session.json
+.tormentnexus_startup_marker
+**/.tormentnexus_startup_marker
+.cli_startup_marker
+**/.cli_startup_marker
+.tormentnexus_boot_check
+**/.tormentnexus_boot_check
+# .tormentnexus/skills/ and .tormentnexus/db/ are internal registry — tracked
+.tormentnexus/agent_memory/
+.tormentnexus/handoffs/
+.tormentnexus/memory/
+.tormentnexus/worktrees/
+.tormentnexus/workflows_test_*/
+.tormentnexus/shell_history.json
+.tormentnexus/policy.json
+.tormentnexus/imported_sessions/
+# === TormentNexus legacy (deprecated) ===
+.antigravity/
+.tmp-tormentnexus-dist-probe.mjs
+apps/web/.tormentnexus-dev-port.json
+# === Database runtime ===
+# .db files are RUNTIME STATE, not source. NEVER commit them.
+#
+# History note (2026-12-03): this section previously read ".db files are the
+# internal registry — always track". That policy was the root cause of a
+# storage blowout: SQLite state is mutable and got re-snapshotted on every
+# commit, producing 218 git-LFS blobs / ~15GB until the GitLab project hit its
+# storage quota and pushes started failing outright. It also committed SQLite
+# .db-wal and .db-shm transaction journals — files that change on every write
+# — as versioned binary blobs, which was outright a bug.
+# The schema is created at runtime ("FTS5 init at startup") and populated by
+# the app, so these are derived state. They now ship as the `registry-seed`
+# addon pack instead:
+#     node scripts/fetch-registry-seed.mjs
+# See scripts/fetch-registry-seed.mjs and scripts/registry-seed.manifest.json.
+# All 218 historical blobs remain preserved — untouched in git history and in
+# the verified offline backup. Nothing was rewritten to achieve this.
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+# === LanceDB / Vector data ===
+data/
+!data/init_state.py
+data/lancedb/
+data/memory/
+data/vectordb/
+# === Session state ===
+.git-rewrite/
+**/.git-rewrite/
+# === Type check / Lint ===
+packages/core/core.log
+packages/ui/ui.log
+packages/core/.tsc-output.txt
+apps/web/.tsc-current.txt
+.chunkhound/
+**/.chunkhound/
+.chunkhound.json
+# === Browser extension ===
+**/dist-chromium/
+**/dist-firefox/
+# === Test artifacts ===
+**/__pycache__/
+**/playwright-report/
+**/test-results/
+test_logs/
+logs/
+docs/sessions/
+docs/sessions/*.json
+# === Archive (dead code, kept on disk only) ===
+/archive/
+# === Reference material (not part of project) ===
+collection-claude-code-source-code-main/
+tormentnexus-mcp-server/
+# === Stale submodule dirs ===
+tormentnexus/research/
+hyperingest/
+hypermcp/
+hypermem/
+hyperharness/
+jules-autopilot/
+# === Misc generated ===
+# tormentnexus.db is RUNTIME STATE — shipped via the registry-seed addon pack,
+# never committed. See the "Database runtime" section above for the full why.
+tmp_*.ts
+tmp_*.tsx
+tmp_*.js
+# Jules AI session logs (auto-generated, not needed in repo)
+.jules/sessions/
+# Auto-generated MCP server context (added automatically)
+.mcp-server-context.md
+nul
+.wwebjs_auth/
+# Taskplane runtime artifacts (machine-specific, do not commit)
+.pi/batch-state.json
+.pi/batch-history.json
+.pi/lane-state-*
+.pi/merge-result-*
+.pi/merge-request-*
+.pi/worker-conversation-*
+.pi/orch-logs/
+.pi/orch-abort-signal
+.pi/settings.json
+.worktrees/
+.taskplane-tasks/
+# Pi project-local packages (if using pi install -l)
+.pi/npm/
+go_backup/
+# === Large/cache DB files (too large for git, or temporary restore artifacts) ===
+provider_metrics.db
+tormentnexus_restored.db
+old_db_restored.db
+db_v1_*.db
+db_v2_*.db
+db_v3_*.db
+db_v4_*.db
+db_v5_*.db
+scratch/
+# === Temp working files (not DBs) ===
+data/*.txt
+data/*.json
+data/fast_clean_tools.py
+data/surgical_clean_tools*.py
+data/bulk_clean_tools.py
+data/clean_broken_go.py
+data/find_broken_files.py
+data/assimilate_skills.py
+# === Temporary/Cache artifacts ===
+*.tmp
+akb*
+_llm_*
+*.tar.gz
+run.bat
+go/*.exe~
+finalize_swarm.pid
+backup_*.tar.gz
+# === Generated/backup files ===
+americandefaultresearch.go
+binance.go
+bravesearch.go
+ccoreguidelines.go
+*.exe~
+# Swarm build artifacts
+go/internal/tools/_staging/
+go/internal/tools/_broken/
+# Large local databases — excluded from push
+/tormentnexus.db
+/tormentnexus.db-shm
+/tormentnexus.db-wal
+# Workspace pi extensions � global copy lives in ~/.pi/agent/
+.pi/extensions/
+*.exe
+tormentnexus-linux
+go/catalog.db
+go/tormentnexus.db
+!go/tormentnexus/
+catalog.db
+tormentnexus-res.syso
+go/nexus
+go/nexus.exe
 
 # === Agent config directories (machine-specific) ===
 .aider/
-.antigravity/
 .claude/
 .claude-desktop/
 .claude-flow/
@@ -54,11 +264,25 @@ Thumbs.db
 .hermes/
 .jules/
 .kilo/
+.next-brand-*/
+.nexus/
+.nexus-dev-port.json
+# Protocol: memory, sessions, databases MUST stay tracked (not ignored)
+# Protocol: databases must be tracked
+# archive/ is now tracked for preserving removed files
+# archive/
+# === Large binary files ===
+*.mp4
+go/nexus.db
+
 
 # === Taskplane working files ===
 .pi/
 **/.pi/
 .pi-logs/
+
+# === pi-lens cache (auto-generated) ===
+.pi-lens/cache/
 
 # === pi-lens cache (auto-generated) ===
 .pi-lens/cache/
@@ -98,26 +322,35 @@ push_out.txt
 screenshot*.png
 audit-*.jsonl
 
+# === Temp files ===
+tmp_*/
+temp_*/
+
 # === Standalone test/experiment files ===
 test_*.py
 test*.txt
 fix_build*.py
 cleanup_tools.py
 batch_generate.py
+build_watchdog.py
+
+# === Cloned/imported repos ===
+yorck-mcp-src/
+akb/
+akb_repo/
+appwrite_utils_temp/
 
 # === Next.js / Turbopack ===
 .next/
 .next-build*
-.next-brand-*/
-.nexus/
-.nexus-dev-port.json
 .next-dev*/
 **/.next-dev*/
 .turbo/
 **/.turbo/
 
 # === TormentNexus runtime state ===
-# Protocol: memory, sessions, databases MUST stay tracked (not ignored)
+.tormentnexus/
+**/.tormentnexus/
 .tormentnexus-session.json
 .tormentnexus_startup_marker
 **/.tormentnexus_startup_marker
@@ -125,21 +358,40 @@ batch_generate.py
 **/.cli_startup_marker
 .tormentnexus_boot_check
 **/.tormentnexus_boot_check
+# .tormentnexus/skills/ and .tormentnexus/db/ are internal registry — tracked
+.tormentnexus/agent_memory/
+.tormentnexus/handoffs/
+.tormentnexus/memory/
 .tormentnexus/worktrees/
 .tormentnexus/workflows_test_*/
 .tormentnexus/shell_history.json
 .tormentnexus/policy.json
+.tormentnexus/imported_sessions/
+
+# === TormentNexus legacy (deprecated) ===
+.tormentnexus/
+**/.tormentnexus/
+.antigravity/
+.tormentnexus-session.json
+.tmp-tormentnexus-dist-probe.mjs
+apps/web/.tormentnexus-dev-port.json
+apps/web/.tormentnexus-dev-port.json
 
 # === Database runtime ===
-# Protocol: databases must be tracked
-*.db-shm
-*.db-wal
+# .db files are the internal registry — always track
+# resources.db and context.db are internal registries — tracked
 
 # === LanceDB / Vector data ===
+data/
+!data/*.db
+!data/init_state.py
 data/lancedb/
+data/memory/
 data/vectordb/
 
 # === Session state ===
+.pi/
+.tormentnexus/
 .git-rewrite/
 **/.git-rewrite/
 
@@ -162,10 +414,11 @@ apps/web/.tsc-current.txt
 **/test-results/
 test_logs/
 logs/
+docs/sessions/
+docs/sessions/*.json
 
 # === Archive (dead code, kept on disk only) ===
-# archive/ is now tracked for preserving removed files
-# archive/
+/archive/
 
 # === Reference material (not part of project) ===
 collection-claude-code-source-code-main/
@@ -180,52 +433,116 @@ hyperharness/
 jules-autopilot/
 
 # === Misc generated ===
+**/dist-chromium/
+**/dist-firefox/
+# tormentnexus.db is the primary registry DB — tracked
 tmp_*.ts
 tmp_*.tsx
 tmp_*.js
 
-# === Large binary files ===
-*.mp4
-*.exe
+# Jules AI session logs (auto-generated, not needed in repo)
+.jules/sessions/
+
+# Auto-generated MCP server context (added automatically)
+.mcp-server-context.md
+nul
+.wwebjs_auth/
+
+
+# Taskplane runtime artifacts (machine-specific, do not commit)
+.pi/batch-state.json
+.pi/batch-history.json
+.pi/lane-state-*
+.pi/merge-result-*
+.pi/merge-request-*
+.pi/worker-conversation-*
+.pi/orch-logs/
+.pi/orch-abort-signal
+.pi/settings.json
+.worktrees/
+.taskplane-tasks/
+
+# Pi project-local packages (if using pi install -l)
+.pi/npm/
+go_backup/
+
+# === Large/cache DB files (too large for git, or temporary restore artifacts) ===
+provider_metrics.db
+tormentnexus_restored.db
+old_db_restored.db
+db_v1_*.db
+db_v2_*.db
+db_v3_*.db
+db_v4_*.db
+db_v5_*.db
+scratch/
+
+# === Temp working files (not DBs) ===
+data/*.txt
+data/*.json
+data/fast_clean_tools.py
+data/surgical_clean_tools*.py
+data/bulk_clean_tools.py
+data/clean_broken_go.py
+data/find_broken_files.py
+data/assimilate_skills.py
+
+# === Temporary/Cache artifacts ===
+*.tmp
+akb*
+_llm_*
+*.pid
+*.tar.gz
+watchdog.bat
+run.bat
+go/*.exe~
+finalize_swarm.pid
+backup_*.tar.gz
+
+# === Generated/backup files ===
+americandefaultresearch.go
+binance.go
+bravesearch.go
+ccoreguidelines.go
 *.exe~
+watchdog.py
+
+# Swarm build artifacts
+go/internal/tools/_staging/
+go/internal/tools/_broken/
+# Large local databases — excluded from push
+/tormentnexus.db
+/tormentnexus.db-shm
+/tormentnexus.db-wal
+
+# Workspace pi extensions � global copy lives in ~/.pi/agent/
+.pi/extensions/
+*.exe
 tormentnexus-linux
 go/catalog.db
-go/nexus.db
+go/tormentnexus.db
 catalog.db
 tormentnexus-res.syso
 
 # === Backup directories ===
 ..go_backup_old/
-go_backup/
-
 # === Twitter bot state ===
 scripts/twitter_poster_state.json
-
 # === Memory branches ===
 # .memory/branches/ tracked per repo-sync policy (2026-11-05)
 scripts/linkedin_published.json
 scripts/credentials.json
 scripts/token.json
 scripts/outreach.db
-
 # === Deploy artifacts ===
 deploy-artifacts/
-
 # === Vendor ===
 vendor/
-
 # === Generated Droid marketplace copy (rebuilt by addons/droid/install.mjs) ===
 addons/droid/marketplace/
-
 # === Build artifacts ===
 bin/hypernexus-linux-amd64*
 bin/hypernexus.exe
-
-# === Vendor ===
-vendor/
-
-# === Generated Droid marketplace copy (rebuilt by addons/droid/install.mjs) ===
-addons/droid/marketplace/
 bin/*.bak*
 bin/*.exe.bak*
 bin/_pitest*.txt
@@ -237,3 +554,4 @@ apps/web/.next-build-locked-*/
 
 # Browser CDP profile (2.4GB, generated - never track)
 .hypernexus/edge-cdp-profile/
+

@@ -1,6 +1,8 @@
 {
   "name": "@extension/hmr",
   "version": "1.0.95",
+  "version": "1.0.89",
+  "version": "1.0.70",
   "description": "chrome extension - hot module reload/refresh",
   "type": "module",
   "private": true,
@@ -28,6 +30,9 @@
     "@rollup/plugin-sucrase": "^5.0.2",
     "@types/ws": "^8.5.13",
     "esm": "^3.2.25",
+    "rollup": "^4.61.0",
+    "ts-node": "^10.9.2",
+    "ws": "8.20.1"
     "rollup": "^4.62.2",
     "ts-node": "^10.9.2",
     "ws": "8.21.0"

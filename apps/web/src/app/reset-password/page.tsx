@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
 
 import { Button, Input } from '@hypernexus/ui';
+import { Button, Input } from '@tormentnexus/ui';
 
 export default function ResetPasswordPageWrapper() {
     return (

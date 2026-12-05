@@ -7,11 +7,22 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/lockfile"
 )
 
 func TestResolveTRPCBasesUsesConfiguredExclusivelyWhenSet(t *testing.T) {
+	tempDir := t.TempDir()
+	mainLockPath := filepath.Join(tempDir, "lock")
+	// Seed a lock file — this should be IGNORED when HYPERNEXUS_TRPC_UPSTREAM is set
+	if err := lockfile.Write(mainLockPath, lockfile.Record{
+		Host: "0.0.0.0",
+		Port: 4100,
+	}); err != nil {
+		t.Fatalf("failed to seed lock file: %v", err)
+	}
 	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:4200/trpc")
-	bases := ResolveTRPCBases("")
+	bases := ResolveTRPCBases(mainLockPath)
 	if len(bases) != 1 {
 		t.Fatalf("expected exactly 1 base when HYPERNEXUS_TRPC_UPSTREAM is set, got %v", bases)
 	}
@@ -20,11 +31,23 @@ func TestResolveTRPCBasesUsesConfiguredExclusivelyWhenSet(t *testing.T) {
 	}
 }
 
-func TestResolveTRPCBasesNoUpstreamWhenNoEnv(t *testing.T) {
+func TestResolveTRPCBasesUsesLockfileAndDefaultsWhenNoEnv(t *testing.T) {
+	tempDir := t.TempDir()
+	mainLockPath := filepath.Join(tempDir, "lock")
+	if err := lockfile.Write(mainLockPath, lockfile.Record{
+		Host: "0.0.0.0",
+		Port: 4100,
+	}); err != nil {
+		t.Fatalf("failed to seed lock file: %v", err)
+	}
+	// Ensure HYPERNEXUS_TRPC_UPSTREAM is not set
 	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "")
-	bases := ResolveTRPCBases("")
-	if len(bases) != 0 {
-		t.Fatalf("expected no upstream bases when env not set (Go kernel is sole control plane), got %v", bases)
+	bases := ResolveTRPCBases(mainLockPath)
+	if len(bases) < 2 {
+		t.Fatalf("expected locked + default bases, got %v", bases)
+	}
+	if bases[0] != "http://127.0.0.1:4100/trpc" {
+		t.Fatalf("expected locked base first, got %s", bases[0])
 	}
 }
 

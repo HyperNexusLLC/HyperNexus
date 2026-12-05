@@ -169,6 +169,7 @@ var foundationRepomapCmd = &cobra.Command{
 		mentionedIdents, _ := cmd.Flags().GetStringSlice("mention-ident")
 		maxFiles, _ := cmd.Flags().GetInt("max-files")
 		includeTests, _ := cmd.Flags().GetBool("include-tests")
+		result, err := repomap.Generate(repomap.Options{
 		result, err := repomap.Generate(context.Background(), repomap.Options{
 			BaseDir:         baseDir,
 			MentionedFiles:  mentionedFiles,

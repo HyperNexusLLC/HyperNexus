@@ -1,1 +1,1 @@
-// @tormentnexus/supervisor -- stub\nexport {};
+// @hypernexus/supervisor -- stub\nexport {};

@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/repograph"
 )
@@ -22,15 +21,11 @@ func ensureGraphBuilt(ctx context.Context) error {
 	if GlobalRepoGraph == nil {
 		return fmt.Errorf("GlobalRepoGraph is not initialized")
 	}
-	if GlobalRepoGraph.GetGraph() != nil {
-		return nil
-	}
-	// Try a quick build with short timeout
-	buildCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	_, err := GlobalRepoGraph.Build(buildCtx)
-	if err != nil {
-		return fmt.Errorf("graph build timed out or failed: %w", err)
+	if GlobalRepoGraph.GetGraph() == nil {
+		_, err := GlobalRepoGraph.Build(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to build repository graph: %w", err)
+		}
 	}
 	return nil
 }

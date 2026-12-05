@@ -14,7 +14,7 @@ const binaryPath = path.join(binDir, binaryName);
 // Check if binary exists
 if (!fs.existsSync(binaryPath)) {
 	console.error("");
-	console.error("  ❌ HyperNexus binary not found!");
+	console.error("  ❌ TormentNexus binary not found!");
 	console.error("  Please reinstall: npm install -g tormentnexus");
 	console.error("");
 	process.exit(1);
@@ -26,7 +26,7 @@ const args = process.argv.slice(2);
 // If no arguments, show help
 if (args.length === 0) {
 	console.log("");
-	console.log("  ⚡ HyperNexus");
+	console.log("  ⚡ TormentNexus");
 	console.log("  ===============");
 	console.log("");
 	console.log("  Usage:");
@@ -52,13 +52,13 @@ try {
 
 	result.on("error", (err) => {
 		console.error("");
-		console.error("  ❌ Error running HyperNexus:", err.message);
+		console.error("  ❌ Error running TormentNexus:", err.message);
 		console.error("");
 		process.exit(1);
 	});
 } catch (err) {
 	console.error("");
-	console.error("  ❌ Error running HyperNexus:", err.message);
+	console.error("  ❌ Error running TormentNexus:", err.message);
 	console.error("");
 	process.exit(1);
 }

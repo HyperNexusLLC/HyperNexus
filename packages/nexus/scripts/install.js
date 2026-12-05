@@ -7,7 +7,7 @@ const { execSync } = require("child_process");
 const os = require("os");
 
 const VERSION = "1.0.0-b13";
-const REPO = "MDMAtk/HyperNexus";
+const REPO = "MDMAtk/TormentNexus";
 
 function getPlatform() {
 	const platform = os.platform();
@@ -99,7 +99,7 @@ async function extractArchive(archivePath, destDir, platform) {
 
 async function install() {
 	console.log("");
-	console.log("  ⚡ HyperNexus Installer");
+	console.log("  ⚡ TormentNexus Installer");
 	console.log("  =========================");
 	console.log("");
 
@@ -107,32 +107,16 @@ async function install() {
 		const platform = getPlatform();
 		console.log(`  Platform: ${platform.name}`);
 
-		const binDir = path.join(__dirname, "..", "bin");
-		if (!fs.existsSync(binDir)) {
-			fs.mkdirSync(binDir, { recursive: true });
-		}
-
-		// Check if binary already exists locally
-		const localBinary = path.join(binDir, platform.binary);
-		if (fs.existsSync(localBinary)) {
-			console.log(`  Binary already exists: ${localBinary}`);
-			console.log("");
-			console.log("  ✅ Installation complete!");
-			console.log("");
-			console.log("  Run: npx tormentnexus serve");
-			console.log("  Or:  tormentnexus serve");
-			console.log("");
-			console.log("  Dashboard: http://localhost:7778");
-			console.log("");
-			return;
-		}
-
-		// Try to download from GitHub releases
 		const packageName = `tormentnexus-${platform.name}${platform.ext}`;
 		const downloadUrl = `https://github.com/${REPO}/releases/download/${VERSION}/${packageName}`;
 
 		console.log(`  Downloading from GitHub releases...`);
 		console.log("");
+
+		const binDir = path.join(__dirname, "..", "bin");
+		if (!fs.existsSync(binDir)) {
+			fs.mkdirSync(binDir, { recursive: true });
+		}
 
 		const archivePath = path.join(binDir, packageName);
 		await downloadFile(downloadUrl, archivePath);

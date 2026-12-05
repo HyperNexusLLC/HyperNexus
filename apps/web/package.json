@@ -1,6 +1,8 @@
 {
   "name": "@hypernexus/web",
   "version": "1.0.95",
+  "version": "1.0.89",
+  "version": "1.0.70",
   "private": true,
   "scripts": {
     "dev": "node ./scripts/dev.mjs",
@@ -36,6 +38,7 @@
     "@trpc/client": "^11.8.1",
     "@trpc/react-query": "^11.14.1",
     "@trpc/server": "^11.8.1",
+    "@types/pg": "^8.21.0",
     "@xyflow/react": "^12.10.1",
     "bcrypt": "^6.0.0",
     "class-variance-authority": "^0.7.1",
@@ -58,6 +61,7 @@
   "devDependencies": {
     "@tailwindcss/oxide": "4.1.18",
     "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
     "@types/bcrypt": "^6.0.0",
     "@types/node": "^20",
     "@types/pg": "^8.21.0",

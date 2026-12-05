@@ -2,6 +2,8 @@
 
 > How to build and deploy HyperNexus Extension for Chrome, Edge, and Firefox.
 > How to build and deploy hypernexus Extension for Chrome, Edge, and Firefox.
+> How to build and deploy TormentNexus Extension for Chrome, Edge, and Firefox.
+> How to build and deploy tormentnexus Extension for Chrome, Edge, and Firefox.
 
 ## Prerequisites
 

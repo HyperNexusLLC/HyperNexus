@@ -233,6 +233,7 @@ export function ConductorDashboard() {
   const [selectedRole, setSelectedRole] = useState<TaskRole>('developer');
   const [frontendPort, setFrontendPort] = useState('3000');
   const [backendPort, setBackendPort] = useState('4300');
+  const [backendPort, setBackendPort] = useState('3001');
   const [isStartingTask, setIsStartingTask] = useState(false);
 
   const handleStartTask = async () => {
@@ -486,6 +487,7 @@ export function ConductorDashboard() {
                         value={backendPort}
                         onChange={(e) => setBackendPort(e.target.value)}
                         placeholder="4300"
+                        placeholder="3001"
                         className="bg-black/40 border-white/10 text-white"
                       />
                     </div>

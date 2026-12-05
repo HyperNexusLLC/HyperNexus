@@ -3,6 +3,10 @@ title HyperNexus Watchdog
 cd /d "%~dp0"
 echo ========================================
 echo  HyperNexus Watchdog
+title TormentNexus Watchdog
+cd /d "%~dp0"
+echo ========================================
+echo  TormentNexus Watchdog
 echo  Started: %date% %time%
 echo  CWD: %cd%
 echo ========================================

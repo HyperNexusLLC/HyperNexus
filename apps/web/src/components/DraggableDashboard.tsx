@@ -42,6 +42,7 @@ import SuggestionsPanel from "../components/SuggestionsPanel";
 import { HealerWidget } from "../components/HealerWidget";
 import IngestionStatus from "../components/IngestionStatus";
 import { ActivityPulse, SystemHealth, LatencyMonitor, SecurityWidget } from "@hypernexus/ui";
+import { ActivityPulse, SystemHealth, LatencyMonitor, SecurityWidget } from "@tormentnexus/ui";
 import { trpc } from "@/utils/trpc"; // Need tRPC to fetch stats
 import { HelpWidget } from "../components/HelpWidget";
 import { MirrorView } from "../components/MirrorView";
@@ -130,6 +131,7 @@ export default function DraggableDashboard() {
     // Load from LocalStorage
     useEffect(() => {
         const saved = localStorage.getItem('hypernexus_dashboard_layout');
+        const saved = localStorage.getItem('tormentnexus_dashboard_layout');
         if (saved) {
             try {
                 const parsed = JSON.parse(saved);
@@ -166,6 +168,7 @@ export default function DraggableDashboard() {
 
                 const newOrder = arrayMove(items, oldIndex, newIndex);
                 localStorage.setItem('hypernexus_dashboard_layout', JSON.stringify(newOrder));
+                localStorage.setItem('tormentnexus_dashboard_layout', JSON.stringify(newOrder));
                 return newOrder;
             });
         }

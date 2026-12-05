@@ -6,20 +6,24 @@ import (
 
 func TestDefaultServiceDiscovery(t *testing.T) {
 	sd := DefaultServiceDiscovery()
-	if sd.KernelPort != 7778 {
-		t.Errorf("expected KernelPort=7778, got %d", sd.KernelPort)
+	if sd.KernelPort != 4300 {
+		t.Errorf("expected KernelPort=4300, got %d", sd.KernelPort)
 	}
-	if sd.DashboardPort != 7779 {
-		t.Errorf("expected DashboardPort=7779, got %d", sd.DashboardPort)
+	if sd.BridgePort != 3001 {
+		t.Errorf("expected BridgePort=3001, got %d", sd.BridgePort)
 	}
-	if len(sd.TRPCUpstreamURLs) != 0 {
-		t.Errorf("expected 0 default tRPC URLs, got %d", len(sd.TRPCUpstreamURLs))
+	if sd.DashboardPort != 3000 {
+		t.Errorf("expected DashboardPort=3000, got %d", sd.DashboardPort)
+	}
+	if len(sd.TRPCUpstreamURLs) != 4 {
+		t.Errorf("expected 4 default tRPC URLs, got %d", len(sd.TRPCUpstreamURLs))
 	}
 }
 
 func TestServiceDiscoveryFromEnv(t *testing.T) {
 	t.Setenv("HYPERNEXUS_GO_PORT", "5500")
 	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://192.168.1.100:7779/trpc")
+	t.Setenv("HYPERNEXUS_BRIDGE_PORT", "4001")
 	t.Setenv("HYPERNEXUS_DASHBOARD_PORT", "8080")
 
 	sd := DefaultServiceDiscovery()
@@ -27,19 +31,22 @@ func TestServiceDiscoveryFromEnv(t *testing.T) {
 	if sd.KernelPort != 5500 {
 		t.Errorf("expected KernelPort=5500, got %d", sd.KernelPort)
 	}
+	if sd.BridgePort != 4001 {
+		t.Errorf("expected BridgePort=4001, got %d", sd.BridgePort)
+	}
 	if sd.DashboardPort != 8080 {
 		t.Errorf("expected DashboardPort=8080, got %d", sd.DashboardPort)
 	}
-	if len(sd.TRPCUpstreamURLs) == 0 || sd.TRPCUpstreamURLs[0] != "http://192.168.1.100:7779/trpc" {
-		t.Errorf("expected env tRPC URL first, got %v", sd.TRPCUpstreamURLs)
+	if sd.TRPCUpstreamURLs[0] != "http://192.168.1.100:7779/trpc" {
+		t.Errorf("expected env tRPC URL first, got %s", sd.TRPCUpstreamURLs[0])
 	}
 }
 
 func TestServiceDiscoveryDedupTRPCURLs(t *testing.T) {
 	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:7779/trpc")
-	t.Setenv("HYPERNEXUS_TRPC_PORT", "7779")
 	sd := DefaultServiceDiscovery()
 
+	// The env URL should be first but not duplicated
 	count := 0
 	for _, u := range sd.TRPCUpstreamURLs {
 		if u == "http://127.0.0.1:7779/trpc" {
@@ -54,15 +61,19 @@ func TestServiceDiscoveryDedupTRPCURLs(t *testing.T) {
 func TestServiceDiscoveryBaseURLs(t *testing.T) {
 	sd := ServiceDiscovery{
 		DashboardHost: "myhost",
-		DashboardPort: 7779,
-		KernelPort:    7778,
+		DashboardPort: 3000,
+		BridgePort:    3001,
+		KernelPort:    4300,
 	}
 
-	if sd.DashboardBaseURL() != "http://myhost:7779" {
-		t.Errorf("expected http://myhost:7779, got %s", sd.DashboardBaseURL())
+	if sd.DashboardBaseURL() != "http://myhost:3000" {
+		t.Errorf("expected http://myhost:3000, got %s", sd.DashboardBaseURL())
 	}
-	if sd.KernelBaseURL() != "http://127.0.0.1:7778" {
-		t.Errorf("expected http://127.0.0.1:7778, got %s", sd.KernelBaseURL())
+	if sd.BridgeBaseURL() != "http://127.0.0.1:3001" {
+		t.Errorf("expected http://127.0.0.1:3001, got %s", sd.BridgeBaseURL())
+	}
+	if sd.KernelBaseURL() != "http://127.0.0.1:4300" {
+		t.Errorf("expected http://127.0.0.1:4300, got %s", sd.KernelBaseURL())
 	}
 }
 
@@ -70,8 +81,9 @@ func TestServiceDiscoveryInvalidEnvPort(t *testing.T) {
 	t.Setenv("HYPERNEXUS_GO_PORT", "not-a-number")
 	sd := DefaultServiceDiscovery()
 
-	if sd.KernelPort != 7778 {
-		t.Errorf("expected default KernelPort=7778, got %d", sd.KernelPort)
+	// Should fall back to default
+	if sd.KernelPort != 4300 {
+		t.Errorf("expected default KernelPort=4300, got %d", sd.KernelPort)
 	}
 }
 

@@ -1,7 +1,6 @@
 package repomap
 
 import (
-	"context"
 	"fmt"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
 	"math"
@@ -109,8 +108,7 @@ type fileData struct {
 	Identifiers map[string]int
 }
 
-// Generate condenses the repository tree into a ranked LLM-optimized map.
-func Generate(ctx context.Context, options Options) (Result, error) {
+func Generate(options Options) (Result, error) {
 	baseDir := options.BaseDir
 	if strings.TrimSpace(baseDir) == "" {
 		baseDir = "."
@@ -122,23 +120,13 @@ func Generate(ctx context.Context, options Options) (Result, error) {
 	mentionedFiles := normalizeSet(options.MentionedFiles)
 	mentionedIdents := normalizeSet(options.MentionedIdents)
 
-	maxWalk := options.MaxFiles * 10 // Stop walking after 10x the requested output limit
-	if maxWalk <= 0 {
-		maxWalk = 400
-	}
-
 	files := make([]fileData, 0, 64)
-	fileCount := 0
 	err = filepath.Walk(absBase, func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil {
 			if path == absBase {
 				return walkErr
 			}
 			return nil
-		}
-		// Check context cancellation every iteration
-		if ctx.Err() != nil {
-			return ctx.Err()
 		}
 		name := info.Name()
 		if info.IsDir() {
@@ -149,10 +137,6 @@ func Generate(ctx context.Context, options Options) (Result, error) {
 		}
 		if info.Size() > maxSourceFileBytes || !isSourceFile(name, options.IncludeTests) {
 			return nil
-		}
-		fileCount++
-		if fileCount > maxWalk {
-			return filepath.SkipAll
 		}
 		rel, err := filepath.Rel(absBase, path)
 		if err != nil {

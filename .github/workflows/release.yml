@@ -1,60 +1,55 @@
-# HyperNexus CI/CD Pipeline
-# Builds binaries, extensions, installers, and publishes to marketplace
-
 name: Build & Release
+name: Release
 
 on:
   push:
     tags:
       - "v*"
   workflow_dispatch:
+      - 'v*'
+  workflow_dispatch:
     inputs:
       version:
-        description: "Version to release"
+        description: 'Version to release (e.g., 1.0.0)'
         required: true
-        default: "1.0.1"
-      publish_extensions:
-        description: "Publish VS Code extensions"
-        type: boolean
-        default: true
+        type: string
+
+permissions:
+  contents: write
+  packages: write
 
 env:
   GO_VERSION: "1.25"
   NODE_VERSION: "22"
 
 jobs:
-  # ============================================================
-  # BUILD GO BINARIES
-  # ============================================================
-  build-binaries:
-    name: Build Go Binaries
+  build:
+    name: Build Binaries
     runs-on: ubuntu-latest
     strategy:
       matrix:
         include:
+          - goos: linux
+            goarch: amd64
+            suffix: linux-amd64
+          - goos: linux
+            goarch: arm64
+            suffix: linux-arm64
+          - goos: darwin
+            goarch: amd64
+            suffix: darwin-amd64
+          - goos: darwin
+            goarch: arm64
+            suffix: darwin-arm64
           - goos: windows
             goarch: amd64
-            ext: .exe
-          - goos: darwin
-            goarch: amd64
-            ext: ""
-          - goos: darwin
-            goarch: arm64
-            ext: ""
-          - goos: linux
-            goarch: amd64
-            ext: ""
-          - goos: linux
-            goarch: arm64
-            ext: ""
-
+            suffix: windows-amd64
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-go@v6
         with:
-          go-version: ${{ env.GO_VERSION }}
-
+          go-version: "1.25"
       - name: Build binary
         env:
           GOOS: ${{ matrix.goos }}
@@ -68,16 +63,13 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: hypernexus-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: hypernexus${{ matrix.ext }}
+          name: hypernexus-${{ matrix.suffix }}
+          path: hypernexus-${{ matrix.suffix }}*
 
-  # ============================================================
-  # BUILD VS CODE EXTENSIONS
-  # ============================================================
-  build-extensions:
-    name: Build VS Code Extensions
-    runs-on: ubuntu-latest
-
+  build-windows-installer:
+    name: Build Windows Installer (NSIS)
+    needs: [build]
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
 
@@ -147,43 +139,34 @@ jobs:
       - name: Download binary
         uses: actions/download-artifact@v4
         with:
-          name: hypernexus-${{ matrix.platform }}
-          path: ./binary
-
-      - name: Build Windows installer
-        if: matrix.os == 'windows-latest'
+          name: hypernexus-windows-amd64
+          path: build/
+      - name: Install NSIS
+        run: choco install nsis -y
+      - name: Prepare installer files
         run: |
-          # NSIS installer
-          choco install nsis -y
-          makensis installer/hypernexus.nsi
-
-      - name: Build macOS installer
-        if: startsWith(matrix.os, 'macos')
+          Remove-Item -Recurse -Force installer `
+            -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Path installer -Force
+          Copy-Item "build/hypernexus-windows-amd64.exe" `
+            "installer/hypernexus.exe"
+          Copy-Item "installers/windows/hypernexus.nsi" `
+            "installer/"
+          Copy-Item "installers/windows/install-gui.ps1" `
+            "installer/"
+          Copy-Item "installers/windows/install.bat" `
+            "installer/"
+          Copy-Item "LICENSE.txt" "installer/"
+      - name: Build NSIS installer
         run: |
-          # Create DMG
-          mkdir -p HyperNexus.app/Contents/MacOS
-          cp binary/hypernexus HyperNexus.app/Contents/MacOS/
-          create-dmg HyperNexus.app || true
-
-      - name: Build Linux installer
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          # Create AppImage
-          chmod +x binary/hypernexus
-          mkdir -p AppDir/usr/bin
-          cp binary/hypernexus AppDir/usr/bin/
-          npx electron-builder --linux AppImage || true
-
+          cd installer
+          & "C:\Program Files (x86)\NSIS\makensis.exe" `
+            hypernexus.nsi
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: installer-${{ matrix.platform }}
-          path: |
-            *.exe
-            *.dmg
-            *.AppImage
-            *.deb
-            *.rpm
+          name: windows-installer
+          path: installer/hypernexus-setup.exe
 
   # ============================================================
   # PUBLISH VS CODE EXTENSIONS
@@ -231,37 +214,41 @@ jobs:
   # CREATE RELEASE
   # ============================================================
   create-release:
-    name: Create Release
-    needs:
-      [build-binaries, build-installers, build-extensions, publish-extensions]
-    if: startsWith(github.ref, 'refs/tags/v')
+    name: Create GitHub Release
+    needs: [build, build-windows-installer]
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
     steps:
       - uses: actions/checkout@v5
 
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
-          path: ./artifacts
-
+          path: binaries
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: installer
       - name: Create release archives
         run: |
-          VERSION=${GITHUB_REF#refs/tags/v}
           mkdir -p release
-
-          # Create platform archives
-          for platform in windows-amd64 darwin-amd64 darwin-arm64 linux-amd64 linux-arm64; do
-            cd artifacts/hypernexus-$platform
-            if [ -f hypernexus.exe ]; then
-              zip ../release/hypernexus-$platform.zip hypernexus.exe
+          for dir in binaries/hypernexus-*; do
+            name=$(basename $dir)
+            if [[ "$name" == *"windows"* ]]; then
+              zip "release/${name}.zip" "$dir"/*
             else
-              tar czf ../release/hypernexus-$platform.tar.gz hypernexus
+              tar czf "release/${name}.tar.gz" "$dir"/*
             fi
-            cd ../..
           done
+          cp installers/windows/install-gui.ps1 release/
+          cp installers/windows/install.bat release/
+          cp installers/macos/install-terminal.sh release/
+          cp installers/linux/install.sh release/
+          cp installer/hypernexus-setup.exe release/ \
+            2>/dev/null || true
+          ls -la release/
+      - name: Create Release
+
 
           # Copy extensions
           cp artifacts/vscode-hypernexus/*.vsix release/
@@ -276,8 +263,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            release/*
+          files: release/*
           generate_release_notes: true
           draft: false
           prerelease: false
@@ -300,28 +286,246 @@ jobs:
           path: ./artifacts
 
       - name: Deploy to releases server
-        env:
-          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+jobs:
+  build:
+    name: Build Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+          
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+          registry-url: 'https://registry.npmjs.org'
+          
+      - run: pnpm install --frozen-lockfile
+
+      - name: Run release gate (CI mode)
+        run: pnpm run check:release-gate:ci
+      
+      - name: Run tests
+        run: pnpm run test
+        
+      - name: Build all packages
+        run: pnpm run build
+        
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-dist
+          path: |
+            packages/*/dist
+            packages/*/build
+          retention-days: 30
+
+  docker:
+    name: Build Docker Image
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Download build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: release-dist
+          path: packages/
+      
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+        
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+          
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=
+            
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  release:
+    name: Create Release
+    runs-on: ubuntu-latest
+    needs: [build, docker]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          
+      - name: Download build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: release-dist
+          path: dist/
+          
+      - name: Generate changelog
+        id: changelog
         run: |
-          VERSION=${GITHUB_REF#refs/tags/v}
+          echo "## Changes" > CHANGELOG_RELEASE.md
+          git log --oneline $(git describe --tags --abbrev=0 HEAD^)..HEAD >> CHANGELOG_RELEASE.md || true
+          
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: CHANGELOG_RELEASE.md
+          draft: false
+          prerelease: ${{ contains(github.ref, 'alpha') || contains(github.ref, 'beta') || contains(github.ref, 'rc') }}
+          files: |
+            dist/**/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+name: Release
 
-          # Setup SSH
-          mkdir -p ~/.ssh
-          echo "$DEPLOY_KEY" > ~/.ssh/id_rsa
-          chmod 600 ~/.ssh/id_rsa
-          ssh-keyscan hypernexus.site >> ~/.ssh/known_hosts
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release (e.g., 1.0.0)'
+        required: true
+        type: string
 
-          # Create version directory
-          ssh root@hypernexus.site "mkdir -p /var/www/releases.hypernexus.site/v$VERSION"
+permissions:
+  contents: write
+  packages: write
 
-          # Upload binaries
-          scp artifacts/hypernexus-windows-amd64/hypernexus.exe root@hypernexus.site:/var/www/releases.hypernexus.site/v$VERSION/
-          scp artifacts/hypernexus-darwin-*/hypernexus root@hypernexus.site:/var/www/releases.hypernexus.site/v$VERSION/
-          scp artifacts/hypernexus-linux-*/hypernexus root@hypernexus.site:/var/www/releases.hypernexus.site/v$VERSION/
+jobs:
+  build:
+    name: Build Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+          
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+          registry-url: 'https://registry.npmjs.org'
+          
+      - run: pnpm install --frozen-lockfile
 
-          # Upload installers
-          scp dist/install.ps1 root@hypernexus.site:/var/www/hypernexus.site/
-          scp dist/install.sh root@hypernexus.site:/var/www/hypernexus.site/
+      - name: Run release gate (CI mode)
+        run: pnpm run check:release-gate:ci
+      
+      - name: Run tests
+        run: pnpm run test
+        
+      - name: Build all packages
+        run: pnpm run build
+        
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dist
+          path: |
+            packages/*/dist
+            packages/*/build
+          retention-days: 30
 
-          # Update latest symlink
-          ssh root@hypernexus.site "ln -sf /var/www/releases.hypernexus.site/v$VERSION /var/www/releases.hypernexus.site/latest"
+  docker:
+    name: Build Docker Image
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Download build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: release-dist
+          path: packages/
+      
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+        
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+          
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=
+            
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  release:
+    name: Create Release
+    runs-on: ubuntu-latest
+    needs: [build, docker]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          
+      - name: Download build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: release-dist
+          path: dist/
+          
+      - name: Generate changelog
+        id: changelog
+        run: |
+          echo "## Changes" > CHANGELOG_RELEASE.md
+          git log --oneline $(git describe --tags --abbrev=0 HEAD^)..HEAD >> CHANGELOG_RELEASE.md || true
+          
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: CHANGELOG_RELEASE.md
+          draft: false
+          prerelease: ${{ contains(github.ref, 'alpha') || contains(github.ref, 'beta') || contains(github.ref, 'rc') }}
+          files: |
+            dist/**/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

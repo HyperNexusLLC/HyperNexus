@@ -175,7 +175,7 @@ export function UnifiedDashboard() {
 							TN
 						</div>
 						<div>
-							<h1 className="text-lg font-bold tracking-tight">HyperNexus</h1>
+							<h1 className="text-lg font-bold tracking-tight">TormentNexus</h1>
 							<p className="text-xs text-gray-500">
 								Universal AI Control Plane
 							</p>
@@ -390,11 +390,11 @@ export function UnifiedDashboard() {
 									<div className="space-y-2">
 										{[
 											{
-												cmd: "npx @tormentnexus/install",
+												cmd: "npx @hypernexus/install",
 												desc: "One-command setup for 38+ AI clients",
 											},
 											{
-												cmd: "npm install -g @tormentnexus/cli",
+												cmd: "npm install -g @hypernexus/cli",
 												desc: "CLI tools for memory and tool search",
 											},
 											{ cmd: "tn status", desc: "Check system health" },
@@ -982,10 +982,10 @@ export function UnifiedDashboard() {
 			{/* Footer */}
 			<footer className="border-t border-gray-800 bg-gray-950/50 px-6 py-3">
 				<div className="flex items-center justify-between text-xs text-gray-500">
-					<span>HyperNexus v{health?.version || "?"} · MIT License</span>
+					<span>TormentNexus v{health?.version || "?"} · MIT License</span>
 					<div className="flex items-center gap-4">
 						<a
-							href="https://github.com/MDMAtk/HyperNexus"
+							href="https://github.com/MDMAtk/TormentNexus"
 							className="hover:text-gray-300"
 						>
 							GitHub

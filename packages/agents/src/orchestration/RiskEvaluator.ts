@@ -1,4 +1,4 @@
-import { LLMService } from "@tormentnexus/ai";
+import { LLMService } from "@hypernexus/ai";
 
 export interface RiskResult {
     score: number;

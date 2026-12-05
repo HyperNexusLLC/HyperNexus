@@ -1,6 +1,8 @@
 {
   "name": "@hypernexus/commercial",
   "version": "1.0.95",
+  "version": "1.0.89",
+  "version": "1.0.70",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {

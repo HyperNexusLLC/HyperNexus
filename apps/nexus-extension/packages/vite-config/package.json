@@ -1,6 +1,8 @@
 {
   "name": "@extension/vite-config",
   "version": "1.0.95",
+  "version": "1.0.89",
+  "version": "1.0.70",
   "description": "chrome extension - vite base configuration",
   "type": "module",
   "private": true,

@@ -1,17 +1,13 @@
-#!/usr/bin/env python3
 """
-HyperNexus Watchdog (Linux)
-============================
-Ensures all services are always running. If any process dies, restarts it.
-Checks every 60 seconds. Runs as a systemd service.
+TormentNexus Watchdog
+=====================
+Ensures all workers are always running. If any process dies, restarts it.
+Checks every 60 seconds. Runs in the background.
 
-Monitored services:
-  - Go Kernel (port 7778)
-  - Next.js Dashboard (port 7779)
-  - Marketing Agent (port 8084)
-  - Nginx (ports 80/443)
-  - PostgreSQL (port 5432)
-  - Redis (port 6379)
+Monitored workers:
+  - swarm_v7.py (5 workers, freellm-only code generation)
+  - bobbybookmarks_sync.py (hourly bookmark sync)
+  - trends_analyzer.py (6-hour trend analysis)
 """
 
 import subprocess
@@ -22,59 +18,58 @@ import os
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Any
 
-# Configuration
+WORKSPACE = Path(__file__).resolve().parent
+LOG_PATH = WORKSPACE / "data" / "watchdog.log"
 CHECK_INTERVAL = 60  # seconds between health checks
-LOG_PATH = Path("/var/log/hypernexus/watchdog.log")
-PID_FILE = Path("/var/run/hypernexus/watchdog.pid")
 
-# Services to monitor
-SERVICES = {
-    "go-kernel": {
-        "type": "systemd",
-        "unit": "tormentnexus-kernel",
+WORKERS = {
+    "swarm": {
+        "script": "swarm_v7.py",
+        "args": ["--forever"],
+        "log": "data/swarm_watchdog.log",
+        "type": "python",
+        "critical": True,
+        "pid_file": "data/swarm.pid",
+    },
+    # Core TormentNexus services (checked by port)
+    "freellm_proxy": {
+        "binary": "freellm.exe",
+        "port": 4000,
+        "type": "port",
+        "critical": True,
+        "cmd": ["../freellm/freellm.exe"],
+        "log": "data/freellm_proxy_watchdog.log",
+    },
+    "go_sidecar": {
+        "binary": "tormentnexus.exe",
         "port": 7778,
-        "health_url": "http://127.0.0.1:7778/health",
+        "type": "port",
         "critical": True,
-        "restart_delay": 5,
+        "cmd": ["cmd.exe", "/c", "start.bat"],
+        "log": "data/go_sidecar_watchdog.log",
     },
+
+
     "dashboard": {
-        "type": "systemd",
-        "unit": "tormentnexus-dashboard",
+        "binary": "node.exe",
         "port": 7779,
-        "health_url": "http://127.0.0.1:7779",
+        "type": "port",
         "critical": True,
-        "restart_delay": 10,
+        "cmd": ["cmd.exe", "/c", "start.bat"],
+        "log": "data/dashboard_watchdog.log",
     },
-    "marketing-agent": {
-        "type": "systemd",
-        "unit": "marketing-agent",
-        "port": 8084,
-        "health_url": "http://127.0.0.1:8084",
+    "lm_studio": {
+        "binary": "lm-studio.exe",
+        "port": 1234,
+        "type": "port",
         "critical": False,
-        "restart_delay": 5,
     },
-    "nginx": {
-        "type": "systemd",
-        "unit": "nginx",
-        "port": 80,
-        "critical": True,
-        "restart_delay": 2,
-    },
-    "postgresql": {
+    "go_sidecar_old": {
+        "binary": "tormentnexus.exe",
+        "port": 8080,
         "type": "port",
-        "port": 5432,
-        "critical": True,
-        "restart_cmd": ["systemctl", "start", "postgresql"],
-        "restart_delay": 5,
-    },
-    "redis": {
-        "type": "port",
-        "port": 6379,
-        "critical": True,
-        "restart_cmd": ["systemctl", "start", "redis-server"],
-        "restart_delay": 2,
+        "critical": False,
     },
 }
 
@@ -217,32 +212,79 @@ def get_service_status(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
         # Get PID
         try:
             result = subprocess.run(
-                ["systemctl", "show", config["unit"], "--property=MainPID"],
+                ["netstat", "-ano"],
                 capture_output=True,
                 text=True,
-                timeout=5,
+                timeout=10,
+                creationflags=subprocess.CREATE_NO_WINDOW,
             )
-            pid_str = result.stdout.strip().split("=")[-1]
-            if pid_str.isdigit() and int(pid_str) > 0:
-                status["pid"] = int(pid_str)
+            for line in result.stdout.split("\n"):
+                if f":{config['port']} " in line and "LISTENING" in line:
+                    pid = line.strip().split()[-1]
+                    if pid.isdigit():
+                        return [int(pid)]
+            return []
         except Exception:
-            pass
-
-    # Check health endpoint
-    if "health_url" in config:
-        status["health_ok"] = check_health_url(config["health_url"])
-
-    # Determine overall health
-    # Services are healthy if: port is open AND (health OK OR not configured)
-    # For systemd services, also check if unit is active
-    if config.get("type") == "systemd":
-        # For systemd services: healthy if port is open OR health is OK
-        # Don't require systemd to be active — services may run outside systemd
-        status["healthy"] = status["port_open"] or status["health_ok"]
+            return []
     else:
-        status["healthy"] = status["port_open"]
+        # FIRST: Check PID file — it's the authoritative source
+        pid_file = config.get("pid_file")
+        if pid_file:
+            pid_path = WORKSPACE / pid_file
+            if pid_path.exists():
+                try:
+                    stored_pid = int(pid_path.read_text().strip())
+                    # Verify the process is actually running and matches our script
+                    check = subprocess.run(
+                        ["tasklist", "/FI", f"PID eq {stored_pid}", "/FO", "CSV", "/NH"],
+                        capture_output=True, text=True, timeout=5,
+                        creationflags=subprocess.CREATE_NO_WINDOW,
+                    )
+                    if str(stored_pid) in check.stdout:
+                        return [stored_pid]
+                except (ValueError, OSError):
+                    pass
+                # Stale PID file — remove it
+                pid_path.unlink(missing_ok=True)
 
-    return status
+        # SECOND: Scan running processes, kill ALL duplicates, return the first
+        script_name = config["script"]
+        try:
+            result = subprocess.run(
+                [
+                    "wmic",
+                    "process",
+                    "where",
+                    'name="pythonw.exe" or name="python.exe"',
+                    "get",
+                    "ProcessId,CommandLine",
+                    "/format:csv",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+            pids = []
+            for line in result.stdout.split("\n"):
+                if script_name in line and "python" in line.lower():
+                    parts = line.strip().split(",")
+                    for part in parts:
+                        if part.strip().isdigit():
+                            pids.append(int(part.strip()))
+                            break
+            # Kill all but the first PID to prevent duplicates
+            if len(pids) > 1:
+                for extra in pids[1:]:
+                    try:
+                        subprocess.run(["taskkill", "/F", "/PID", str(extra)], capture_output=True, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW)
+                        log(f"{name}: killed zombie PID {extra}")
+                    except Exception:
+                        pass
+                return [pids[0]]
+            return pids
+        except Exception:
+            return []
 
 
 def free_port(port: int) -> None:
@@ -290,50 +332,40 @@ def restart_service(name: str, config: Dict[str, Any]) -> bool:
     restart_counts[name].append(now)
 
     try:
-        if config.get("type") == "systemd" and "unit" in config:
-            subprocess.run(
-                ["systemctl", "restart", config["unit"]],
-                capture_output=True,
-                timeout=30,
-            )
-        elif "restart_cmd" in config:
-            subprocess.run(
-                config["restart_cmd"],
-                capture_output=True,
-                timeout=30,
-            )
-        else:
-            logger.error(f"{name}: No restart method configured")
-            return False
+        cmd = [sys.executable, "-u", str(script_path)] + config["args"]
+        logfile = open(log_path, "a", buffering=1)
 
-        # Wait for service to come up
-        delay = config.get("restart_delay", 5)
-        time.sleep(delay)
+        proc = subprocess.Popen(
+            cmd,
+            stdout=logfile,
+            stderr=subprocess.STDOUT,
+            cwd=str(WORKSPACE),
+            creationflags=subprocess.CREATE_NO_WINDOW
+            | subprocess.CREATE_NEW_PROCESS_GROUP
+            | subprocess.DETACHED_PROCESS,
+        )
 
-        # Verify it's running
-        status = get_service_status(name, config)
-        if status["healthy"]:
-            logger.info(f"{name}: Restart successful")
-            return True
-        else:
-            logger.error(f"{name}: Restart failed - service still unhealthy")
-            return False
+        log(f"Started {name} (PID {proc.pid})")
 
+        # Write PID file if configured
+        pid_file = config.get("pid_file")
+        if pid_file:
+            pid_path = WORKSPACE / pid_file
+            with open(pid_path, "w") as f:
+                f.write(str(proc.pid))
+
+        return proc.pid
     except Exception as e:
-        logger.error(f"{name}: Restart exception: {e}")
-        return False
+        log(f"Failed to start {name}: {e}")
+        return None
 
 
-def send_alert(message: str, critical: bool = False):
-    """Send alert (logs for now, could add webhook/email later)."""
-    level = "CRITICAL" if critical else "ALERT"
-    logger.log(level, f"🔔 {message}")
+def check_and_repair():
+    """Check all workers and restart any that died."""
+    all_ok = True
 
-    # TODO: Add webhook/email alerts
-    # if critical:
-    #     webhook_url = os.environ.get("WATCHDOG_WEBHOOK_URL")
-    #     if webhook_url:
-    #         subprocess.run(["curl", "-s", "-X", "POST", webhook_url, ...])
+    for name, config in WORKERS.items():
+        pids = find_process(name, config)
 
 
 def check_all_services():
@@ -363,26 +395,49 @@ def check_all_services():
                     send_alert(
                         f"Critical service {name} is down and restart failed!",
                         critical=True,
+        if pids:
+            # If more than one, kill duplicates — keep the first one
+            if len(pids) > 1:
+                for extra in pids[1:]:
+                    try:
+                        subprocess.run(["taskkill", "/F", "/PID", str(extra)], capture_output=True, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW)
+                        log(f"{name}: killed duplicate PID {extra}", "WARN")
+                    except Exception:
+                        pass
+            log(f"{name}: OK (PID {pids[0]})")
+        else:
+            log(f"{name}: DOWN — restarting...")
+            all_ok = False
+            if config.get("type") == "port":
+                if "cmd" in config:
+                    try:
+                        cmd = config["cmd"]
+                        log_path = str(WORKSPACE / config.get("log", "data/port_service.log"))
+                        logfile = open(log_path, "a", buffering=1)
+                        proc = subprocess.Popen(
+                            cmd,
+                            stdout=logfile,
+                            stderr=subprocess.STDOUT,
+                            cwd=str(WORKSPACE),
+                            creationflags=subprocess.CREATE_NO_WINDOW
+                            | subprocess.CREATE_NEW_PROCESS_GROUP
+                            | subprocess.DETACHED_PROCESS,
+                        )
+                        log(f"{name}: started successfully via watchdog (PID {proc.pid})")
+                    except Exception as e:
+                        log(f"{name}: FAILED to start port-based service: {e}")
+                else:
+                    log(
+                        f"{name} is a port-based service — cannot auto-restart. Check manually."
                     )
             else:
-                logger.info(f"{name}: Non-critical service down, not auto-restarting")
-        else:
-            logger.info(f"{name}: OK (pid={status['pid']})")
+                pid = start_worker(name, config)
+                if pid:
+                    log(f"{name}: restarted successfully (PID {pid})")
+                else:
+                    log(f"{name}: FAILED to restart")
 
-    return results, issues
-
-
-def write_pid_file():
-    """Write PID file for systemd."""
-    PID_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PID_FILE.write_text(str(os.getpid()))
-
-
-def cleanup(signum, frame):
-    """Clean up on exit."""
-    logger.info("Watchdog shutting down")
-    PID_FILE.unlink(missing_ok=True)
-    sys.exit(0)
+    return all_ok
 
 
 def acquire_single_instance_lock() -> None:
@@ -412,44 +467,61 @@ def main() -> None:
     """Main watchdog loop."""
     signal.signal(signal.SIGTERM, cleanup)
     signal.signal(signal.SIGINT, cleanup)
+def main():
+    log("=" * 60)
+    log("TORMENTNEXUS WATCHDOG STARTED")
+    log(f"Monitoring {len(WORKERS)} workers")
+    log(f"Check interval: {CHECK_INTERVAL}s")
+    log("=" * 60)
 
-    write_pid_file()
-
-    logger.info("=" * 60)
-    logger.info("HYPERNEXUS WATCHDOG STARTED")
-    logger.info(f"Monitoring {len(SERVICES)} services")
-    logger.info(f"Check interval: {CHECK_INTERVAL}s")
-    logger.info(f"Log: {LOG_PATH}")
-    logger.info("=" * 60)
-
-    # Initial check
-    results, issues = check_all_services()
-    if issues:
-        logger.warn(
-            f"Initial check found {len(issues)} unhealthy services: {', '.join(issues)}"
-        )
-    else:
-        logger.info("All services healthy on startup")
+    # Initial startup: start all workers
+    for name, config in WORKERS.items():
+        pids = find_process(name, config)
+        if not pids:
+            if config.get("type") == "port" and "cmd" in config:
+                log(f"Starting port service {name} for first time...")
+                try:
+                    cmd = config["cmd"]
+                    log_path = str(WORKSPACE / config.get("log", "data/port_service.log"))
+                    logfile = open(log_path, "a", buffering=1)
+                    proc = subprocess.Popen(
+                        cmd,
+                        stdout=logfile,
+                        stderr=subprocess.STDOUT,
+                        cwd=str(WORKSPACE),
+                        creationflags=subprocess.CREATE_NO_WINDOW
+                        | subprocess.CREATE_NEW_PROCESS_GROUP
+                        | subprocess.DETACHED_PROCESS,
+                    )
+                    log(f"{name}: started successfully via startup (PID {proc.pid})")
+                except Exception as e:
+                    log(f"{name}: FAILED to start port-based service on startup: {e}")
+            elif config.get("type") == "port":
+                log(f"{name}: port {config['port']} not listening — check manually")
+            else:
+                log(f"Starting script {name} for first time...")
+                start_worker(name, config)
+        else:
+            log(f"{name} already running (PID {'/'.join(str(p) for p in pids)})")
 
     cycles = 0
     while True:
         cycles += 1
-        time.sleep(CHECK_INTERVAL)
 
-        logger.info(f"--- Health check #{cycles} ---")
-        results, issues = check_all_services()
+        log(f"--- Health check #{cycles} ---")
+        all_ok = check_and_repair()
 
-        if issues:
-            logger.warn(f"Found {len(issues)} unhealthy services: {', '.join(issues)}")
+        if all_ok:
+            log("All workers healthy")
         else:
-            logger.info("All services healthy")
+            log("Some workers were repaired")
 
-        # Log summary every 100 cycles (~1.7 hours)
-        if cycles % 100 == 0:
-            healthy_count = sum(1 for s in results.values() if s["healthy"])
-            logger.info(
-                f"Summary: {healthy_count}/{len(SERVICES)} healthy after {cycles} cycles"
-            )
+        # Rotate log every 1000 checks (~16.6 hours)
+        if cycles % 1000 == 0:
+            log(f"Watchdog running for {cycles * CHECK_INTERVAL / 3600:.1f} hours")
+            log(f"Last check: {datetime.now().isoformat()}")
+
+        time.sleep(CHECK_INTERVAL)
 
 
 if __name__ == "__main__":

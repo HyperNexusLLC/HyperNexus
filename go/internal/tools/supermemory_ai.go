@@ -259,6 +259,8 @@ func HandleSearchMemory(ctx context.Context, args map[string]interface{}) (ToolR
 	categoryFilter, _ := getString(args, "category")
 	includeCold, _ := getBool(args, "include_cold")
 
+	// Empty query returns recent memories (schema contract) — the FTS path
+	// returns nothing for an empty term.
 	if query == "" {
 		recs, listErr := GlobalVectorStore.ListVault(ctx, limit+offset)
 		if listErr != nil {
@@ -294,6 +296,7 @@ func HandleSearchMemory(ctx context.Context, args map[string]interface{}) (ToolR
 		return ok(sb.String())
 	}
 
+	// Use FTS search via the memory store
 	db := GlobalVectorStore.DB()
 	ftsSearcher, ftsErr := memorystore.NewFTSMemorySearch(db)
 	if ftsErr != nil {
@@ -462,10 +465,13 @@ func HandleDeleteMemory(ctx context.Context, args map[string]interface{}) (ToolR
 		return err("vector store not initialized")
 	}
 
+	db := GlobalVectorStore.DB()
 	delErr := GlobalVectorStore.DeleteMemory(ctx, id)
 	if delErr != nil {
 		return err(fmt.Sprintf("delete failed: %v", delErr))
 	}
+	_ = db // rows + caches already handled by DeleteMemory
+	// (vec + fts cleanup included in DeleteMemory)
 
 	return ok(fmt.Sprintf("Memory %s deleted", id))
 }

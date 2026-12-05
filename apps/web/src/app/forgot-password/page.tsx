@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { motion } from 'framer-motion';
 
 import { Button, Input } from '@hypernexus/ui';
+import { Button, Input } from '@tormentnexus/ui';
 
 export default function ForgotPasswordPage() {
     const [email, setEmail] = useState('');

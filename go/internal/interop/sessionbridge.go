@@ -12,10 +12,13 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/lockfile"
 )
 
 // sharedTRPCClient returns a singleton HTTP client with connection pooling
-// tuned for concurrent upstream calls to an external tRPC control plane.
+// tuned for concurrent upstream calls to the TypeScript control plane.
 var sharedClientOnce sync.Once
 var sharedClientInst *http.Client
 
@@ -35,31 +38,60 @@ func sharedTRPCClient() *http.Client {
 	return sharedClientInst
 }
 
+var defaultTRPCBases = []string{
+	"http://127.0.0.1:7787/trpc",
+	"http://127.0.0.1:7779/trpc",
+	"http://127.0.0.1:4000/trpc",
+	"http://127.0.0.1:3847/trpc",
+}
+
+func DefaultTRPCBasesFromDiscovery() []string {
+	sd := config.DefaultServiceDiscovery()
+	if len(sd.TRPCUpstreamURLs) > 0 {
+		return sd.TRPCUpstreamURLs
+	}
+	return defaultTRPCBases
+}
+
 type UpstreamCallResult struct {
 	BaseURL string          `json:"baseUrl"`
 	Data    json.RawMessage `json:"data"`
 }
 
 // ResolveTRPCBases returns the ordered list of tRPC upstream base URLs.
-// The legacy TypeScript control plane (hypernexus-core) was decommissioned at
-// v1.0.0-alpha.251. The Go kernel is now the sole control plane. Upstream
-// calls only happen when HYPERNEXUS_TRPC_UPSTREAM is explicitly set to an
-// external tRPC service.
-func ResolveTRPCBases(_ string) []string {
+// If HYPERNEXUS_TRPC_UPSTREAM is set, it is used exclusively (no lockfile or defaults).
+// Otherwise, lockfile-recorded base is tried first, then discovery defaults.
+func ResolveTRPCBases(mainLockPath string) []string {
 	configured := strings.TrimSpace(os.Getenv("HYPERNEXUS_TRPC_UPSTREAM"))
 	if configured != "" {
+		// When explicit upstream is set, use it exclusively —
+		// this prevents tests from accidentally hitting real servers.
 		return []string{configured}
 	}
-	// No implicit upstreams — the Go kernel is the control plane.
-	return nil
+
+	bases := make([]string, 0, len(DefaultTRPCBasesFromDiscovery())+2)
+	if lockedBase := resolveLockedTRPCBase(mainLockPath); lockedBase != "" {
+		bases = append(bases, lockedBase)
+	}
+	bases = append(bases, DefaultTRPCBasesFromDiscovery()...)
+
+	seen := map[string]struct{}{}
+	normalized := make([]string, 0, len(bases))
+	for _, base := range bases {
+		base = strings.TrimSpace(strings.TrimRight(base, "/"))
+		if base == "" {
+			continue
+		}
+		if _, ok := seen[base]; ok {
+			continue
+		}
+		seen[base] = struct{}{}
+		normalized = append(normalized, base)
+	}
+	return normalized
 }
 
 func CallTRPCProcedure(ctx context.Context, mainLockPath string, procedure string, payload any) (UpstreamCallResult, error) {
-	bases := ResolveTRPCBases(mainLockPath)
-	if len(bases) == 0 {
-		return UpstreamCallResult{}, fmt.Errorf("no tRPC upstream configured (set HYPERNEXUS_TRPC_UPSTREAM to enable)")
-	}
-
 	var requestBody []byte
 	var err error
 	if payload == nil {
@@ -70,28 +102,26 @@ func CallTRPCProcedure(ctx context.Context, mainLockPath string, procedure strin
 			return UpstreamCallResult{}, err
 		}
 	}
-
+	
 	var lastErr error
 	client := sharedTRPCClient()
 
-	// When HYPERNEXUS_TRPC_UPSTREAM is set (exclusive mode), skip the cache
-	// and use only the configured base. This prevents tests from accidentally
-	// hitting real servers via a stale cached working base.
-	exclusiveMode := strings.TrimSpace(os.Getenv("HYPERNEXUS_TRPC_UPSTREAM")) != ""
+	bases := ResolveTRPCBases(mainLockPath)
+	if len(bases) == 0 {
+		return UpstreamCallResult{}, fmt.Errorf("no TypeScript control-plane upstreams available")
+	}
 
 	// If we have a cached working base, try it first (fast path)
-	if !exclusiveMode {
-		if cached := GetWorkingBase(); cached != "" {
-			procPath := strings.TrimLeft(procedure, "/")
-			targetBase := strings.TrimRight(cached, "/") + "/" + procPath
-			result, tryErr := callTRPCOnce(ctx, client, targetBase, requestBody)
-			if tryErr == nil {
-				result.BaseURL = cached
-				return result, nil
-			}
-			// Cache miss - base went stale, clear it
-			SetWorkingBase("")
+	if cached := GetWorkingBase(); cached != "" {
+		procPath := strings.TrimLeft(procedure, "/")
+		targetBase := strings.TrimRight(cached, "/") + "/" + procPath
+		result, tryErr := callTRPCOnce(ctx, client, targetBase, requestBody)
+		if tryErr == nil {
+			result.BaseURL = cached
+			return result, nil
 		}
+		// Cache miss - base went stale, clear it
+		SetWorkingBase("")
 	}
 
 	// Race all remaining bases in parallel
@@ -115,9 +145,7 @@ func CallTRPCProcedure(ctx context.Context, mainLockPath string, procedure strin
 		br := <-ch
 		remaining--
 		if br.err == nil {
-			if !exclusiveMode {
-				SetWorkingBase(br.base)
-			}
+			SetWorkingBase(br.base)
 			br.result.BaseURL = br.base
 			// Drain remaining
 			go func() {
@@ -132,7 +160,7 @@ func CallTRPCProcedure(ctx context.Context, mainLockPath string, procedure strin
 	}
 
 	if lastErr == nil {
-		lastErr = fmt.Errorf("no tRPC upstream available")
+		lastErr = fmt.Errorf("no TypeScript control-plane upstreams available")
 	}
 	return UpstreamCallResult{}, lastErr
 }
@@ -183,6 +211,19 @@ func callTRPCOnce(ctx context.Context, client *http.Client, targetBase string, r
 		return UpstreamCallResult{}, extractErr
 	}
 	return UpstreamCallResult{Data: data}, nil
+}
+
+func resolveLockedTRPCBase(mainLockPath string) string {
+	record, err := lockfile.Read(mainLockPath)
+	if err != nil || record.Port <= 0 {
+		return ""
+	}
+	host := strings.TrimSpace(record.Host)
+	switch host {
+	case "", "0.0.0.0", "::", "[::]":
+		host = "127.0.0.1"
+	}
+	return fmt.Sprintf("http://%s:%d/trpc", host, record.Port)
 }
 
 func extractTRPCData(body []byte) (json.RawMessage, error) {

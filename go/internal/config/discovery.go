@@ -8,15 +8,17 @@ import (
 )
 
 // ServiceDiscovery holds resolved endpoints for all HyperNexus services.
+// This replaces hardcoded ports with a centralized, environment-driven configuration.
 type ServiceDiscovery struct {
 	// KernelPort is the port the Go control plane listens on.
 	KernelPort int
 
-	// TRPCUpstreamURLs are the tRPC endpoints for an external TypeScript
-	// control plane. Empty by default — the Go kernel is the sole control
-	// plane since the legacy hypernexus-core decommission at v1.0.0-alpha.251.
-	// Set HYPERNEXUS_TRPC_UPSTREAM to enable upstream calls.
+	// TRPCUpstreamURLs are the tRPC endpoints for the TypeScript core,
+	// tried in order until one responds.
 	TRPCUpstreamURLs []string
+
+	// BridgePort is the WebSocket/SSE bridge port for the TypeScript core.
+	BridgePort int
 
 	// DashboardPort is the Next.js web dashboard port.
 	DashboardPort int
@@ -26,13 +28,18 @@ type ServiceDiscovery struct {
 }
 
 // DefaultServiceDiscovery returns the standard HyperNexus service topology.
-// Production runs the Go kernel on 7778 and the Next.js dashboard on 7779.
 func DefaultServiceDiscovery() ServiceDiscovery {
 	sd := ServiceDiscovery{
-		KernelPort:       7778,
-		TRPCUpstreamURLs: nil,
-		DashboardPort:    7779,
-		DashboardHost:    "localhost",
+		KernelPort: 4300,
+		TRPCUpstreamURLs: []string{
+			"http://127.0.0.1:7787/trpc",
+			"http://127.0.0.1:7779/trpc",
+			"http://127.0.0.1:4000/trpc",
+			"http://127.0.0.1:3847/trpc",
+		},
+		BridgePort:    3001,
+		DashboardPort: 3000,
+		DashboardHost: "localhost",
 	}
 
 	// Override from environment variables
@@ -42,14 +49,18 @@ func DefaultServiceDiscovery() ServiceDiscovery {
 		}
 	}
 
-	// External tRPC upstream — opt-in only. The legacy TypeScript control
-	// plane (hypernexus-core) was decommissioned at v1.0.0-alpha.251.
 	if v := strings.TrimSpace(os.Getenv("HYPERNEXUS_TRPC_UPSTREAM")); v != "" {
-		sd.TRPCUpstreamURLs = append(sd.TRPCUpstreamURLs, v)
+		sd.TRPCUpstreamURLs = append([]string{v}, sd.TRPCUpstreamURLs...)
 	}
 	if v := strings.TrimSpace(os.Getenv("HYPERNEXUS_TRPC_PORT")); v != "" {
 		if p, err := strconv.Atoi(v); err == nil && p > 0 {
-			sd.TRPCUpstreamURLs = append(sd.TRPCUpstreamURLs, fmt.Sprintf("http://127.0.0.1:%d/trpc", p))
+			sd.TRPCUpstreamURLs = append([]string{fmt.Sprintf("http://127.0.0.1:%d/trpc", p)}, sd.TRPCUpstreamURLs...)
+		}
+	}
+
+	if v := os.Getenv("HYPERNEXUS_BRIDGE_PORT"); v != "" {
+		if p, err := strconv.Atoi(v); err == nil && p > 0 {
+			sd.BridgePort = p
 		}
 	}
 
@@ -63,6 +74,7 @@ func DefaultServiceDiscovery() ServiceDiscovery {
 		sd.DashboardHost = v
 	}
 
+	// Deduplicate tRPC URLs
 	sd.TRPCUpstreamURLs = dedupStrings(sd.TRPCUpstreamURLs)
 
 	return sd
@@ -73,7 +85,12 @@ func (sd ServiceDiscovery) DashboardBaseURL() string {
 	return "http://" + sd.DashboardHost + ":" + strconv.Itoa(sd.DashboardPort)
 }
 
-// KernelBaseURL returns the fully qualified Go kernel URL.
+// BridgeBaseURL returns the fully qualified bridge URL.
+func (sd ServiceDiscovery) BridgeBaseURL() string {
+	return "http://127.0.0.1:" + strconv.Itoa(sd.BridgePort)
+}
+
+// KernelBaseURL returns the fully qualified TN Kernel URL.
 func (sd ServiceDiscovery) KernelBaseURL() string {
 	return "http://127.0.0.1:" + strconv.Itoa(sd.KernelPort)
 }

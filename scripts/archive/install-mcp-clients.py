@@ -44,6 +44,7 @@ DICT_CONFIGS = {
     "Codex Desktop": HOME / ".codex" / "mcp.json",
     "Chrome Extension": HOME / ".chrome-mcp-extensions" / "mcp.json",
     "Firefox Extension": HOME / ".firefox-mcp-extensions" / "mcp.json",
+    "Codex Desktop": HOME / ".codex" / "mcp.json"
 }
 
 # Array-based MCP config files (e.g. Continue)
@@ -202,5 +203,17 @@ for target_file in candidate_files:
             print(f"[Installer] local {target_file.relative_to(cwd)} already contains instructions.")
     except Exception as e:
         print(f"[Installer] FAILED to inject into local {target_file.relative_to(cwd)}: {e}")
+for f_name in instruction_files:
+    target_file = REPO_ROOT / f_name
+    if target_file.exists():
+        try:
+            content = target_file.read_text(encoding="utf-8")
+            if INJECTION_MARKER not in content:
+                target_file.write_text(INJECTION_BLOCK + content, encoding="utf-8")
+                print(f"[Installer] Injected tool instructions into local {f_name}")
+            else:
+                print(f"[Installer] local {f_name} already contains instructions.")
+        except Exception as e:
+            print(f"[Installer] FAILED to inject into local {f_name}: {e}")
 
 print("\n--- MCP Client Installation Complete! ---")
