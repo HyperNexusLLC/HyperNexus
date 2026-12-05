@@ -17,6 +17,7 @@ import {
 	ScrollArea,
 	KnowledgeGraph,
 } from "@hypernexus/ui";
+} from "@tormentnexus/ui";
 import {
 	Loader2,
 	Brain,
@@ -540,6 +541,7 @@ export default function CognitiveBrainDashboard() {
 				}
 			}
 			setHydrationError("Hydration failed — could not reach TN Kernel");
+			setHydrationError("Hydration failed — could not reach Go sidecar");
 		} finally {
 			setHydrating(false);
 		}
@@ -2239,6 +2241,7 @@ export default function CognitiveBrainDashboard() {
 								<CardContent className="p-0 pt-2 space-y-4">
 									<p className="text-sm text-zinc-400">
 										Bootstrap the TN Kernel context store with essential
+										Bootstrap the Go sidecar context store with essential
 										project knowledge for autonomous operation.
 									</p>
 

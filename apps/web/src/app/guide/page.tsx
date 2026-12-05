@@ -9,6 +9,7 @@ export default function GuidePage() {
             <header className="bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 px-6 py-4">
                 <div className="max-w-4xl mx-auto flex items-center justify-between">
                     <h1 className="text-2xl font-bold text-zinc-900 dark:text-white">📚 {productBrand.name} User Guide</h1>
+                    <h1 className="text-2xl font-bold text-zinc-900 dark:text-white">📚 TormentNexus User Guide</h1>
                     <Link href="/" className="text-sm text-blue-500 hover:text-blue-400">← Dashboard</Link>
                 </div>
             </header>

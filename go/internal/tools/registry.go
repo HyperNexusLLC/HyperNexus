@@ -106,6 +106,7 @@ func NewRegistry() *Registry {
 	r.Register("delete_memory", HandleDeleteMemory)
 	r.Register("memory_stats", HandleMemoryStats)
 	// Core memory scratchpad tools â€” Letta-style key/value store backed by GlobalVectorStore
+	// Core memory scratchpad tools — Letta-style key/value store backed by GlobalVectorStore
 	r.Register("memory_scratchpad_get", HandleScratchpadGet)
 	r.Register("memory_scratchpad_set", HandleScratchpadSet)
 	r.Register("memory_scratchpad_append", HandleScratchpadAppend)

@@ -1563,6 +1563,7 @@ describe('DashboardHomeView', () => {
     );
 
     expect(html).toContain(productBrand.name.toUpperCase());
+    expect(html).toContain('TORMENTNEXUS');
     expect(html).toContain('Mission Control');
     expect(html).toContain('Cognitive Memory Engines');
     expect(html).toContain('Native Go MCP Orchestration');

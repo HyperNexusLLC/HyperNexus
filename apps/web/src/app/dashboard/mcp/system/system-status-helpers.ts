@@ -77,6 +77,93 @@ export interface SystemStartupStatusInput {
 			verifiedToolCount?: number;
 		};
 	};
+    status?: string;
+    ready?: boolean;
+    uptime?: number;
+    summary?: string;
+    runtime?: {
+        nodeEnv?: string | null;
+        platform?: string | null;
+        version?: string | null;
+    };
+    checks?: {
+        mcpAggregator?: {
+            ready?: boolean;
+            liveReady?: boolean;
+            residentReady?: boolean;
+            connectedCount?: number;
+            residentConnectedCount?: number;
+            warmingServerCount?: number;
+            failedWarmupServerCount?: number;
+            persistedServerCount?: number;
+            persistedToolCount?: number;
+            configuredServerCount?: number;
+            advertisedServerCount?: number;
+            advertisedToolCount?: number;
+            advertisedAlwaysOnServerCount?: number;
+            advertisedAlwaysOnToolCount?: number;
+            inventoryReady?: boolean;
+            warmupInProgress?: boolean;
+        };
+        configSync?: {
+            ready?: boolean;
+            status?: {
+                inProgress?: boolean;
+                lastServerCount?: number;
+                lastToolCount?: number;
+            } | null;
+        };
+        sessionSupervisor?: {
+            ready?: boolean;
+            sessionCount?: number;
+            restore?: {
+                restoredSessionCount?: number;
+                autoResumeCount?: number;
+            } | null;
+        };
+        memory?: {
+            ready?: boolean;
+            initialized?: boolean;
+            claudeMem?: {
+                ready?: boolean;
+                enabled?: boolean;
+                storeExists?: boolean;
+                storePath?: string | null;
+                totalEntries?: number;
+                sectionCount?: number;
+                defaultSectionCount?: number;
+                presentDefaultSectionCount?: number;
+                missingSections?: string[];
+                lastUpdatedAt?: string | null;
+            };
+            tormentnexus?: {
+                ready?: boolean;
+                enabled?: boolean;
+                storeExists?: boolean;
+                storePath?: string | null;
+                totalEntries?: number;
+                sectionCount?: number;
+                defaultSectionCount?: number;
+                presentDefaultSectionCount?: number;
+                missingSections?: string[];
+                lastUpdatedAt?: string | null;
+            };
+        };
+        extensionBridge?: {
+            ready?: boolean;
+            acceptingConnections?: boolean;
+            clientCount?: number;
+            hasConnectedClients?: boolean;
+        };
+        executionEnvironment?: {
+            ready?: boolean;
+            preferredShellLabel?: string | null;
+            shellCount?: number;
+            verifiedShellCount?: number;
+            toolCount?: number;
+            verifiedToolCount?: number;
+        };
+    };
 }
 
 export interface SystemStartupCheckRow {

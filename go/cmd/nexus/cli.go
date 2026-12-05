@@ -34,6 +34,11 @@ func cmdStart(args []string) int {
 	}
 
 	fmt.Printf("[CLI] %s v%s\n", buildinfo.ProductName(), buildinfo.Version)
+		fmt.Println("[CLI] No Go binary found. Build with: cd go && go build -o hypernexus.exe ./cmd/hypernexus")
+		return 1
+	}
+
+	fmt.Printf("[CLI] HyperNexus v%s\n", buildinfo.Version)
 	fmt.Printf("[CLI] Workspace: %s\n", workspaceRoot)
 	fmt.Printf("[CLI] Go binary: %s\n", goBinary)
 
@@ -196,6 +201,9 @@ func findGoBinary(workspaceRoot string) string {
 		filepath.Join(workspaceRoot, "bin", name),
 		filepath.Join(workspaceRoot, "go", name),
 		filepath.Join(workspaceRoot, "bin", "nexus"+suffix),
+		filepath.Join(workspaceRoot, "hypernexus.exe"),
+		filepath.Join(workspaceRoot, "bin", "hypernexus.exe"),
+		filepath.Join(workspaceRoot, "go", "hypernexus.exe"),
 	}
 	for _, c := range candidates {
 		if _, err := os.Stat(c); err == nil {

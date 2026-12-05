@@ -2,12 +2,70 @@ import Link from "next/link";
 import { useHealerStream, WorkflowVisualizer } from "@hypernexus/ui";
 import { trpc } from "../../utils/trpc";
 import { useState, useEffect, useCallback } from "react";
+import {
+	getGroupedStartupBlockingReasons,
+	getPrioritizedStartupBlockingReasons,
+	getStartupBlockingReasonActions,
+	getStartupBlockingReasonGroupImpactedChecks,
+	getStartupBlockingReasonGroupPrimaryReason,
+	getStartupBlockingReasonGroupPriorityCounts,
+	getStartupBlockingReasonGroupSeverity,
+	getStartupBlockingReasonGroupTopAction,
+	getStartupBlockingReasonPriorityCounts,
+	getStartupBlockingReasonPriorityLabel,
+	getStartupBlockingReasonPriorityTone,
+	getStartupBlockingReasons,
+} from "./dashboard-startup-blocking";
+import { trpc } from "../../utils/trpc";
+import { useState } from "react";
 import ProviderAuthBillingMatrix from "./billing/view";
-import ResearchPage from "./research/view";
 import CommandDashboard from "./command/view";
-import ManualPage from "./manual/view";
-import CloudOrchestratorDashboardPage from "./cloud-orchestrator/view";
-import SettingsDashboard from "./settings/view";
+// High-value views consolidated into single-page dashboard
+import dynamic from "next/dynamic";
+import { DashboardConsolidatedSections } from "./dashboard-consolidated-sections";
+import { CrossSessionBusPanel } from "./cross-session-bus-panel";
+import { DashboardMissionControlHeader } from "./dashboard-mission-control-header";
+
+// Below-fold sections are code-split with next/dynamic so the initial bundle
+// only parses Mission Control + consolidated sections; each chunk loads on
+// first render (anchors still resolve once mounted, sections render in order).
+const sectionLoading = () => (
+	<div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-6 text-xs text-slate-500">
+		Loading section…
+	</div>
+);
+const DashboardIntegrationsSection = dynamic(
+	() => import("./dashboard-integrations-section").then((m) => m.DashboardIntegrationsSection),
+	{ loading: sectionLoading },
+);
+const DashboardMemorySection = dynamic(
+	() => import("./dashboard-memory-section").then((m) => m.DashboardMemorySection),
+	{ loading: sectionLoading },
+);
+const DashboardMcpSection = dynamic(
+	() => import("./dashboard-mcp-section").then((m) => m.DashboardMcpSection),
+	{ loading: sectionLoading },
+);
+const DashboardResearchWorkflowsSection = dynamic(
+	() => import("./dashboard-research-workflows-section").then((m) => m.DashboardResearchWorkflowsSection),
+	{ loading: sectionLoading },
+);
+const DashboardGovernanceSecuritySection = dynamic(
+	() => import("./dashboard-governance-security-section").then((m) => m.DashboardGovernanceSecuritySection),
+	{ loading: sectionLoading },
+);
+const DashboardSystemRecoverySection = dynamic(
+	() => import("./dashboard-system-recovery-section").then((m) => m.DashboardSystemRecoverySection),
+	{ loading: sectionLoading },
+);
+const DashboardPromptsDeploymentsSection = dynamic(
+	() => import("./dashboard-prompts-deployments-section").then((m) => m.DashboardPromptsDeploymentsSection),
+	{ loading: sectionLoading },
+);
+const DashboardWorkflowOrchestrationSection = dynamic(
+	() => import("./dashboard-workflow-orchestration-section").then((m) => m.DashboardWorkflowOrchestrationSection),
+	{ loading: sectionLoading },
+);
 
 export interface DashboardStatusSummary {
 	initialized: boolean;
@@ -382,6 +440,313 @@ const DEFAULT_DASHBOARD_STARTUP_CHECKS: DashboardStartupChecks = {
 		notes: [],
 	},
 };
+    initialized: boolean;
+    serverCount: number;
+    toolCount: number;
+    connectedCount: number;
+}
+
+export interface DashboardStartupStatus {
+    status: string;
+    ready: boolean;
+    uptime: number;
+    summary?: string;
+    blockingReasons?: Array<{
+        code: string;
+        detail: string;
+    }>;
+    runtime?: {
+        nodeEnv?: string | null;
+        platform?: string | null;
+        version?: string | null;
+    };
+    checks: {
+        mcpAggregator: {
+            ready: boolean;
+            liveReady?: boolean;
+            residentReady?: boolean;
+            serverCount: number;
+            connectedCount?: number;
+            residentConnectedCount?: number;
+            warmingServerCount?: number;
+            failedWarmupServerCount?: number;
+            initialization: {
+                inProgress: boolean;
+                initialized: boolean;
+                lastStartedAt?: number;
+                lastCompletedAt?: number;
+                lastSuccessAt?: number;
+                lastError?: string;
+                connectedClientCount: number;
+                configuredServerCount: number;
+            } | null;
+            persistedServerCount: number;
+            persistedToolCount: number;
+            configuredServerCount?: number;
+            advertisedServerCount?: number;
+            advertisedToolCount?: number;
+            advertisedAlwaysOnServerCount?: number;
+            advertisedAlwaysOnToolCount?: number;
+            inventoryReady: boolean;
+            inventorySource?: 'database' | 'config' | 'empty';
+            inventorySnapshotUpdatedAt?: string | null;
+            warmupInProgress?: boolean;
+        };
+        configSync: {
+            ready: boolean;
+            status: {
+                inProgress: boolean;
+                lastStartedAt?: number;
+                lastCompletedAt?: number;
+                lastSuccessAt?: number;
+                lastError?: string;
+                lastServerCount: number;
+                lastToolCount: number;
+            } | null;
+        };
+        memory: {
+            ready: boolean;
+            initialized: boolean;
+            agentMemory: boolean;
+            claudeMem?: {
+                ready?: boolean;
+                enabled?: boolean;
+                storeExists?: boolean;
+                storePath?: string | null;
+                totalEntries?: number;
+                sectionCount?: number;
+                defaultSectionCount?: number;
+                presentDefaultSectionCount?: number;
+                missingSections?: string[];
+                lastUpdatedAt?: string | null;
+            };
+            tormentnexus?: {
+                ready?: boolean;
+                enabled?: boolean;
+                storeExists?: boolean;
+                storePath?: string | null;
+                totalEntries?: number;
+                sectionCount?: number;
+                defaultSectionCount?: number;
+                presentDefaultSectionCount?: number;
+                missingSections?: string[];
+                lastUpdatedAt?: string | null;
+            };
+        };
+        browser: {
+            ready: boolean;
+            active: boolean;
+            pageCount: number;
+        };
+        sessionSupervisor: {
+            ready: boolean;
+            sessionCount: number;
+            restore: {
+                lastRestoreAt?: number;
+                restoredSessionCount: number;
+                autoResumeCount: number;
+            } | null;
+        };
+        extensionBridge: {
+            ready: boolean;
+            acceptingConnections?: boolean;
+            clientCount: number;
+            hasConnectedClients?: boolean;
+        };
+        executionEnvironment: {
+            ready: boolean;
+            preferredShellId?: string | null;
+            preferredShellLabel?: string | null;
+            shellCount: number;
+            verifiedShellCount: number;
+            toolCount: number;
+            verifiedToolCount: number;
+            harnessCount: number;
+            verifiedHarnessCount: number;
+            supportsPowerShell: boolean;
+            supportsPosixShell: boolean;
+            notes?: string[];
+        };
+    };
+}
+
+export interface DashboardServerSummary {
+    name: string;
+    status: string;
+    toolCount: number;
+    config: {
+        command: string;
+        args: string[];
+        env: string[];
+    };
+}
+
+export interface DashboardTrafficSummary {
+    server: string;
+    method: string;
+    paramsSummary: string;
+    latencyMs: number;
+    success: boolean;
+    timestamp: number;
+    toolName?: string;
+    error?: string;
+}
+
+export interface DashboardProviderSummary {
+    provider: string;
+    name: string;
+    configured: boolean;
+    authenticated?: boolean;
+    authMethod?: string;
+    tier: string;
+    limit: number | null;
+    used: number;
+    remaining: number | null;
+    resetDate?: string | null;
+    rateLimitRpm?: number | null;
+    availability?: string;
+    lastError?: string | null;
+}
+
+export interface DashboardFallbackSummary {
+    priority: number;
+    provider: string;
+    model?: string;
+    reason: string;
+}
+
+export interface DashboardSessionLogSummary {
+    timestamp: number;
+    stream: 'stdout' | 'stderr' | 'system';
+    message: string;
+}
+
+export interface DashboardSessionSummary {
+    id: string;
+    name: string;
+    cliType: string;
+    workingDirectory: string;
+    worktreePath?: string;
+    autoRestart?: boolean;
+    status: 'created' | 'starting' | 'running' | 'stopping' | 'stopped' | 'restarting' | 'error';
+    restartCount: number;
+    maxRestartAttempts: number;
+    scheduledRestartAt?: number;
+    lastActivityAt: number;
+    lastError?: string;
+    logs: DashboardSessionLogSummary[];
+}
+
+export interface DashboardHealerSummary {
+    activePathogens: number;
+    resolvedCount: number;
+    successRate: number;
+    lastHealTime: string | null;
+    vaultRecordCount: number;
+    isLive: boolean;
+}
+
+export interface DashboardInstallSurfaceArtifact {
+    id: string;
+    status: 'ready' | 'partial' | 'missing';
+}
+
+export interface DashboardHomeViewProps {
+    activeTab?: string;
+    onTabChange?: (tabId: string) => void;
+    generatedAtLabel: string;
+    currentTimestamp?: number | null;
+    isBootstrapping?: boolean;
+    mcpStatus: DashboardStatusSummary;
+    startupStatus: DashboardStartupStatus;
+    servers: DashboardServerSummary[];
+    traffic: DashboardTrafficSummary[];
+    providers: DashboardProviderSummary[];
+    fallbackChain: DashboardFallbackSummary[];
+    sessions: DashboardSessionSummary[];
+    healerStatus?: DashboardHealerSummary | null;
+    installSurfaceArtifacts?: DashboardInstallSurfaceArtifact[] | null;
+    onStartSession?: (sessionId: string) => void;
+    onStopSession?: (sessionId: string) => void;
+    onRestartSession?: (sessionId: string) => void;
+    pendingSessionActionId?: string | null;
+    children?: React.ReactNode;
+}
+
+export interface OverviewMetric {
+    label: string;
+    value: string;
+    detail: string;
+}
+
+export interface StartupChecklistItem {
+    label: string;
+    ready: boolean;
+    detail: string;
+}
+
+export interface StartupBlockingReasonView {
+    code: string;
+    detail: string;
+}
+
+export interface StartupBlockingReasonWithPriority extends StartupBlockingReasonView {
+    priority: number;
+}
+
+export interface StartupBlockingReasonAction {
+    href: string;
+    label: string;
+}
+
+export interface StartupBlockingReasonPriorityCounts {
+    high: number;
+    medium: number;
+    low: number;
+}
+
+export interface StartupBlockingReasonGroup {
+    key: string;
+    label: string;
+    reasons: StartupBlockingReasonWithPriority[];
+}
+
+export interface StartupBlockingReasonImpactedCheck {
+    key: string;
+    label: string;
+}
+
+
+type DashboardStartupChecks = DashboardStartupStatus['checks'];
+
+import {
+	DEFAULT_DASHBOARD_STARTUP_CHECKS,
+	DASHBOARD_BROWSER_EXTENSION_SURFACE_IDS,
+	getDashboardBrowserExtensionArtifactSummary,
+	getDashboardBrowserExtensionArtifactDetail,
+	getStartupChecks,
+	getAdvertisedServerCount,
+	getAdvertisedToolCount,
+	getCachedInventoryDetail,
+	getResidentMcpDetail,
+	getMemoryContextDetail,
+	DEGRADED_PROVIDER_AVAILABILITIES,
+	isProviderDegraded,
+	sentenceCase,
+	formatRelativeTimestamp,
+	formatRestartCountdown,
+	summarizeTrafficEvent,
+	getQuotaUsagePercent,
+	buildOverviewMetrics,
+	buildStartupChecklist,
+	buildDashboardAlerts,
+	getServerTone,
+	getSessionTone,
+	getProviderTone,
+	formatQuotaValue,
+	formatFallbackLabel,
+	getAlertTone,
+} from "./dashboard-overview-model";
 
 const DASHBOARD_BROWSER_EXTENSION_SURFACE_IDS = [
 	"browser-extension-chromium",
@@ -1134,25 +1499,25 @@ function getAlertTone(severity: DashboardAlert["severity"]): string {
 }
 
 export function DashboardHomeView({
-	activeTab = "console",
-	generatedAtLabel,
-	currentTimestamp,
-	isBootstrapping = false,
-	mcpStatus,
-	startupStatus,
-	servers,
-	traffic,
-	providers,
-	fallbackChain,
-	sessions,
-	healerStatus,
-	installSurfaceArtifacts,
-	onStartSession,
-	onStopSession,
-	onRestartSession,
-	pendingSessionActionId,
-	onTabChange,
-	children,
+    activeTab = 'console',
+    generatedAtLabel,
+    currentTimestamp,
+    isBootstrapping = false,
+    mcpStatus,
+    startupStatus,
+    servers,
+    traffic,
+    providers,
+    fallbackChain,
+    sessions,
+    healerStatus,
+    installSurfaceArtifacts,
+    onStartSession,
+    onStopSession,
+    onRestartSession,
+    pendingSessionActionId,
+    onTabChange,
+    children,
 }: DashboardHomeViewProps) {
 	const [dbLock, setDbLock] = useState(false);
 	const [sidebarOpen, setSidebarOpen] = useState(false); // Sidebar removed
@@ -1769,6 +2134,76 @@ export function DashboardHomeView({
 								{ href: "#research-workflows", label: "🔬 Workflows" },
 								{ href: "#integrations", label: "☁️ Integrations" },
 								{ href: "#governance-billing", label: "💼 Settings" },
+								{
+									href: "#mission-control",
+									label: "🌌 Mission Control",
+									tip: "Kernel readiness, quick diagnostics, command center, and emergency shutdown",
+								},
+								{
+									href: "#cross-session-coordination",
+									label: "Sessions",
+									tip: "Cross-session coordination bus and lane presence",
+								},
+								{
+									href: "#memory-graphrag",
+									label: "🧠 Memory",
+									tip: "L1 scratchpad, L2 semantic vector memory, GraphRAG relations, and L3 cold archive",
+								},
+								{
+									href: "#mcp-registry",
+									label: "🔌 MCP & Tools",
+									tip: "Progressive MCP tool routing, server catalog, JSON-RPC bridge, and parity gates",
+								},
+								{
+									href: "#research-workflows",
+									label: "🔬 Swarm & Research",
+									tip: "Topic research center, swarm code-gen queue, and multi-agent swarm topology",
+								},
+								{
+									href: "#workflow-orchestration",
+									label: "🕸️ DAG Engine",
+									tip: "Autonomous graph workflow library, live node visualizer, and Pause/Resume controls",
+								},
+								{
+									href: "#system-recovery",
+									label: "🛡️ Recovery & Sessions",
+									tip: "DB integrity, external session import bridge, git chronicle, config.json, and immune healer",
+								},
+								{
+									href: "#health-metrics",
+									label: "📊 Health",
+									tip: "Live kernel health, p50/p95 latency metrics, and pulse stall observability",
+								},
+								{
+									href: "#skills-workflows",
+									label: "⚡ Skills",
+									tip: "Registered agent skills and RECALL → DISCOVER → EXECUTE → PERSIST → VERIFY workflows",
+								},
+								{
+									href: "#security-audit",
+									label: "🔒 Security",
+									tip: "Ed25519 license authority, SSO, RBAC permission matrix, and append-only audit trail",
+								},
+								{
+									href: "#healer-cognition",
+									label: "🧬 Cognition",
+									tip: "Cognitive brain state and autonomous self-healing diagnostics",
+								},
+								{
+									href: "#prompts-deployments",
+									label: "🚀 Deploy & Deep Links",
+									tip: "Compiled Go prompts, static landing deployments, Cloud portal, and hypernexus:// OS protocol",
+								},
+								{
+									href: "#integrations",
+									label: "☁️ Integrations",
+									tip: "Supported CLI/GUI coding harnesses, browser extension bridge, and User Manual",
+								},
+								{
+									href: "#governance-billing",
+									label: "💼 Billing & Quotas",
+									tip: "Provider authentication, quota usage, fallback waterfall, and Stripe seat billing",
+								},
 							].map((item) => (
 								<a
 									key={item.href}
@@ -1913,6 +2348,8 @@ export function DashboardHomeView({
 						</div>
 					)}
 				</div>
+
+				<CrossSessionBusPanel />
 
 				{/* INTERACTIVE COMMAND CENTER */}
 				<div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-6 space-y-4">
@@ -4879,3 +5316,13 @@ export function getStartupBlockingReasonActions(
 
 	return actions;
 }
+export {
+	buildDashboardAlerts,
+	buildOverviewMetrics,
+	buildStartupChecklist,
+	formatRelativeTimestamp,
+	formatRestartCountdown,
+	getQuotaUsagePercent,
+	summarizeTrafficEvent,
+} from "./dashboard-overview-model";
+export type { DashboardAlert } from "./dashboard-overview-model";

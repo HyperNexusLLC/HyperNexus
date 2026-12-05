@@ -14,6 +14,7 @@ const TN_BASE = "http://127.0.0.1:7778";
  * - 9 custom tools (memory, tools, sessions, skills, code, context, scratchpad)
  * - Session priming + per-turn context harvesting + compaction hooks
  * - tool_call RBAC enforcement via commercial API
+ * - tool_call RBAC enforcement via enterprise API
  * - tool_result auto-storage to L2 memory
  * - user_bash audit logging through TN
  * - model_select tracking to L2
@@ -84,6 +85,8 @@ You have access to TormentNexus — a local AI control plane running on port 777
 
 ### Commercial Security
 All tool calls are checked against TormentNexus commercial RBAC. Blocked tools show a security notice.
+### Enterprise Security
+All tool calls are checked against TormentNexus enterprise RBAC. Blocked tools show a security notice.
 
 ### Best Practices
 1. Use \`tn_memory_search\` before significant tasks to recall past context
@@ -281,6 +284,11 @@ export default function (pi: ExtensionAPI) {
 		// Check dangerous operations against TN commercial RBAC
 		// Only check bash/shell commands, not file content (write/edit tools can contain any text)
 		if (event.toolName === "bash" || event.toolName === "shell") {
+	// ENTERPRISE RBAC — TOOL CALL ENFORCEMENT
+	// ══════════════════════════════════════════════
+
+	pi.on("tool_call", async (event, ctx) => {
+		// Check dangerous operations against TN enterprise RBAC
 		const dangerousPatterns = [
 			"rm -rf",
 			"sudo ",
@@ -295,6 +303,7 @@ export default function (pi: ExtensionAPI) {
 			if (inputStr.includes(pattern.toLowerCase())) {
 				const res = await tnJson(
 					"/api/commercial/authorize",
+					"/api/enterprise/authorize",
 					{
 						method: "POST",
 						headers: { "Content-Type": "application/json" },
@@ -311,6 +320,7 @@ export default function (pi: ExtensionAPI) {
 					return {
 						block: true,
 						reason: `Commercial policy blocks: ${pattern}. Use tn_memory_store for destructive operations.`,
+						reason: `Enterprise policy blocks: ${pattern}. Use tn_memory_store for destructive operations.`,
 					};
 				}
 			}
@@ -321,6 +331,8 @@ export default function (pi: ExtensionAPI) {
 
 		// Log tool execution to TN audit
 		await tnOk("/api/commercial/audit/log", {
+		// Log tool execution to TN audit
+		await tnOk("/api/enterprise/audit/log", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({
@@ -374,6 +386,7 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("user_bash", async (event, ctx) => {
 		await tnOk("/api/commercial/audit/log", {
+		await tnOk("/api/enterprise/audit/log", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({

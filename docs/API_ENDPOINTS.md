@@ -1,6 +1,9 @@
 # HyperNexus API Endpoints
 
 This document provides a comprehensive list of the HTTP API endpoints available in the HyperNexus Go sidecar (Port 4300).
+# TormentNexus API Endpoints
+
+This document provides a comprehensive list of the HTTP API endpoints available in the TormentNexus Go sidecar (Port 4300).
 
 ## Metadata & Health
 - `GET /api/service/connectivity`: Service health and discovery overview.
@@ -24,6 +27,7 @@ This document provides a comprehensive list of the HTTP API endpoints available 
 ## MCP (Model Context Protocol)
 - `POST /api/mcp/client-sync`: IDE configuration synchronization (Claude/Cursor/VSCode).
 - `GET /api/mcp/status`: MCP runtime status, pool state, and Aggregator connection count.
+- `GET /api/mcp/status`: MCP runtime status and pool state.
 - `GET /api/mcp/servers`: Aggregated list of all MCP servers.
 - `GET /api/mcp/tools`: Aggregated list of all MCP tools.
 - `POST /api/mcp/tools/search`: Search tools with optional profile hinting.
@@ -45,6 +49,10 @@ This document provides a comprehensive list of the HTTP API endpoints available 
 - `POST /api/mcp/config/jsonc`: Save MCP config from JSONC.
 - `POST /api/mcp/native/load`: Load a native MCP module.
 - `POST /api/mcp/native/unload`: Unload a native MCP module.
+- `POST /api/mcp/tools/predict-conversational`: Predict relevant tools based on a conversational prompt context.
+- `POST /api/mcp/sync`: Trigger MCP server synchronization.
+- `POST /api/mcp/decision/search`: Search tools using the MCP Decision System.
+- `POST /api/mcp/decision/call`: Call a tool via the Decision System.
 
 ## Skills
 - `GET /api/skills/list`: List all registered skills from the A2A skill registry.
@@ -99,6 +107,7 @@ This document provides a comprehensive list of the HTTP API endpoints available 
 - `GET /api/symbols/find`: Search for pinned symbols.
 
 > **Note**: This is an abbreviated list. For a full, auto-generated list of all 600+ endpoints, use the `/api/index` endpoint on a running HyperNexus instance.
+> **Note**: This is an abbreviated list. For a full, auto-generated list of all 600+ endpoints, use the `/api/index` endpoint on a running TormentNexus instance.
 ## Verified API Response Envelope
 Standard response format: `{"success": true, "data": { ... }}`
 

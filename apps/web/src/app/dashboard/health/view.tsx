@@ -4,6 +4,9 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@hype
 import { Badge } from "@hypernexus/ui";
 import { Button } from "@hypernexus/ui";
 import { Input } from "@hypernexus/ui";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@tormentnexus/ui";
+import { Badge } from "@tormentnexus/ui";
+import { Button } from "@tormentnexus/ui";
 import { Activity, Server, AlertTriangle, RefreshCcw, HardDrive, Cpu, Network, Radio } from "lucide-react";
 import { toast } from 'sonner';
 import React, { ComponentType, useEffect, useState } from 'react';
@@ -51,6 +54,12 @@ export default function HealthDashboard() {
     // tools.detectInstallSurfaces is also unsupported natively; the
     // startup view model already tolerates a null artifacts payload.
     const installArtifactsQuery = { data: null, refetch: async () => undefined } as { data: null; refetch: () => Promise<unknown> };
+    const { data: mcpStatus, refetch: refetchMcpStatus } = trpc.mcp.getStatus.useQuery();
+    const { data: startupStatus, refetch: refetchStartup } = trpc.startupStatus.useQuery(undefined, { refetchInterval: 5000 });
+    const { data: servers, refetch: refetchServers } = trpc.mcpServers.list.useQuery();
+    const installArtifactsQuery = toolsClient?.detectInstallSurfaces?.useQuery
+        ? toolsClient.detectInstallSurfaces.useQuery(undefined, { refetchInterval: 10000 })
+        : ({ data: null, refetch: async () => undefined } as { data: null; refetch: () => Promise<unknown> });
     
     // We will query health for each server via a separate component or handle it manually if we need bulk
     // For simplicity, we just leverage TRPC queries directly where we render individual servers

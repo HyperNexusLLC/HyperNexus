@@ -45,6 +45,7 @@ const nextConfig = {
 
 	// Transpile packages
 	transpilePackages: ["@hypernexus/ui"],
+	transpilePackages: ["@tormentnexus/ui"],
 
 	// Turbopack config (Next.js 16 default)
 	turbopack: {

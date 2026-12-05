@@ -2,6 +2,8 @@
 
 This package contains shared TypeScript types, utilities, and constants used across the HyperNexus Extension extension, particularly between the content script and background script components.
 This package contains shared TypeScript types, utilities, and constants used across the hypernexus Extension extension, particularly between the content script and background script components.
+This package contains shared TypeScript types, utilities, and constants used across the TormentNexus Extension extension, particularly between the content script and background script components.
+This package contains shared TypeScript types, utilities, and constants used across the tormentnexus Extension extension, particularly between the content script and background script components.
 
 ## Contents
 

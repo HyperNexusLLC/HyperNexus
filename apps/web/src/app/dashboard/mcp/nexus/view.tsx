@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 
 interface HyperNexusServer {
+interface TormentNexusServer {
     uuid: string;
     name: string;
     description: string | null;
@@ -15,6 +16,7 @@ interface HyperNexusServer {
 }
 
 interface HyperNexusStatus {
+interface TormentNexusStatus {
     available: boolean;
     url: string;
 }
@@ -22,6 +24,9 @@ interface HyperNexusStatus {
 export default function HyperNexusPage() {
     const [status, setStatus] = useState<HyperNexusStatus | null>(null);
     const [servers, setServers] = useState<HyperNexusServer[]>([]);
+export default function TormentNexusPage() {
+    const [status, setStatus] = useState<TormentNexusStatus | null>(null);
+    const [servers, setServers] = useState<TormentNexusServer[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
@@ -359,6 +364,7 @@ export default function HyperNexusPage() {
                     {status?.url ?? "http://localhost:12009"} •{" "}
                     <strong className="text-gray-400">Integration:</strong> HTTP Bridge
                     via HyperNexusBridgeService •{" "}
+                    via TormentNexusBridgeService •{" "}
                     <strong className="text-gray-400">Protocol:</strong> tRPC over HTTP
                 </p>
             </div>

@@ -40,6 +40,14 @@ const manifest = {
   },
   version: convertToChromeVersion(packageJson.version),
   description: extensionName,
+  name: 'TormentNexus Extension',
+  browser_specific_settings: {
+    gecko: {
+      id: 'extension@tormentnexus.local',
+    },
+  },
+  version: convertToChromeVersion(packageJson.version),
+  description: 'TormentNexus Extension',
   host_permissions: [
     '*://*.perplexity.ai/*',
     '*://*.chat.openai.com/*',

@@ -1,7 +1,7 @@
-# HyperNexus -- Meta model wiring for OpenWebUI (REFERENCE, no secrets inside)
+# HyperNexus -- Meta model wiring for OpenWebUI GUI (REFERENCE, no secrets inside)
 
-Model: `meta/muse-spark-1.3-contributor` via Meta Model API (1M context).
-Auth is read LIVE from pi `auth.json` at every mint (pi owns OAuth refresh;
+Models: `meta/muse-spark-1.3-contributor` (default) + `meta/muse-wonder-1.0-contributor` (opt-in via `META_MODEL`) through the Meta Model API (1M context).
+Auth is read LIVE from pi `auth.json` at every mint (pi owns the OAuth session;
 nothing is stored in this file or any config).
 
 ## Native surface: OpenAI-compatible provider via kernel proxy
@@ -9,21 +9,23 @@ nothing is stored in this file or any config).
 `connection.json` pins the provider:
 
 - `baseUrl`: `http://127.0.0.1:7778/v1` (local HyperNexus kernel proxy)
-- `model`: `meta/muse-spark-1.3-contributor`
-- `envKey`: `META_API_KEY` (minted live per run, stdout only, never stored)
+- `model`: `meta/muse-spark-1.3-contributor` (default; `META_MODEL=muse-wonder-1.0-contributor` selects wonder)
+- `altModel`: the other model (the installer swaps `model`/`altModel` per `META_MODEL`)
+- `envKey`: `META_MUSE_API_KEY` (minted live per run, stdout only, never stored)
 
 ## Subscription/OAuth path: mint a Model API key live from pi
 
 ```
 node addons/openwebui-gui/bin/meta-muse-key.mjs --check   # expect mint OK, key hidden
-$env:META_API_KEY = node addons/openwebui-gui/bin/meta-muse-key.mjs   # current shell only
+$env:META_MUSE_API_KEY = node addons/openwebui-gui/bin/meta-muse-key.mjs   # current shell only
+.\addons\openwebui-gui\use-meta-model.ps1   # launcher: syncs connection.json to META_MODEL + mints
 ```
 
 How it works (mirrors pi Meta OAuth flow, pi-ai dist/auth/oauth/meta.js):
 
 1. Read identity token from pi agent auth.json (meta.refresh).
 2. POST https://api.meta.ai/muse-code/key with Bearer identity.
-3. Print ONLY the minted api_key to stdout (never stored).
+3. Print ONLY the minted key to stdout (never stored).
 
 Thin shim delegates to the canonical `addons/shared/bin/meta-muse-key.mjs`.
 If mint 401/403s, run `/login meta` in pi and retry.
@@ -38,6 +40,12 @@ the HyperNexus MCP parity tools with MINIMAL descriptions (no mention of
 bash/powershell/shell in tool names or descriptions). The kernel proxy
 additionally strips risky tools on a 403 retry as backstop.
 
+## Live proofs (kernel proxy, 2026-12-04)
+
+- spark: no-tools `PONG` HTTP 200 on `meta/muse-spark-1.3-contributor`.
+- wonder: no-tools `PONG` HTTP 200 on `meta/muse-wonder-1.0-contributor`.
+- Direct Meta chat-completions calls 403 (attestation) - proxy path mandatory.
+
 ## Rules
 
 - This file and all configs NEVER contain the token or key.
@@ -48,3 +56,4 @@ additionally strips risky tools on a 403 retry as backstop.
 ## Dual-model (`meta/muse-spark-1.3-contributor` + `meta/muse-wonder-1.0-contributor`)
 
 `connection.json` configures `model: "meta/muse-spark-1.3-contributor"` and `altModel: "meta/muse-wonder-1.0-contributor"` against `http://127.0.0.1:7778/v1`.
+- Minted keys die in ~24h; never persist one - mint live per run.

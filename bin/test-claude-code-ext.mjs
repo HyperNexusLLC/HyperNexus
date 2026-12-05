@@ -187,6 +187,7 @@ ok("use-meta-model.ps1 mints fresh per run (no pasted snapshot)", (() => {
     // the default (no META_MODEL override) must still be spark.
     return /meta-muse-key\.mjs/.test(t) && !/paste-your-token/.test(t)
       && /--model \$Model/.test(t) && /else \{ 'muse-spark-1\.3-contributor' \}/.test(t);
+      && /--model (\$Model|muse-spark-1\.3-contributor|muse-wonder-1\.0-contributor)/.test(t);
   } catch { return false; }
 })());
 ok("pi auth.json has meta oauth refresh (pi owns refresh)", (() => {

@@ -11,6 +11,10 @@ import {
 import { Input } from "@hypernexus/ui";
 import { Button } from "@hypernexus/ui";
 import { Badge } from "@hypernexus/ui";
+} from "@tormentnexus/ui";
+import { Input } from "@tormentnexus/ui";
+import { Button } from "@tormentnexus/ui";
+import { Badge } from "@tormentnexus/ui";
 import {
 	Hammer,
 	BookOpen,
@@ -40,6 +44,19 @@ function normalizeLoaded(value: unknown): LoadedSkill[] {
 	return value.filter((item): item is LoadedSkill => {
 		if (!item || typeof item !== "object") return false;
 		return typeof (item as LoadedSkill).id === "string";
+function normalizeSkills(value: unknown): SkillListItem[] {
+	if (!Array.isArray(value)) return [];
+
+	return value.filter((item): item is SkillListItem => {
+		if (!item || typeof item !== "object") return false;
+		const skill = item as Partial<SkillListItem>;
+		return (
+			typeof skill.id === "string" &&
+			typeof skill.name === "string" &&
+			typeof skill.description === "string" &&
+			typeof skill.content === "string" &&
+			typeof skill.path === "string"
+		);
 	});
 }
 
@@ -183,6 +200,16 @@ export default function SkillsPage() {
 			const body = await res.json().catch(() => null);
 			const data = body?.data ?? body;
 			if (res.ok && data?.success !== false) {
+	const assimilateMutation = trpc.skills.assimilate.useMutation({
+		onMutate: () => {
+			setStatus("assimilating");
+			setLogs([
+				"Initiating assimilation protocol...",
+				" contacting Deep Research...",
+			]);
+		},
+		onSuccess: (data) => {
+			if (data.success) {
 				setStatus("success");
 				setLogs((prev) => [
 					...prev,
@@ -424,6 +451,15 @@ export default function SkillsPage() {
 										</div>
 									);
 								})}
+								{skillList.map((skill, i) => (
+									<div
+										key={i}
+										className="flex items-center justify-between p-3 rounded-md border border-zinc-800 bg-zinc-900/50"
+									>
+										<div className="font-medium">{skill.name}</div>
+										<Badge variant="outline">Active</Badge>
+									</div>
+								))}
 							</div>
 						</div>
 					</CardContent>

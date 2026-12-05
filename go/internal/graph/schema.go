@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS graph_edges (
     weight REAL DEFAULT 1.0,
     metadata TEXT, -- JSON
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    valid_from DATETIME DEFAULT CURRENT_TIMESTAMP, -- When this edge became true
+    valid_to DATETIME DEFAULT NULL, -- When this edge stopped being true (NULL = still active)
     FOREIGN KEY(from_id) REFERENCES graph_nodes(id),
     FOREIGN KEY(to_id) REFERENCES graph_nodes(id)
 );

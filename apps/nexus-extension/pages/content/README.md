@@ -2,6 +2,8 @@
 
 This directory contains the content scripts and core functionality for the HyperNexus Extension Chrome extension.
 This directory contains the content scripts and core functionality for the hypernexus Extension Chrome extension.
+This directory contains the content scripts and core functionality for the TormentNexus Extension Chrome extension.
+This directory contains the content scripts and core functionality for the tormentnexus Extension Chrome extension.
 
 ## Overview
 

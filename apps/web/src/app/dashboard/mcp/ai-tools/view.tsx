@@ -6,6 +6,9 @@ import { Button, Card, CardContent, CardHeader, CardTitle } from '@hypernexus/ui
 import { Bot, CheckCircle2, Database, ExternalLink, KeyRound, Loader2, RefreshCw, Search, Server, TerminalSquare, Wrench, XCircle } from 'lucide-react';
 import { trpc } from '@/utils/trpc';
 import { useToolsList, useMcpServersList, useApiKeysList, useProviderQuotas, useSessionList, useExpertStatus, useSessionState, useAgentMemoryStats, useShellHistory, useServerHealth } from '@/hooks/use-mcp-http';
+import { Button, Card, CardContent, CardHeader, CardTitle } from '@tormentnexus/ui';
+import { Bot, CheckCircle2, Database, ExternalLink, KeyRound, Loader2, RefreshCw, Search, Server, TerminalSquare, Wrench, XCircle } from 'lucide-react';
+import { trpc } from '@/utils/trpc';
 import { toast } from 'sonner';
 
 import { getCliHarnessCards, getProviderDirectoryCards, getStatusBadgeClasses } from './ai-tool-directory';
@@ -22,6 +25,9 @@ export default function AIToolsDashboard() {
     const toolsQuery = useToolsList();
     const serversQuery = useMcpServersList();
     const apiKeysQuery = useApiKeysList();
+    const toolsQuery = trpc.tools.list.useQuery();
+    const serversQuery = trpc.mcpServers.list.useQuery();
+    const apiKeysQuery = trpc.apiKeys.list.useQuery();
     const cliDetectionsQuery = hasCliDetectionQuery
         ? toolsClient.detectCliHarnesses.useQuery()
         : {
@@ -38,6 +44,8 @@ export default function AIToolsDashboard() {
         };
     const providerQuotasQuery = useProviderQuotas();
     const sessionsQuery = useSessionList();
+    const providerQuotasQuery = trpc.billing.getProviderQuotas.useQuery();
+    const sessionsQuery = trpc.session.list.useQuery();
     const { data: tools, isLoading: loadingTools } = toolsQuery;
     const { data: servers, isLoading: loadingServers } = serversQuery;
     const { data: apiKeys, isLoading: loadingKeys } = apiKeysQuery;
@@ -49,6 +57,14 @@ export default function AIToolsDashboard() {
     const { data: memoryStats } = useAgentMemoryStats();
     const { data: shellHistory } = useShellHistory(8);
     const { data: serverHealth } = useServerHealth();
+    const { data: expertStatus } = trpc.expert.getStatus.useQuery();
+    const { data: sessionState } = trpc.session.getState.useQuery();
+    const { data: memoryStats } = trpc.agentMemory.stats.useQuery();
+    const { data: shellHistory } = trpc.shell.getSystemHistory.useQuery({ limit: 8 });
+    const { data: serverHealth } = trpc.serverHealth.check.useQuery(
+        { serverUuid: healthServerUuid },
+        { enabled: healthServerUuid.trim().length > 0 }
+    );
     const reloadMetadataMutation = mcpServersClient.reloadMetadata.useMutation({
         onSuccess: async (result: any) => {
             toast.success(`Reloaded metadata for ${result.server.name} from ${result.metadata.metadataSource ?? 'metadata cache'}.`);

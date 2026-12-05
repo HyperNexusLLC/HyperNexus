@@ -267,6 +267,7 @@ describe('isDirectExecution', () => {
 
         await expect(waitForCoreBridgeShutdown(
             ['http://127.0.0.1:4300/health', 'http://127.0.0.1:4300/api/sse'],
+            ['http://127.0.0.1:3001/health', 'http://127.0.0.1:3001/api/mesh/stream'],
             {
                 timeoutMs: 50,
                 pollIntervalMs: 1,
@@ -284,6 +285,8 @@ describe('isDirectExecution', () => {
   Proto  Local Address          Foreign Address        State           PID
   TCP    127.0.0.1:4300         0.0.0.0:0              LISTENING       4242
 `, 4300)).toBe(4242);
+  TCP    127.0.0.1:3001         0.0.0.0:0              LISTENING       4242
+`, 3001)).toBe(4242);
     });
 
     it('parses a listening PID from lsof output', () => {
@@ -298,11 +301,14 @@ describe('isDirectExecution', () => {
     it('rejects unrelated port owners for stale-core termination', () => {
         expect(isLikelyTormentNexusCoreCommand('node C:\\other-app\\server.js --port 4300')).toBe(false);
         expect(isLikelyTormentNexusCoreCommand('python -m http.server 4300')).toBe(false);
+        expect(isLikelyTormentNexusCoreCommand('node C:\\other-app\\server.js --port 3001')).toBe(false);
+        expect(isLikelyTormentNexusCoreCommand('python -m http.server 3001')).toBe(false);
     });
 
     it('prefers the TormentNexus startup lock over port-owner fallback when both exist', () => {
         expect(chooseStaleCoreRefreshTarget({
             lockRecord: { pid: 111, instanceId: 'tormentnexus', port: 4300, host: '127.0.0.1', createdAt: '2026-03-13T00:00:00.000Z' },
+            lockRecord: { pid: 111, instanceId: 'tormentnexus', port: 3001, host: '127.0.0.1', createdAt: '2026-03-13T00:00:00.000Z' },
             owner: { pid: 222, trusted: true, commandLine: 'node tormentnexus' },
             currentPid: 999,
         })).toEqual({
@@ -322,6 +328,7 @@ describe('isDirectExecution', () => {
             kind: 'owner',
             pid: 222,
             sourceLabel: 'port 4300',
+            sourceLabel: 'port 3001',
             trusted: true,
         });
     });
@@ -330,11 +337,13 @@ describe('isDirectExecution', () => {
         expect(chooseStaleCoreRefreshTarget({
             lockRecord: null,
             owner: { pid: 333, trusted: false, commandLine: 'python -m http.server 4300' },
+            owner: { pid: 333, trusted: false, commandLine: 'python -m http.server 3001' },
             currentPid: 999,
         })).toEqual({
             kind: 'skip-untrusted-owner',
             pid: 333,
             sourceLabel: 'port 4300',
+            sourceLabel: 'port 3001',
             trusted: false,
         });
     });
@@ -342,12 +351,14 @@ describe('isDirectExecution', () => {
     it('never selects the current process as a stale-core refresh target', () => {
         expect(chooseStaleCoreRefreshTarget({
             lockRecord: { pid: 999, instanceId: 'tormentnexus', port: 4300, host: '127.0.0.1', createdAt: '2026-03-13T00:00:00.000Z' },
+            lockRecord: { pid: 999, instanceId: 'tormentnexus', port: 3001, host: '127.0.0.1', createdAt: '2026-03-13T00:00:00.000Z' },
             owner: { pid: 999, trusted: true, commandLine: 'node tormentnexus' },
             currentPid: 999,
         })).toEqual({
             kind: 'skip-untrusted-owner',
             pid: 999,
             sourceLabel: 'port 4300',
+            sourceLabel: 'port 3001',
             trusted: false,
         });
     });

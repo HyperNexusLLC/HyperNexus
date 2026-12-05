@@ -13,6 +13,9 @@ describe("resolveUpstreamBases & resolveGoApiBase", () => {
 	const originalTnUpstream = process.env[legacyNexusEnvKey("TRPC_UPSTREAM")];
 	const originalHnGoBase = process.env.HYPERNEXUS_GO_API_BASE;
 	const originalTnGoBase = process.env[legacyNexusEnvKey("GO_API_BASE")];
+	const originalTnUpstream = process.env.TORMENTNEXUS_TRPC_UPSTREAM;
+	const originalHnGoBase = process.env.HYPERNEXUS_GO_API_BASE;
+	const originalTnGoBase = process.env.TORMENTNEXUS_GO_API_BASE;
 
 	afterEach(() => {
 		if (originalHnUpstream === undefined) {
@@ -25,6 +28,9 @@ describe("resolveUpstreamBases & resolveGoApiBase", () => {
 			delete process.env[legacyNexusEnvKey("TRPC_UPSTREAM")];
 		} else {
 			process.env[legacyNexusEnvKey("TRPC_UPSTREAM")] = originalTnUpstream;
+			delete process.env.TORMENTNEXUS_TRPC_UPSTREAM;
+		} else {
+			process.env.TORMENTNEXUS_TRPC_UPSTREAM = originalTnUpstream;
 		}
 
 		if (originalHnGoBase === undefined) {
@@ -37,12 +43,16 @@ describe("resolveUpstreamBases & resolveGoApiBase", () => {
 			delete process.env[legacyNexusEnvKey("GO_API_BASE")];
 		} else {
 			process.env[legacyNexusEnvKey("GO_API_BASE")] = originalTnGoBase;
+			delete process.env.TORMENTNEXUS_GO_API_BASE;
+		} else {
+			process.env.TORMENTNEXUS_GO_API_BASE = originalTnGoBase;
 		}
 	});
 
 	it("prioritizes the Go-native kernel (:7778) before legacy TS fallbacks", () => {
 		delete process.env.HYPERNEXUS_TRPC_UPSTREAM;
 		delete process.env[legacyNexusEnvKey("TRPC_UPSTREAM")];
+		delete process.env.TORMENTNEXUS_TRPC_UPSTREAM;
 
 		expect(resolveUpstreamBases()).toEqual([
 			"http://127.0.0.1:7778/trpc",
@@ -55,6 +65,7 @@ describe("resolveUpstreamBases & resolveGoApiBase", () => {
 	it("prepends configured upstream while normalizing trailing slashes and deduplicating", () => {
 		delete process.env.HYPERNEXUS_TRPC_UPSTREAM;
 		process.env[legacyNexusEnvKey("TRPC_UPSTREAM")] = "http://127.0.0.1:4000/trpc/";
+		process.env.TORMENTNEXUS_TRPC_UPSTREAM = "http://127.0.0.1:4000/trpc/";
 
 		expect(resolveUpstreamBases()).toEqual([
 			"http://127.0.0.1:4000/trpc",
@@ -99,6 +110,13 @@ describe('legacy MCP dashboard compatibility bridge', () => {
 
 		expect(resolveUpstreamBases()[0]).toBe("http://127.0.0.1:17778/trpc");
 		expect(resolveGoApiBase()).toBe("http://127.0.0.1:17778");
+		process.env.HYPERNEXUS_TRPC_UPSTREAM = "http://127.0.0.1:7778/trpc/";
+		process.env.TORMENTNEXUS_TRPC_UPSTREAM = "http://127.0.0.1:3100/trpc";
+		process.env.HYPERNEXUS_GO_API_BASE = "http://127.0.0.1:7778/";
+		process.env.TORMENTNEXUS_GO_API_BASE = "http://127.0.0.1:9999";
+
+		expect(resolveUpstreamBases()[0]).toBe("http://127.0.0.1:7778/trpc");
+		expect(resolveGoApiBase()).toBe("http://127.0.0.1:7778");
 	});
 });
 

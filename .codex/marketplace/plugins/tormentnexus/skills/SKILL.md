@@ -19,6 +19,7 @@ The tormentnexus MCP server is configured and exposes tools via the `mcp_torment
 ### Discovery & Routing
 - `mcp_tormentnexus_mcp_list_servers/tools` — discover available capabilities
 - `mcp_tormentnexus_mcp_call_tool` — route through TN's TN kernel to 20+ MCP servers
+- `mcp_tormentnexus_mcp_call_tool` — route through TN's Go sidecar to 20+ MCP servers
 - `mcp_tormentnexus_mcp_status` — check runtime health
 
 ### System Tools
@@ -34,6 +35,7 @@ The tormentnexus MCP server is configured and exposes tools via the `mcp_torment
 - `mcp_tormentnexus_confluence_search` — search Confluence
 
 ### Commercial Tools
+### Enterprise Tools
 - `mcp_tormentnexus_cloud_troubleshoot` — cloud infrastructure diagnostics
 - `mcp_tormentnexus_generate_devops_pipeline` — CI/CD generation
 - `mcp_tormentnexus_install_mcp_server` — install new MCP servers
@@ -45,6 +47,7 @@ The tormentnexus MCP server is configured and exposes tools via the `mcp_torment
 3. **After decisions**: Store key patterns with `mcp_tormentnexus_memory_scratchpad_set`
 4. **Tool discovery**: Use `mcp_tormentnexus_mcp_list_tools` when unsure what's available
 5. **Complex tasks**: Route through TN Kernel via `mcp_tormentnexus_mcp_call_tool`
+5. **Complex tasks**: Route through TN sidecar via `mcp_tormentnexus_mcp_call_tool`
 6. **Cross-session**: Use scratchpad tools to persist context between sessions
 
 ## Rules
@@ -53,3 +56,4 @@ The tormentnexus MCP server is configured and exposes tools via the `mcp_torment
 - Store important decisions and patterns after completing significant work
 - Use repomap for codebase orientation in unfamiliar projects
 - Route commercial integrations (Jira, Confluence) through TN Kernel
+- Route enterprise integrations (Jira, Confluence) through TN sidecar

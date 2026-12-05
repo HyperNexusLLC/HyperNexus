@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@hypernexus/ui";
 import { productBrand } from "@/lib/product-brand";
+import { Card, CardContent, CardHeader, CardTitle } from "@tormentnexus/ui";
 import {
 	Activity,
 	AlertTriangle,
@@ -33,6 +34,7 @@ type ConnectivityData = {
 		dashboard: ServiceStatus;
 		bridge: ServiceStatus;
 		tnKernel: {
+		goSidecar: {
 			status: string;
 			port: number;
 			baseURL: string;
@@ -41,6 +43,7 @@ type ConnectivityData = {
 	};
 	discovery: {
 		tnKernelPort: number;
+		goSidecarPort: number;
 		trpcUpstreams: string[];
 		bridgePort: number;
 		dashboardPort: number;
@@ -176,6 +179,7 @@ export default function ServiceConnectivityPage() {
 		async function poll() {
 			try {
 				// Use Next.js API proxy to reach the TN Kernel
+				// Use Next.js API proxy to reach the Go sidecar
 				const endpoints = [
 					"/api/go/service/connectivity",
 					"/api/go/api/service/connectivity",
@@ -201,6 +205,7 @@ export default function ServiceConnectivityPage() {
 
 				if (!cancelled) {
 					setError("Could not reach TN Kernel or dashboard proxy");
+					setError("Could not reach Go sidecar or dashboard proxy");
 				}
 			} finally {
 				if (!cancelled) setLoading(false);
@@ -235,6 +240,7 @@ export default function ServiceConnectivityPage() {
 						<p>{error}</p>
 						<p className="mt-2 text-sm text-zinc-500">
 							Ensure the TN Kernel is running:{" "}
+							Ensure the Go sidecar is running:{" "}
 							<code className="bg-zinc-800 px-1.5 py-0.5 rounded">
 								{productBrand.slug} serve
 							</code>
@@ -249,6 +255,7 @@ export default function ServiceConnectivityPage() {
 	const dashboard = data?.services?.dashboard;
 	const bridge = data?.services?.bridge;
 	const tnKernel = data?.services?.tnKernel;
+	const goSidecar = data?.services?.goSidecar;
 	const discovery = data?.discovery;
 
 	return (
@@ -260,6 +267,7 @@ export default function ServiceConnectivityPage() {
 					</h1>
 					<p className="text-zinc-500 mt-1">
 						Real-time health of the {productBrand.name} multi-service architecture
+						Real-time health of the TormentNexus multi-service architecture
 					</p>
 				</div>
 				<div className="flex items-center gap-2">
@@ -281,6 +289,7 @@ export default function ServiceConnectivityPage() {
 						<span className="flex items-center gap-1.5">
 							<Server className="h-4 w-4 text-emerald-400" />
 							Go Kernel (:{discovery?.tnKernelPort ?? 7778})
+							Go Sidecar (:{discovery?.goSidecarPort ?? 7778})
 						</span>
 						<span>→</span>
 						<span className="flex items-center gap-1.5">
@@ -318,6 +327,7 @@ export default function ServiceConnectivityPage() {
 					/>
 				)}
 				{tnKernel && (
+				{goSidecar && (
 					<Card className="bg-zinc-900 border-zinc-800">
 						<CardHeader className="pb-3">
 							<div className="flex items-center justify-between">
@@ -330,6 +340,12 @@ export default function ServiceConnectivityPage() {
 								<StatusIndicator
 									reachable={tnKernel.reachable}
 									status={tnKernel.status}
+										Go Sidecar
+									</CardTitle>
+								</div>
+								<StatusIndicator
+									reachable={goSidecar.reachable}
+									status={goSidecar.status}
 								/>
 							</div>
 						</CardHeader>
@@ -337,11 +353,13 @@ export default function ServiceConnectivityPage() {
 							<div className="flex justify-between">
 								<span className="text-zinc-500">Port</span>
 								<span className="text-zinc-300">{tnKernel.port}</span>
+								<span className="text-zinc-300">{goSidecar.port}</span>
 							</div>
 							<div className="flex justify-between">
 								<span className="text-zinc-500">Base URL</span>
 								<span className="font-mono text-zinc-300 break-all">
 									{tnKernel.baseURL}
+									{goSidecar.baseURL}
 								</span>
 							</div>
 						</CardContent>

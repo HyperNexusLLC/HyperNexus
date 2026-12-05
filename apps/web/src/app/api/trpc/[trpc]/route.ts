@@ -437,6 +437,7 @@ async function tryCompatFallback(
 /**
  * Procedures that have fast Go-native implementations.
  * These are served directly from the TN Kernel (<5ms) instead of
+ * These are served directly from the Go sidecar (<5ms) instead of
  * proxying through the TS Core tRPC server (~100-300ms).
  */
 const GO_NATIVE_PROCEDURES = new Set([
@@ -568,6 +569,7 @@ async function handler(req: Request): Promise<Response> {
 			);
 		}
 		// TN Kernel unavailable; fall through to tRPC upstream
+		// Go sidecar unavailable; fall through to tRPC upstream
 	}
 
 	const upstreamUrl = buildUpstreamUrl(req);

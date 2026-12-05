@@ -3,6 +3,7 @@
 This document is the current clean-room reference map for the imported toolchains. It is intended to guide feature assimilation and architectural borrowing without creating hidden dependency on upstream repos.
 
 ## HyperNexus
+## TormentNexus
 - **Role**: local-first control plane
 - **Best traits**: MCP aggregation, provider routing, session import, memory substrate, runtime observability
 - **Assimilation guidance**: treat as the substrate for routing, memory, MCP, and operator truth; do not duplicate these concerns inside the new harness unless reliability requires it.
@@ -32,6 +33,7 @@ This document is the current clean-room reference map for the imported toolchain
 - **Role**: cloud/enterprise provider integration
 - **Best traits**: Azure auth and deployment flows
 - **Assimilation guidance**: expose through HyperNexus/provider adapters rather than as primary harness behavior.
+- **Assimilation guidance**: expose through TormentNexus/provider adapters rather than as primary harness behavior.
 
 ## Bito CLI
 - **Role**: engineering context layer
@@ -42,6 +44,7 @@ This document is the current clean-room reference map for the imported toolchain
 - **Role**: portable memory system
 - **Best traits**: persistent memory, curation, retrieval
 - **Assimilation guidance**: pair its memory ideas with HyperNexus’s local-first memory substrate.
+- **Assimilation guidance**: pair its memory ideas with TormentNexus’s local-first memory substrate.
 
 ## Claude Code mirror / templates
 - **Role**: behavior reference and workflow templates
@@ -77,6 +80,7 @@ This document is the current clean-room reference map for the imported toolchain
 - **Role**: Google-integrated coding CLI
 - **Best traits**: provider integration and subscription flow
 - **Assimilation guidance**: bridge auth and model surfaces via HyperNexus/provider adapters.
+- **Assimilation guidance**: bridge auth and model surfaces via TormentNexus/provider adapters.
 
 ## Goose
 - **Role**: high-quality agent core
@@ -112,6 +116,7 @@ This document is the current clean-room reference map for the imported toolchain
 - **Role**: provider normalization/router
 - **Best traits**: broad compatibility and normalization
 - **Assimilation guidance**: overlap heavily with HyperNexus; assimilate only gaps, avoid duplicate routing stacks.
+- **Assimilation guidance**: overlap heavily with TormentNexus; assimilate only gaps, avoid duplicate routing stacks.
 
 ## Llamafile
 - **Role**: local model packaging/runtime distribution
@@ -152,6 +157,7 @@ This document is the current clean-room reference map for the imported toolchain
 - **Role**: MCP discovery/install ecosystem tool
 - **Best traits**: discovery and install UX for MCP servers
 - **Assimilation guidance**: complement HyperNexus runtime truth with better operator discovery UX.
+- **Assimilation guidance**: complement TormentNexus runtime truth with better operator discovery UX.
 
 ## Synthesis
 The overall direction is clear:
@@ -161,3 +167,4 @@ The overall direction is clear:
 - **Goose** and **Crush** demonstrate what good native architecture and UX look like.
 - **Factory** and **Grok CLI** define the detached/autonomous frontier.
 - **HyperNexus** should stay the control-plane substrate.
+- **TormentNexus** should stay the control-plane substrate.

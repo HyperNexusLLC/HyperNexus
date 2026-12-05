@@ -2,6 +2,7 @@
 'use client';
 
 import { PromptLibrary } from "@hypernexus/ui";
+import { PromptLibrary } from "@tormentnexus/ui";
 
 export default function PromptsPage() {
     return (

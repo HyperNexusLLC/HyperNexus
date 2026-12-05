@@ -1,6 +1,8 @@
 "use client";
 import { Sheet, SheetContent, SheetTrigger } from "@hypernexus/ui";
 import { Button, StreamStatus } from "@hypernexus/ui";
+import { Sheet, SheetContent, SheetTrigger } from "@tormentnexus/ui";
+import { Button, StreamStatus } from "@tormentnexus/ui";
 import { Menu } from "lucide-react";
 import { useState } from "react";
 import { productBrand } from "../lib/product-brand";
@@ -18,6 +20,7 @@ export function Navigation({ versionLabel = 'dev' }: NavigationProps) {
             <div className="flex items-center gap-6">
                 <div className={`text-xl font-bold ${isCloud ? "bg-gradient-to-r from-blue-600 to-cyan-500" : "bg-gradient-to-r from-blue-500 to-purple-500"} bg-clip-text text-transparent`}>
                     {productBrand.name.toUpperCase()}
+                    {isCloud ? "HYPERNEXUS" : "TORMENTNEXUS"}
                 </div>
             </div>
 

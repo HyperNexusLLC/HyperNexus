@@ -5,6 +5,10 @@
 #   tenant-id:   unique org identifier (e.g., "acme-corp")
 #   tenant-port: unique web dashboard port (e.g., 3001, 3002...)
 #   The sidecar (kernel) gets tenant-port + 1.
+# TormentNexus Multi-Tenant Provisioning Script
+# Usage: ./tenant-provision.sh <tenant-id> <tenant-port>
+#   tenant-id:   unique org identifier (e.g., "acme-corp")
+#   tenant-port: unique web dashboard port (e.g., 3001, 3002...)
 # =============================================================================
 set -euo pipefail
 
@@ -14,6 +18,9 @@ SIDECAR_PORT=$((TENANT_PORT + 1))
 DATA_ROOT="/var/lib/hypernexus/tenants"
 
 echo "=== Provisioning tenant: $TENANT_ID (web:$TENANT_PORT sidecar:$SIDECAR_PORT) ==="
+DATA_ROOT="/var/lib/hypernexus/tenants"
+
+echo "=== Provisioning tenant: $TENANT_ID on port $TENANT_PORT ==="
 
 # 1. Create isolated data directories
 mkdir -p "$DATA_ROOT/$TENANT_ID"/{data,sessions,profiles,logs}
@@ -35,6 +42,20 @@ services:
       - NEXUS_TRPC_UPSTREAM=http://sidecar-${TENANT_ID}:7778/trpc
       - NEXUS_GO_API_BASE=http://sidecar-${TENANT_ID}:7778
       - PORT=7779
+version: '3.8'
+
+services:
+  web-${TENANT_ID}:
+    image: tormentnexus-web:latest
+    container_name: tn-web-${TENANT_ID}
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1024M
+    environment:
+      - NODE_ENV=production
+      - NEXT_PUBLIC_API_URL=http://sidecar-${TENANT_ID}:7778
     ports:
       - "127.0.0.1:${TENANT_PORT}:7779"
     depends_on:
@@ -53,6 +74,17 @@ services:
       - HYPERNEXUS_GOSSIP_SHARED_KEY=${AUTH_TOKEN}
     volumes:
       - ${DATA_ROOT}/${TENANT_ID}/data:/root/.hypernexus
+    image: tormentnexus-sidecar:latest
+    container_name: tn-sidecar-${TENANT_ID}
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+    environment:
+      - TORMENTNEXUS_GOSSIP_SHARED_KEY=${AUTH_TOKEN}
+    volumes:
+      - ${DATA_ROOT}/${TENANT_ID}/data:/root/.tormentnexus
     networks:
       - tenant-network
     restart: on-failure:5
@@ -72,6 +104,7 @@ server {
     listen 443 ssl http2;
     listen [::]:443 ssl http2;
 
+    # Wildcard cert — must be valid for *.hypernexus.site
     ssl_certificate /etc/letsencrypt/live/hypernexus.site/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/hypernexus.site/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
@@ -139,6 +172,7 @@ sleep 5
 if curl -sf "http://127.0.0.1:${TENANT_PORT}/dashboard" >/dev/null 2>&1; then
 	echo "✅ Tenant $TENANT_ID is healthy!"
 	echo "   URL: https://${TENANT_ID}.hypernexus.site"
+	echo "   Auth Token: ${AUTH_TOKEN:0:16}..."
 else
 	echo "⚠️  Tenant $TENANT_ID may still be starting. Check: docker logs tn-web-${TENANT_ID}"
 fi

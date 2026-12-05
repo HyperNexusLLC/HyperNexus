@@ -2,6 +2,7 @@
 
 ## Problem
 The current repository has an aspirational Go CLI and orchestration shell, but the implementation is still mostly stub-level and does not yet provide truthful parity with Pi, OpenCode, Aider, Goose, Factory Droid, Grok CLI, HyperNexus, or the other imported submodules.
+The current repository has an aspirational Go CLI and orchestration shell, but the implementation is still mostly stub-level and does not yet provide truthful parity with Pi, OpenCode, Aider, Goose, Factory Droid, Grok CLI, TormentNexus, or the other imported submodules.
 
 The user goal is not a narrow feature addition. The goal is to create a new **Go-native foundation** that can eventually become a best-in-class coding harness and operator-facing agent runtime with:
 
@@ -11,6 +12,7 @@ The user goal is not a narrow feature addition. The goal is to create a new **Go
 4. Goose/Crush-grade native performance and terminal feel.
 5. Factory/Grok-grade long-running orchestration, verification, and delegation.
 6. HyperNexus/HyperNexus-native integration for MCP routing, memory, provider routing, and context continuity.
+6. TormentNexus/TormentNexus-native integration for MCP routing, memory, provider routing, and context continuity.
 7. Exact model-facing tool names and parameter contracts wherever compatibility matters.
 
 ## Non-Negotiable Requirements
@@ -28,6 +30,7 @@ Longer-term exact-contract focus:
 - Pi-compatible default tool surface
 - Codex/OpenCode-compatible high-value tool surfaces where stable public contracts exist
 - HyperNexus/HyperNexus-backed MCP tool surfaces exposed through stable adapters
+- TormentNexus/TormentNexus-backed MCP tool surfaces exposed through stable adapters
 
 ### 2. Clean-room implementation
 Assimilation should preserve behavior, not copy licensed internals from closed or questionable upstream sources.
@@ -47,6 +50,10 @@ Not allowed:
 The new harness should not reimplement HyperNexus’s core control-plane responsibilities unless there is a compelling reliability reason.
 
 HyperNexus should remain the preferred substrate for:
+### 3. TormentNexus as substrate, not competitor
+The new harness should not reimplement TormentNexus’s core control-plane responsibilities unless there is a compelling reliability reason.
+
+TormentNexus should remain the preferred substrate for:
 - MCP aggregation
 - provider routing/fallback
 - memory and session import/export

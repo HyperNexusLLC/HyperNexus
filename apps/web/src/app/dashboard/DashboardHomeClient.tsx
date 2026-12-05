@@ -15,6 +15,7 @@ import {
 	type DashboardTrafficSummary,
 } from "./dashboard-home-view";
 import { useTNKernelDashboard } from "../../hooks/useTNKernelData";
+import { useGoSidecarDashboard } from "../../hooks/useGoSidecarData";
 import { BrowserToolWidget } from "../../components/BrowserToolWidget";
 import { VibeCheckWidget } from "../../components/VibeCheckWidget";
 
@@ -41,6 +42,7 @@ const TABS = [
 	{ id: "memory", label: "Memory & GraphRAG" },
 	{ id: "workflows", label: "Swarm & Workflows" },
 	{ id: "settings", label: "Settings & Commercial" },
+	{ id: "settings", label: "Settings & Enterprise" },
 ] as const;
 
 export function sortSessions(sessions: DashboardSessionSummary[]) {
@@ -91,6 +93,8 @@ function DashboardHomeClientContent() {
 
 	// TN Kernel fallback data — polled independently of tRPC
 	const goData = useTNKernelDashboard(5000);
+	// Go sidecar fallback data — polled independently of tRPC
+	const goData = useGoSidecarDashboard(5000);
 
 	useEffect(() => {
 		const refreshTimestamp = () => setCurrentTimestamp(Date.now());
@@ -150,6 +154,7 @@ function DashboardHomeClientContent() {
 		!mcpStatusQuery.error;
 
 	// Use TN Kernel data when tRPC is unreachable
+	// Use Go sidecar data when tRPC is unreachable
 	const useGoFallback = !trpcReachable && goData.connected;
 
 	const isBootstrapping = !trpcReachable && !goData.connected;
@@ -273,6 +278,7 @@ function DashboardHomeClientContent() {
 	}, [trpcReachable, serversQuery.data, goData.servers]);
 
 	// ── Traffic: tRPC → Go fallback → empty ──
+	// ── Traffic: tRPC only (Go sidecar doesn't track traffic yet) ──
 	const traffic = useMemo<DashboardTrafficSummary[]>(
 		() => {
 			const data =
@@ -400,6 +406,8 @@ function DashboardHomeClientContent() {
 						<VibeCheckWidget />
 					</>
 				)}
+				<BrowserToolWidget />
+				<VibeCheckWidget />
 			</DashboardHomeView>
 		);
 	};

@@ -98,6 +98,15 @@ export default function MetricsPage() {
             clearInterval(id);
         };
     }, []);
+import { trpc } from "@/utils/trpc";
+import { normalizeMetricsData } from './metrics-page-normalizers';
+
+
+export default function MetricsPage() {
+    const { data, error, isLoading } = trpc.metrics.getStats.useQuery(
+        { windowMs: 3600000 },
+        { refetchInterval: 5000 }
+    );
 
     const formatBytes = (b: number) => {
         if (b > 1073741824) return `${(b / 1073741824).toFixed(1)} GB`;
@@ -119,6 +128,7 @@ export default function MetricsPage() {
         ? providers
         : ((statsSource as { providerBreakdown?: ProviderRow[] } | null)?.providerBreakdown ?? []);
     const showStats = Boolean(statsSource);
+    const normalized = normalizeMetricsData(data);
 
     return (
         <div className="p-6 space-y-6">
@@ -188,6 +198,7 @@ export default function MetricsPage() {
             )}
 
             {showStats && (
+            {data && (
                 <>
                     {/* Summary Cards */}
                     <div className="grid grid-cols-1 md:grid-cols-4 gap-4">

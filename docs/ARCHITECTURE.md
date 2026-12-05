@@ -1,4 +1,5 @@
 # HyperNexus HYPERNEXUS Architecture
+# TormentNexus TORMENTNEXUS Architecture
 
 ## Overview
 HyperNexus HYPERNEXUS is a "Go-Powered Modular Monolith" designed for high-performance AI orchestration. It separates high-level user interaction and visualization (TypeScript/React) from low-level control, tool execution, and state management (Go).

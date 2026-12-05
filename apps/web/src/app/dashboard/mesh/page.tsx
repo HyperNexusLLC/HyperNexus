@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Activity, Server, Radio, RefreshCw, Loader2, Users, Signal, Info } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@hypernexus/ui";
+import { Activity, Server, Radio, RefreshCw, Loader2, Users, Signal } from "lucide-react";
 
 interface PeerInfo {
   nodeId: string;
@@ -69,6 +70,7 @@ export default function MeshPage() {
           <Radio className="w-5 h-5 text-cyan-400" />
           <div>
             <div className="flex items-center gap-2"><h1 className="text-lg font-semibold text-white">P2P Fleet-Wide Intelligence</h1><TooltipProvider><Tooltip><TooltipTrigger><Info className="w-4 h-4 text-zinc-400" /></TooltipTrigger><TooltipContent><p>A decentralized network for cross-machine AI memory sharing.</p></TooltipContent></Tooltip></TooltipProvider></div>
+            <h1 className="text-lg font-semibold text-white">P2P Fleet-Wide Intelligence</h1>
             <p className="text-xs text-zinc-500 mt-0.5">
               Encrypted mesh for cross-machine memory sharing via UDP gossip protocol
             </p>
@@ -100,6 +102,7 @@ export default function MeshPage() {
           <div className="flex items-center gap-2 text-zinc-500 text-xs mb-2">
             <Users className="w-3.5 h-3.5" />
             Connected Peers<TooltipProvider><Tooltip><TooltipTrigger><Info className="w-3 h-3 text-zinc-500" /></TooltipTrigger><TooltipContent><p>Other HyperNexus KERNEL nodes discovered on the network (UDP 4301 beacons) — machine-to-machine federation. Agent sessions are NOT peers; see the Sessions card.</p></TooltipContent></Tooltip></TooltipProvider>
+            Connected Peers
           </div>
           <p className="text-2xl font-bold text-cyan-400">{status?.peersCount ?? 0}</p>
         </div>
@@ -137,6 +140,8 @@ export default function MeshPage() {
               The mesh listens for other HyperNexus KERNEL nodes on the network (not agent
               sessions — those live in the Sessions card above). Start a second kernel instance
               (e.g. on another machine) or check the network configuration.
+              The mesh is listening for other TormentNexus nodes on the network. Start another
+              instance or check your network configuration.
             </p>
           </div>
         )}

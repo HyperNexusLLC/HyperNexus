@@ -11,6 +11,7 @@ import {
 	TabsList,
 	TabsTrigger,
 } from "@hypernexus/ui";
+} from "@tormentnexus/ui";
 import { useEffect, useState } from "react";
 import {
 	fetchSubmodulesAction,
@@ -18,6 +19,7 @@ import {
 	fetchUserLinksAction,
 } from "./actions";
 import { Button } from "@hypernexus/ui";
+import { Button } from "@tormentnexus/ui";
 import {
 	Loader2,
 	RefreshCw,
