@@ -25,9 +25,7 @@ function normalizeIndexingStatus(value: unknown): IndexingStatusData | null {
 }
 
 export default function IndexingStatus() {
-	const status = trpc.indexingStatus.useQuery(undefined, {
-		refetchInterval: 3000,
-	});
+	const status = trpc.indexingStatus.useQuery(undefined, { refetchInterval: 3000 });
 	const statusData = normalizeIndexingStatus(status.data);
 
 	const progress = statusData
