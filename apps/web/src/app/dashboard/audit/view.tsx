@@ -24,7 +24,7 @@ function formatTime(timestamp: number | string) {
 
 export default function AuditDashboard() {
     const [searchQuery, setSearchQuery] = useState("");
-    const [limit, setLimit] = useState(100);
+    const [limit] = useState(100);
     const [auditLogs, setAuditLogs] = useState<any[]>([]);
     const [isFetching, setIsFetching] = useState(false);
 

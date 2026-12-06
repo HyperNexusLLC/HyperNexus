@@ -12,7 +12,7 @@ export function SwarmTranscript() {
     });
 
     // Subscribing to turn events for real-time "Thinking..." indicator
-    const [activeTurn, setActiveTurn] = React.useState<{role: string, name: string} | null>(null);
+    const [activeTurn] = React.useState<{role: string, name: string} | null>(null);
 
     // In a real implementation, we would use trpc.agent.swarmEvents.useSubscription()
     // or the EventBus history. For now, we simulate the hook points.

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from "@hypernexus/ui";
-import { Loader2, Save, X, Server} from "lucide-react";
+import { Loader2, X, Server} from "lucide-react";
 import { trpc } from '@/utils/trpc';
 import { toast } from 'sonner';
 
@@ -56,7 +56,7 @@ export function EditMcpServer({ server, onSuccess, onCancel }: EditMcpServerProp
             if (formData.type !== 'STDIO' && formData.headersJson) {
                 try {
                     headersObj = JSON.parse(formData.headersJson);
-                } catch (err) {
+                } catch {
                     toast.error(`Invalid JSON in Custom Headers`);
                     return;
                 }
