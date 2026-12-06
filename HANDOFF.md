@@ -2477,3 +2477,44 @@ agent:
   (fixed WidgetContainer/RemoteAccessCard key dupes mid-flight, restored the
   same IndexingStatus hook line causing a transient redeclare). Read files
   immediately before editing; re-verify after gates.
+
+## 2026-06-27 (push-recovery) — THE PUSH BLOCKER IS SOLVED: object graph healed, GitHub green
+
+After weeks of "failed to push some refs", pushes land again
+(c5b1117578..cd301bcf73, then cd301bcf73..84e3b9809e). Root cause and cure —
+this is the transferable playbook for any future "missing object" push death:
+
+1. **The gap was self-inflicted cache tracking**: `.hypernexus/edge-cdp-profile/`
+   (a live Edge CDP browser profile: LevelDB, HTTP cache, CRX component cache)
+   was TRACKED in old local-only commits before .gitignore excluded it. The
+   repo's gc pruned some blobs as unreachable (they were only referenced by
+   unpushed history), and the LFS pre-push hook's
+   `git rev-list --objects --ignore-missing --stdin` dies hard on ANY missing
+   blob in the push range — --ignore-missing does NOT tolerate missing tree
+   children.
+2. **Heal-from-disk beats history rewrite**: most cache files still exist on
+   disk with EXACTLY the tracked content. `git hash-object <file>` compared to
+   the missing SHA, then `git hash-object -w` re-materializes the object.
+   Healed 15 blobs this way (2 myself, 1 by a racing lane, 12 by a scripted
+   loop that alternates rev-list-fails/collect-SHA/heal until clean).
+3. **Census before surgery**: enumerate the unpushed range's trees directly
+   (`git rev-list github/main..main` -> per-commit `git ls-tree -r` ->
+   `git cat-file --batch-check`) — tree listings parse fine even with missing
+   blobs. This found exactly 2 TRULY lost blobs (Edge purged the CRX cache
+   files).
+4. **Scoped rewrite for the unrecoverable tail**: `git filter-branch -f
+   --index-filter 'git rm -rq --cached --ignore-unmatch
+   .hypernexus/edge-cdp-profile' -- main ^github/main` rewrote ONLY the 25
+   unpushed commits (shared history untouched — no force-push needed anywhere).
+   Stash first (filter-branch refuses dirty trees); the stash was retained as
+   a safety copy ("filter-branch-prep: cache untrack churn").
+
+Also this cycle: `git rm -r --cached .hypernexus/edge-cdp-profile` untracks the
+whole runtime cache going forward (9,411 stale entries); gitlab remains
+LFS-quota-blocked (101 objects to upload, owner-side purge/upgrade needed);
+github is fully green. gitlab/HEAD had a broken all-zeros ref (fsck noise,
+harmless).
+
+Survival rule: a missing object referenced by LIVE trees = `git hash-object -w`
+from disk; a missing object referenced only by UNPUSHED trees = scoped
+filter-branch on `remote/main..main`; never rewrite shared history for this.
