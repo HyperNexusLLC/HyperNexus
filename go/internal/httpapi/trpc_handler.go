@@ -854,13 +854,18 @@ func (s *Server) handleTRPC(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			if t, ok := cacheableProcedures[proc]; ok {
 				ttl = t
-				singleInputStr := ""
-				if isBatch {
-					singleInputStr = strconv.Itoa(idx)
-				} else {
-					singleInputStr = inputStr
+				// Key on the CALLER'S INPUT, never on batch position. The old
+				// index-based key ("proc:0") collided across inputs: a batch's
+				// mcp.searchTools{query:"memory"} at slot 0 poisoned the next
+				// batch's mcp.searchTools{query:"billing"} for the whole TTL.
+				// Both paths now serialize the unwrapped input map; json.Marshal
+				// sorts map keys, so equal inputs always produce equal keys.
+				inputKey, mErr := json.Marshal(singleInput)
+				if mErr == nil {
+					cacheKey = fmt.Sprintf("%s:%s", proc, inputKey)
 				}
-				cacheKey = fmt.Sprintf("%s:%s", proc, singleInputStr)
+				// On marshal failure: cacheKey stays "" → the call simply is not
+				// cached. Correctness over hit rate.
 
 				trpcCacheMu.RLock()
 				entry, ok := trpcCache[cacheKey]
@@ -953,13 +958,29 @@ func (s *Server) handleTRPC(w http.ResponseWriter, r *http.Request) {
 			},
 		}
 
-		// Store in cache
+		// Store in cache — bounded. Entries are only validated on read, so
+		// without a sweep a burst of unique inputs (e.g. thousands of distinct
+		// mcp.searchTools queries) would pin every result payload in memory
+		// forever. On insert past the cap: drop expired entries first; if still
+		// over the cap, skip caching entirely (serve fresh results — correctness
+		// over hit rate).
 		if cacheKey != "" {
+			const trpcCacheMaxEntries = 1024
 			trpcCacheMu.Lock()
-			trpcCache[cacheKey] = cacheEntry{
-				data:      resultWrapper,
-				createdAt: time.Now(),
-				ttl:       ttl,
+			if len(trpcCache) >= trpcCacheMaxEntries {
+				now := time.Now()
+				for k, e := range trpcCache {
+					if now.Sub(e.createdAt) >= e.ttl {
+						delete(trpcCache, k)
+					}
+				}
+			}
+			if len(trpcCache) < trpcCacheMaxEntries {
+				trpcCache[cacheKey] = cacheEntry{
+					data:      resultWrapper,
+					createdAt: time.Now(),
+					ttl:       ttl,
+				}
 			}
 			trpcCacheMu.Unlock()
 		}

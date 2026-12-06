@@ -54,6 +54,14 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
   startup, fact read-after-write retry.
 - **Git hygiene** — LFS-blob corruption healed via scoped history rewrite; lost
   blob `02e0053a` reachable from zero refs; stray `gitlab/HEAD` deleted.
+- **tRPC cache correctness (2026-12-06)** — batch cache keys were derived from
+  the batch slot index, so different inputs at the same slot shared one entry
+  (`mcp.searchTools{query:"memory"}` poisoned the next `{query:"billing"}` for
+  the TTL — silently wrong search results). Keys now canonicalize the caller's
+  input; the cache is also bounded (1024 entries, expired-sweep on insert) —
+  previously a burst of unique inputs pinned every payload forever. Regression
+  tests: `trpc_cache_test.go` (2). Also verified the previously suspected
+  `audit.query`/`mcp.getToolSchema` input-forwarding bugs were already fixed.
 
 ## [1.0.89] - 2026-12-01
 
