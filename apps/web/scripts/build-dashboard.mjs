@@ -115,4 +115,38 @@ if (locked) {
 
 // ── 4. static assets + pnpm sibling graft (operates on .next-build) ──────
 const copyStatus = run(process.execPath, [path.join(__dirname, "copy-standalone-static.mjs")]);
+
+// ── 5. populate the embedded distDir static root (2026-12-06) ────────────
+// The merged/standalone server.js has its build-time distDir name BAKED IN
+// (e.g. "./.next-build-locked-1796575346143") and serves /_next/static from
+// <standaloneApp>/<thatName>/static. Next enumerates that folder into an
+// allowlist AT BOOT (next/dist/server/lib/router-utils/filesystem.js:
+// nextStaticFolderItems) - files added later 404 until restart. The merge
+// brings server/ along with the standalone tree but NOT that static/ dir,
+// so a booted dashboard rendered every page while 404-ing every hashed asset
+// (observed live: 103/103 routes with console 404s, HTTP / still 200).
+// Populate it from the complete dist static tree, and reap older embedded
+// locked dirs so the served dir does not accumulate one per build.
+{
+	const appDir = path.join(distDir, "standalone", "apps", "web");
+	const serverJs = path.join(appDir, "server.js");
+	if (fs.existsSync(serverJs)) {
+		const m = /"distDirRoot":"([^"]+)"/.exec(fs.readFileSync(serverJs, "utf8"));
+		const root = m ? m[1] : ".next-build";
+		const src = path.join(distDir, "static");
+		if (fs.existsSync(src)) {
+			copyRecursiveSync(src, path.join(appDir, root, "static"));
+			log(`static populated at standalone/apps/web/${root}/static`);
+		}
+		for (const entry of fs.readdirSync(appDir)) {
+			if (entry.startsWith(".next-build-locked-") && entry !== root) {
+				try {
+					fs.rmSync(path.join(appDir, entry), { recursive: true, force: true });
+					log(`reaped stale embedded dist dir ${entry}`);
+				} catch { /* held open - next build retries */ }
+			}
+		}
+	}
+}
+
 process.exit(copyStatus);
