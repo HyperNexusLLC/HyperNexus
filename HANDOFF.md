@@ -2580,3 +2580,44 @@ gates must check duplicate imports too; expect file stomps during build waves.
   `pnpm --filter @hypernexus/web exec vitest run` (canonical, 171/171 green).
 - GitLab remote still quota-blocked (101 LFS objects); GitHub is source of
   truth and up to date through `2e45d86471`.
+
+## 2026-12-06 (cont.) — Consensus received, sanitization tail closed (v1.0.100)
+
+### CONSENSUS-2026-12-06 — multi-model synthesis received and acted on
+Muse side chat `muse.ai/thread/8f3e8782…` (same thread as the audit). Three legs
+(Muse/ChatGPT/Gemini), verbatim texts + synthesis at
+`~/workspace/project-reviews/hypernexus-direction-2026-12-06/`. Unanimous:
+flight-recorder positioning (not "control plane"), P0 containment hour-scale,
+feature freeze, pull-based SSH-independent deploy, one money journey with a real
+$1 charge, one pricing model, cut false claims + dead CTAs, boring ops, ChatGPT's
+Dec-20 scorecard as the reporting shape. Tensions for Robert: pricing shape,
+$1 mechanics, cloud's fate, auth model, deploy tooling.
+Executed this pass: Phase-1 production inventory from real probes
+(`docs/ops/PRODUCTION_INVENTORY_2026-12-06.md`), site-copy surgery queued in
+TODO.md. Pricing-record CONFLICT documented (Oct 25 PRICING.md FINALIZED vs
+alleged Nov 16 ruling with no primary message in the searchable record) — no
+pricing numbers changed anywhere pending Robert's ruling.
+
+### Pricing-record resolution procedure (for whoever picks this up)
+If Robert confirms the Nov 16 variant, it's a clean copy swap: docs/PRICING.md
+header + funnel, site pricing/index/checkout copy, README, ROADMAP — all currently
+show the Oct 25 model verbatim. If he re-confirms the Oct 25 model, only the
+README's $50/seat/yr + $9-tier table need correcting. Do not mix the two.
+
+### Repo sanitization tail CLOSED (v1.0.100)
+- The two `hn2old*` branches' dangling reference to lost blob `02e0053a` healed
+  via scoped `filter-branch --index-filter` (cache dir dropped from their unique
+  commits only). `git rev-list --objects --all | grep 02e0053a` now returns 0 —
+  the lost blob is reachable from ZERO refs. Pre-rewrite backups deleted.
+  Stale `refs/remotes/gitlab/HEAD` (all-zeros pointer) deleted.
+- Stray `fwber/.memdb` (misplaced project memory, only copy) relocated home to
+  `workspace/fwber/.memdb` — second occurrence of the misdirected-cwd class.
+- `Start-Kernel` in the watchdog now redirects kernel stdout/stderr to
+  `.hypernexus/logs/kernel-serve{,.err}.log` — it was DISCARDED, including the
+  loud '[systray] UNAVAILABLE' observability line added in v1.0.90 for exactly
+  this reason. Systray directive §5.2 was already fully verified 12-03
+  (commit 6201397eff: menu surface audited, silent-failure + clean-exit bugs
+  fixed, lifecycle test passed); today's redirect fix completes its visibility.
+- Task list: all directive tasks complete except the queued copy surgery +
+  soak test; owner-gated items unchanged except pricing (now documented as a
+  two-record conflict).

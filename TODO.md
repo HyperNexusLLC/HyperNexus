@@ -26,9 +26,12 @@ copy numbers from lane artifacts or this file's history.
 - [ ] **Stripe key rotation → $1 charge → Mercury payout** — the live key is
   expired, so **all payments fail**. This is the single highest-value open
   item. (Billing code itself is verified: checkout session, webhook, price ID.)
-- [ ] **Pricing sign-off** — canonical proposal in `docs/PRICING.md`
-  ($1.99 trial → $5/seat/month → $200 founding fee). Reconcile with
-  `ROADMAP.md` ($50/seat/year) at sign-off time.
+- [ ] **Pricing sign-off — NOW A TWO-RECORD CONFLICT** (see
+  `docs/ops/PRODUCTION_INVENTORY_2026-12-06.md`): `docs/PRICING.md`
+  (2026-10-25, marked FINALIZED) = $1.99 trial → $5/mo → $200 founding
+  upsell; an alleged "Nov 16 ruling" (cited by Muse, absent from the
+  searchable record) = $1 trial → $50/seat/mo or $500/seat/yr, founding
+  dropped. Robert picks the base text; copy unification is blocked on it.
 - [ ] **Credential rotation** — secrets were exposed in prior deploys of
   hypernexus.site; rotate after the server is reachable again.
 - [ ] **Pilot outreach** — Lum's name list; Dan Kennedy demo path.
@@ -45,6 +48,23 @@ copy numbers from lane artifacts or this file's history.
 
 ## 🟡 Engineering TODO (short-term)
 
+- [ ] **Site copy surgery** (consensus cut-list, source at
+  `workspace/marketing_agent/apps/landing/public/` + `site_copy/` variants):
+  neutralize dead CTAs (trial/sign-up/Google/forgot are silent no-ops —
+  "a silent no-op is worse than no button"), remove the false claims
+  (MCP counts ×3 sources, "102/102 smoke routes", version chaos → one
+  version string = repo VERSION), fix footer links (Changelog → wrong
+  repo; /about /security targets), trim blog links to the working handful,
+  fix download-size overstatements. Pricing numbers NOT touched (blocked
+  on the sign-off conflict above). Founding-construct removal also waits
+  on that ruling.
+- [ ] **Consensus phased plan** (CONSENSUS-2026-12-06, full text in
+  `~/workspace/project-reviews/hypernexus-direction-2026-12-06/`):
+  Phase 0 = P0 containment (owner/server-gated); Phase 1 = production
+  inventory ✅ (`docs/ops/PRODUCTION_INVENTORY_2026-12-06.md`) + box
+  diagnosis + pull-based deploy with rollback drill; Phase 2+ = money
+  journey with a real $1 charge, scorecard reporting (ChatGPT's Dec-20
+  frame).
 - [ ] **2026-12-06 dual-agent audit fix queue** (Muse.ai external sweep +
   local CDP sweep, full report in HANDOFF.md): dead money funnel end-to-end
   (trial/signup/checkout are silent no-ops or `Network error`; all five
