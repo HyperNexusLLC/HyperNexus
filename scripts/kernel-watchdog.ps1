@@ -86,7 +86,14 @@ function Start-Kernel {
         Start-Sleep -Seconds 2
     }
     Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Starting HyperNexus kernel..."
-    Start-Process -FilePath $KernelPath -ArgumentList "serve" -WindowStyle Hidden
+    # Redirect kernel stdout/stderr to a persistent log (2026-12-06): hidden
+    # Start-Process with no redirect DISCARDED the kernel's startup prints -
+    # including the loud '[systray] UNAVAILABLE' observability line that the
+    # v1.0.90 fix added precisely because silent failures lie. Crash panics
+    # and bind-refusal reasons were equally invisible.
+    Start-Process -FilePath $KernelPath -ArgumentList "serve" -WindowStyle Hidden `
+        -RedirectStandardOutput (Join-Path $script:LogDir "kernel-serve.log") `
+        -RedirectStandardError (Join-Path $script:LogDir "kernel-serve.err.log")
 
     # Wait for port to actually bind (up to 15 seconds)
     for ($i = 1; $i -le 15; $i++) {
