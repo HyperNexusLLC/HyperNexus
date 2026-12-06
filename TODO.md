@@ -194,3 +194,13 @@ copy numbers from lane artifacts or this file's history.
   - `tmp/sync-sub3a` — 402 commits (tip `ee0fa7ef96 feat(core): add rate limit service with multiple algorithms`), builds on chunk-2's tip
   The series is a **replayed-history slice chain** (no merge base with main — fresh roots, by design). Remaining queue work = slices 4–9 of the source history. **Blocker for resuming**: the source-history location (candidates: `HyperNexus2old-rewritten` `1a70efe75`, `HyperNexus2old-archive-20261205` bare) and the intended target ref need confirmation before creating/pushing more slices — do not push blind (GitLab quota still a known constraint; GitHub already carries `hn2old-merge`).
 - [x] **AngelAgent, unitedcore** — branch sweep clean (no remote branch with unique commits). **superdawmcp** — fully integrated earlier this session (`637a117`). **hermes-agent** — refreshed this session (`927169bc3bc`).
+- [ ] **Billing backend fragility (found 2026-12-06)** — production
+  `/api/v1/billing/checkout` returns **502**: nginx (`deploy/nginx-hypernexus.conf`
+  `location /api/` → `127.0.0.1:8090`) fronts the legacy **"TN Kernel" PM2
+  service** (port 8090) which is DOWN on the server. The rolled Stripe key
+  cannot be used until that process runs. Owner action: `pm2 list` /
+  `pm2 restart` on the box; then re-probe. Strategic: this orphan PM2 service
+  is exactly the consensus-flagged fragility — supervise it (systemd) or fold
+  billing into the Go kernel with tests. NOTE supersedes the "key expired"
+  line above: **key rotated per Robert 2026-12-06**, remaining = server env +
+  backend alive + real charge (see docs/ops/MONEY_JOURNEY.md).
