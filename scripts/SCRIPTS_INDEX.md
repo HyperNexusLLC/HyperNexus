@@ -13,6 +13,9 @@ Organized by category. Archived scripts are in `archive/2026-10-cleanup/`.
 | `ci-deploy-hetzner.sh` | CI/CD Hetzner deployment |
 | `create-deploy-package.sh` | Create deployment package |
 | `deploy-hetzner.sh` | Deploy to Hetzner |
+| `deploy/pull-deploy.sh` | **CANONICAL** server-side pull deploy: git pull → native build → health gate → auto-rollback (SSH-independent; see `docs/ops/PULL_DEPLOY.md`) |
+| `deploy/rollback-drill.sh` | Rollback drill harness (sim: 3 scenarios, non-invasive; `--live` for the owner-run live drill) |
+| `deploy/hypernexus-deploy.{service,timer}` | systemd units for the pull deploy (10m poll, Nice=10) |
 | `archive/2026-11/deploy-restart-kernel.sh` | ARCHIVED 2026-11-16: server-side restart helper; superseded by `bin/swap-kernel.ps1` + watchdog (its `pkill -9 -f hypernexus` contradicts exact-swap discipline — do not resurrect as-is) |
 | `archive/2026-11/deploy-v1011.sh` | ARCHIVED 2026-11-16: one-off v1.0.11 Hetzner deploy; superseded by `deploy-hetzner.sh` / `ci-deploy-hetzner.sh` |
 | `hetzner-setup.sh` | Hetzner server setup |

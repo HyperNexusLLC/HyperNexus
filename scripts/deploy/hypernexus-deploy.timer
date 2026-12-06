@@ -1,0 +1,19 @@
+# HyperNexus pull-based deploy — polling timer.
+# Runs the deploy oneshot every 10 minutes; a run with nothing new exits 0
+# quickly (ff-only merge at the same ref = no-op). Persistent=true catches up
+# after downtime.
+#
+# Alternative (recommended once a GitHub webhook secret is arranged): drop this
+# timer and trigger hypernexus-deploy.service from the webhook receiver. The
+# polling timer is the zero-trust, zero-extra-infra default.
+[Unit]
+Description=HyperNexus pull-deploy poll (every 10m)
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=10min
+Persistent=true
+Unit=hypernexus-deploy.service
+
+[Install]
+WantedBy=timers.target
