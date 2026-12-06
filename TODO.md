@@ -185,3 +185,12 @@ copy numbers from lane artifacts or this file's history.
 | MCP tools catalogued | 2,795 verified live | 3,000 | 5,000 |
 | Paying seats | 0 (Stripe key expired) | 10 | 100 |
 | Harness batteries green | 42/43 (hax secret-gated) | 43/43 | 43/43 |
+
+## 2026-12-06 — Branch sweep findings (verification pass)
+- [x] **`origin/default-placeholder`** (1 commit `3dd36b7503` "docs: revise README (honest, current description)") — **superseded, correctly not merged**: its README is the *placeholder* text ("empty placeholder, no code") for the deleted `robertpelloni/HyperNexus` placeholder repo. Main's README (2026-12-01) is the real, current one. The commit is already preserved in `HyperNexus2old-slim`'s `origin/rescue/robertpelloni-readme-3dd36b75`. No action.
+- [ ] **`tmp/sync-chunk-*` series (the parked session-export-pool push queue)** — VERIFIED STATE (corrects the stale "chunks 1–2 shipped, 3–9 pending" note): three slices exist and **all three are already pushed to BOTH remotes** (`origin` GitHub + `gitlab/`):
+  - `tmp/sync-chunk-1` — 1 commit (fresh root `18ceb16780 "first commit"`)
+  - `tmp/sync-chunk-2` — 401 commits (tip `a53bec58c2 feat(core): add integration service for external connections`)
+  - `tmp/sync-sub3a` — 402 commits (tip `ee0fa7ef96 feat(core): add rate limit service with multiple algorithms`), builds on chunk-2's tip
+  The series is a **replayed-history slice chain** (no merge base with main — fresh roots, by design). Remaining queue work = slices 4–9 of the source history. **Blocker for resuming**: the source-history location (candidates: `HyperNexus2old-rewritten` `1a70efe75`, `HyperNexus2old-archive-20261205` bare) and the intended target ref need confirmation before creating/pushing more slices — do not push blind (GitLab quota still a known constraint; GitHub already carries `hn2old-merge`).
+- [x] **AngelAgent, unitedcore** — branch sweep clean (no remote branch with unique commits). **superdawmcp** — fully integrated earlier this session (`637a117`). **hermes-agent** — refreshed this session (`927169bc3bc`).
