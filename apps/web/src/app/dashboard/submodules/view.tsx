@@ -360,7 +360,9 @@ function ResourceLink({ url }: { url: string }) {
 		const u = new URL(url);
 		display = u.hostname + (u.pathname.length > 1 ? u.pathname : "");
 		if (display.length > 40) display = display.substring(0, 37) + "...";
-	} catch {}
+	} catch {
+		// Malformed URL: fall back to the raw string (display already = url).
+	}
 
 	return (
 		<div className="flex items-center justify-between group rounded p-2 hover:bg-muted/50 transition-colors">

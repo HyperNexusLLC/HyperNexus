@@ -7,7 +7,7 @@ import { Button } from "@hypernexus/ui";
 import { Loader2, Play, Wrench, Search, ChevronRight, Layers, Database, ExternalLink, Link2, Activity, ArrowDownToLine, Sparkles, Trash2 } from "lucide-react";
 import { TrafficInspector } from '@/components/TrafficInspector';
 import { trpc } from '@/utils/trpc';
-import { useMcpListTools, useMcpWorkingSet, useMcpTelemetry, useMcpPreferences } from '@/hooks/use-mcp-http';
+import { useMcpWorkingSet, useMcpTelemetry, useMcpPreferences } from '@/hooks/use-mcp-http';
 import { toast } from 'sonner';
 
 type InspectorTool = {
@@ -79,7 +79,6 @@ function InspectorDashboardContent() {
     const searchParams = useSearchParams();
     const utils = trpc.useUtils();
     // HTTP-fallback hooks: tRPC primary, kernel HTTP secondary
-    const toolsQuery = useMcpListTools();
     const workingSetQuery = useMcpWorkingSet(4000);
     const telemetryQuery = useMcpTelemetry(4000);
     const preferencesQuery = useMcpPreferences();

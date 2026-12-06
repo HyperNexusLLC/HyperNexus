@@ -34,7 +34,6 @@ function fileStem(path: string): string {
     const base = path.split('/').pop() ?? path;
     return base.replace(/\.[^.]+$/, '');
 }
-import { trpc } from '@/utils/trpc';
 
 export default function CodeDashboard() {
     const [filePath, setFilePath] = useState('go/internal/httpapi/server.go');

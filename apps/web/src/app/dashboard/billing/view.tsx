@@ -111,7 +111,7 @@ export default function ProviderAuthBillingMatrix() {
         }
     }, [corpSettings]);
 
-    const saveSettingsToBackend = (updatedFields: Record<string, any>) => {
+    const saveSettingsToBackend = (updatedFields: Record<string, unknown>) => {
         const nextSettings = {
             corporateIsolation: updatedFields.corporateIsolation !== undefined ? updatedFields.corporateIsolation : corporateIsolation,
             corporateKey: updatedFields.corporateKey !== undefined ? updatedFields.corporateKey : corporateKey,

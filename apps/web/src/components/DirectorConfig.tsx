@@ -429,7 +429,3 @@ function ConfigSlider({ label, value, onChange, min, max, step, unit, tooltip }:
         </div>
     );
 }
-
-function SectionHeader({ title }: { title: string }) {
-    return <h3 className="text-gray-400 font-medium border-b border-gray-800 pb-2 pt-2">{title}</h3>;
-}

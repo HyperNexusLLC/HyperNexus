@@ -2,12 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@hypernexus/ui';
+import { Card, CardContent, CardHeader, CardDescription } from '@hypernexus/ui';
 import { Button } from '@hypernexus/ui';
 import { Badge } from '@hypernexus/ui';
 import { ScrollArea } from '@hypernexus/ui';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@hypernexus/ui";
-import { trpc } from '@/utils/trpc';
 import { GitBranch, GitCommit, Play, Rewind, CheckCircle, XCircle, AlertCircle, FileCode } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from "@hypernexus/ui";
 
@@ -25,7 +24,6 @@ async function planRequest(path: string, body?: unknown) {
 }
 
 export default function PlansDashboard() {
-    const [activeTab, setActiveTab] = useState('diffs');
     const [modeData, setModeData] = useState<any>(null);
     const [diffs, setDiffs] = useState<any[]>([]);
     const [checkpoints, setCheckpoints] = useState<any[]>([]);

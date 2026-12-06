@@ -1,7 +1,6 @@
 import { resolveNexusMemory } from "@/lib/nexus-memory";
 import type {
 	DashboardFallbackSummary,
-	DashboardHealerSummary,
 	DashboardInstallSurfaceArtifact,
 	DashboardProviderSummary,
 	DashboardServerSummary,

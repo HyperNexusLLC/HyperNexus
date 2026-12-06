@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@hypernexus/ui";
+import { Card, CardHeader } from "@hypernexus/ui";
 import { Button } from "@hypernexus/ui";
 import { Input } from "@hypernexus/ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hypernexus/ui";

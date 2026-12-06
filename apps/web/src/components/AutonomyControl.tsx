@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { trpc } from "../utils/trpc";
 
 export function AutonomyControl() {
@@ -12,7 +11,7 @@ export function AutonomyControl() {
     });
 
     const setAutonomyMutation = trpc.autonomy.setLevel.useMutation({
-        onSuccess: (data) => {
+        onSuccess: () => {
             utils.autonomy.getLevel.invalidate();
         }
     });

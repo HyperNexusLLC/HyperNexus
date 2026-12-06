@@ -1,4 +1,3 @@
-import React from 'react';
 
 export const CommercialStub = () => (
   <div className="p-8 rounded-xl bg-slate-950/40 border border-dashed border-slate-800 text-center">

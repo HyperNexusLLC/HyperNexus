@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from 'react';
-import { createReconnectPolicy, getReconnectDelayMs, resolveCoreSseUrl, resolveCoreWsUrl, shouldRetryReconnect } from '@hypernexus/ui';
+import { createReconnectPolicy, getReconnectDelayMs, resolveCoreSseUrl, shouldRetryReconnect } from '@hypernexus/ui';
 import { trpc } from '@/utils/trpc';
 
 interface Packet {

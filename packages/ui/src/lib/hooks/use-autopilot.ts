@@ -437,11 +437,11 @@ export function useAutopilot(): UseAutopilotReturn {
   }, [loadSessions, sessions]);
 
 
-  const toggleSmartPilot = useCallback(async (enabled: boolean) => {
+  const toggleSmartPilot = useCallback(async (_enabled: boolean) => {
     setSmartPilotStatus(status);
   }, []);
 
-  const updateConfig = useCallback(async (config: Partial<SmartPilotConfig>) => {
+  const updateConfig = useCallback(async (_config: Partial<SmartPilotConfig>) => {
     setSmartPilotStatus(status);
   }, []);
 

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from "@hypernexus/ui";
 import { Button } from "@hypernexus/ui";
-import { Loader2, Plus, Box, Trash2, Layers, Wrench, Check } from "lucide-react";
+import { Loader2, Plus, Trash2, Layers, Wrench, Check } from "lucide-react";
 import { toast } from 'sonner';
 
 async function toolSetRequest(path: string, body?: unknown) {
