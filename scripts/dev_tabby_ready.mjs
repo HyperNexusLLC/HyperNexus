@@ -21,7 +21,6 @@ import {
 
 const WEB_PORT_CANDIDATES = [3000, 3010, 3020, 3030, 3040];
 const CORE_HTTP_BASE = "http://127.0.0.1:4300";
-const CORE_HTTP_BASE = "http://127.0.0.1:3001";
 const POLL_INTERVAL_MS = Number(
 	process.env.TORMENTNEXUS_DEV_READY_POLL_MS || 2000,
 );
@@ -437,7 +436,6 @@ function printReadySummary(state) {
 	console.log(`[HyperNexus Dev Ready] Dashboard: ${dashboardUrl}`);
 	console.log(
 		"[HyperNexus Dev Ready] Core bridge: ws://127.0.0.1:4300 (HTTP probe: /api/sse or /health)",
-		"[HyperNexus Dev Ready] Core bridge: ws://127.0.0.1:3001 (HTTP probe: /api/mesh/stream or /health)",
 	);
 	console.log(
 		`[HyperNexus Dev Ready] Startup telemetry API: ${state.startupStatus.url ?? "unavailable"}`,
@@ -514,13 +512,11 @@ async function detectCoreBridgeOwnerPid() {
 	if (process.platform === "win32") {
 		const output = await execFileText("netstat", ["-ano", "-p", "tcp"]);
 		return parseListeningPidFromNetstat(output, 4300);
-		return parseListeningPidFromNetstat(output, 3001);
 	}
 
 	const output = await execFileText("lsof", [
 		"-nP",
 		"-iTCP:4300",
-		"-iTCP:3001",
 		"-sTCP:LISTEN",
 		"-t",
 	]);
@@ -624,7 +620,6 @@ async function main() {
 	if (reuseExistingCoreBridge) {
 		console.log(
 			"[HyperNexus Dev Ready] reusing existing core bridge on port 4300; skipping duplicate CLI launch.",
-			"[HyperNexus Dev Ready] reusing existing core bridge on port 3001; skipping duplicate CLI launch.",
 		);
 	}
 
@@ -761,7 +756,6 @@ async function main() {
 				} else if (refreshTarget.kind === "owner") {
 					console.warn(
 						`[HyperNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; stopping TormentNexus-owned bridge PID ${refreshTarget.pid} discovered from port 4300 and starting a fresh CLI instance.`,
-						`[HyperNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; stopping TormentNexus-owned bridge PID ${refreshTarget.pid} discovered from port 3001 and starting a fresh CLI instance.`,
 					);
 					const stopped = await stopExistingCoreBridge(
 						refreshTarget.pid,
@@ -781,7 +775,6 @@ async function main() {
 				} else if (refreshTarget.kind === "skip-untrusted-owner") {
 					console.warn(
 						`[HyperNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; port 4300 is owned by PID ${refreshTarget.pid}, but its command line did not look TormentNexus-owned, so automatic refresh was skipped.`,
-						`[HyperNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; port 3001 is owned by PID ${refreshTarget.pid}, but its command line did not look TormentNexus-owned, so automatic refresh was skipped.`,
 					);
 				} else {
 					console.warn(
