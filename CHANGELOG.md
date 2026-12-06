@@ -6,7 +6,54 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
----
+
+Catch-up entry for the 1.0.90 → 1.0.100 development sweep (previously unlogged;
+recorded 2026-12-06). Versions 1.0.90–1.0.100 shipped as a continuous
+hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
+
+### Added
+
+- **A2A kernel contract K1–K6** — signed Ed25519 envelope ingress, deliveredVia
+  policy gates, hierarchical observation with cross-tenant denial,
+  mutual-fingerprint pairing, forward-only delivery state machine,
+  least-privilege manifest validation (19/19 tests, 7/7 conformance vs the
+  AngelAgent reference).
+- **Session-replay proof surface** — `/api/replay/timeline` + `/activation`
+  (TTFO onboarding metric), `/dashboard/session-replay` page, demo kit +
+  trace-arm scripts.
+- **Pull-based deploy kit** (`scripts/deploy/`) — server pulls, builds natively,
+  health-gates the swap, auto-rolls back (sim drill 3/3 green). SSH-independent
+  by design; runbook `docs/ops/PULL_DEPLOY.md`.
+- **Progressive skill disclosure engine** (deterministic BM25-lite).
+
+### Changed
+
+- **tRPC honesty sweep** — ~35 procedures forwarded to live REST via
+  `getCompatRoute` (supported 128→154/174); unsupported ones fail loudly with
+  honest UNAVAILABLE states. "Empty is not an error" adopted as policy
+  (200 + `degraded` field).
+- **QA/console sweep** — CDP audit across 102 dashboard routes cut findings
+  46 → 5 (remainder honest states).
+- **Site copy** (marketing_agent) — consensus cut-list batch: MCP-count claims
+  neutralized, trial CTA mislabels + phrasing fixed, version chaos defused
+  (published release = v1.0.0), README claims LOCAL-qualified and stale pricing
+  quotes corrected per owner ground truth.
+
+### Fixed
+
+- **Dashboard outage (102 routes silently serving 200 + 404 static assets)** —
+  three stacked causes: dual-brand launcher racing for :7779, shallow watchdog
+  health check, and a build-time `distDirRoot` baked into the standalone
+  `server.js` never populated at merge-back. Canonical launcher, deep asset
+  health check, build-time static merge.
+- **Supervision** — wedge-aware watchdog (force-kill port owner before
+  restart), persistent kernel stdout/stderr logs, port-based dashboard kill on
+  shutdown, systray silent-failure now logs loudly.
+- **Kernel hardening** — version drift (fixed swap script), CORS wildcard leaks
+  (single policy owner), tRPC search input forwarding, embedder warmup at
+  startup, fact read-after-write retry.
+- **Git hygiene** — LFS-blob corruption healed via scoped history rewrite; lost
+  blob `02e0053a` reachable from zero refs; stray `gitlab/HEAD` deleted.
 
 ## [1.0.89] - 2026-12-01
 

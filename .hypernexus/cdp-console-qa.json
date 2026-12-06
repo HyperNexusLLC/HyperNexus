@@ -1,5 +1,5 @@
 {
-  "when": "2026-12-03T20:50:21.610Z",
+  "when": "2026-12-06T17:22:10.962Z",
   "report": [
     {
       "url": "http://127.0.0.1:7779/",
@@ -111,17 +111,7 @@
     },
     {
       "url": "http://127.0.0.1:7779/dashboard/cold-archive",
-      "findings": [
-        {
-          "kind": "http.400",
-          "text": "http://127.0.0.1:7779/api/go/api/memory/cold-archive/search?limit=50"
-        },
-        {
-          "kind": "console.error",
-          "text": "Failed to load resource: the server responded with a status of 400 (Bad Request)",
-          "source": "network"
-        }
-      ]
+      "findings": []
     },
     {
       "url": "http://127.0.0.1:7779/dashboard/command",
@@ -349,31 +339,15 @@
     },
     {
       "url": "http://127.0.0.1:7779/dashboard/session",
-      "findings": [
-        {
-          "kind": "http.503",
-          "text": "http://127.0.0.1:7779/api/go/api/sessions/supervisor/catalog"
-        },
-        {
-          "kind": "console.error",
-          "text": "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
-          "source": "network"
-        }
-      ]
+      "findings": []
+    },
+    {
+      "url": "http://127.0.0.1:7779/dashboard/session-observatory",
+      "findings": []
     },
     {
       "url": "http://127.0.0.1:7779/dashboard/session-replay",
-      "findings": [
-        {
-          "kind": "network.failed",
-          "text": "net::ERR_CONNECTION_REFUSED (Fetch)"
-        },
-        {
-          "kind": "console.error",
-          "text": "Failed to load resource: net::ERR_CONNECTION_REFUSED",
-          "source": "network"
-        }
-      ]
+      "findings": []
     },
     {
       "url": "http://127.0.0.1:7779/dashboard/sessions/import",
