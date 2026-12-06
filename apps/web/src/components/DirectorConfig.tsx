@@ -311,7 +311,6 @@ export default function DirectorConfig() {
                         onChange={(v) => handleChange('lmStudioTimeoutMs', v)}
                         min={5000} max={120000} step={5000}
                         unit="ms"
-                        tooltip="Max/Timeout to wait for a response from the LLM (Ollama) before aborting."
                         tooltip="Max/Timeout to wait for a response from the LLM (LMStudio) before aborting."
                     />
 
@@ -345,7 +344,9 @@ export default function DirectorConfig() {
                             className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 text-xs text-white rounded border border-zinc-700"
                         >
                             Open Ollama
-                            onClick={() => window.open('http://localhost:1234', '_blank')}
+</button>
+<button
+                                onClick={() => window.open('http://localhost:1234', '_blank')}
                             className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 text-xs text-white rounded border border-zinc-700"
                         >
                             Open LMStudio Web UI
@@ -427,8 +428,4 @@ function ConfigSlider({ label, value, onChange, min, max, step, unit, tooltip }:
             />
         </div>
     );
-}
-
-function SectionHeader({ title }: { title: string }) {
-    return <h3 className="text-gray-400 font-medium border-b border-gray-800 pb-2 pt-2">{title}</h3>;
 }

@@ -36,7 +36,6 @@ export default function RemoteAccessCard() {
             await executeTool.mutateAsync({
                 name: isActive ? 'stop_remote_access' : 'start_remote_access',
                 args: isActive ? {} : { port: 3000, label: 'hypernexus-dashboard' },
-                args: isActive ? {} : { port: 3000, label: 'tormentnexus-dashboard' },
             });
             await refreshStatus();
         } catch (e: any) {

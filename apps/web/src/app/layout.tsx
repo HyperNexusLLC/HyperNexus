@@ -19,14 +19,12 @@ export const metadata: Metadata = {
   title: {
     default: productBrand.name,
     template: `%s | ${productBrand.name}`,
-    default: "TormentNexus",
-    template: "%s | TormentNexus",
   },
   description: "Local AI operations control plane for MCP routing, provider fallback, session supervision, and a unified dashboard.",
 };
 
 import { TRPCProvider } from "../utils/TRPCProvider";
-import { Toaster, commercialRegistry } from "@hypernexus/ui";
+import { Toaster, commercialRegistry, enterpriseRegistry } from "@hypernexus/ui";
 import { Navigation } from "../components/Navigation";
 import { OidcConfig, RbacManager, AuditLogViewer } from "@hypernexus/commercial";
 
@@ -34,9 +32,6 @@ import { OidcConfig, RbacManager, AuditLogViewer } from "@hypernexus/commercial"
 commercialRegistry.OidcConfig = OidcConfig;
 commercialRegistry.RbacManager = RbacManager;
 commercialRegistry.AuditLogViewer = AuditLogViewer;
-import { Toaster, enterpriseRegistry } from "@tormentnexus/ui";
-import { Navigation } from "../components/Navigation";
-import { OidcConfig, RbacManager, AuditLogViewer } from "@tormentnexus/enterprise";
 
 // Bind the enterprise compliance components to the runtime registry
 enterpriseRegistry.OidcConfig = OidcConfig;

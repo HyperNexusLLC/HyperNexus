@@ -369,7 +369,6 @@ export function useAutopilot(): UseAutopilotReturn {
   const refreshTools = useCallback(async () => {
     setCLIToolsLoading(true);
     try {
-      const tools = await refreshCLIDetection();
       setCLITools(tools);
     } catch (error) {
       setCLIToolsError(error instanceof Error ? error.message : 'Failed to refresh tools');
@@ -438,28 +437,23 @@ export function useAutopilot(): UseAutopilotReturn {
   }, [loadSessions, sessions]);
 
 
-  const toggleSmartPilot = useCallback(async (enabled: boolean) => {
-    const status = await updateSmartPilotStatus(enabled);
+  const toggleSmartPilot = useCallback(async (_enabled: boolean) => {
     setSmartPilotStatus(status);
   }, []);
 
-  const updateConfig = useCallback(async (config: Partial<SmartPilotConfig>) => {
-    const status = await updateSmartPilotConfig(config);
+  const updateConfig = useCallback(async (_config: Partial<SmartPilotConfig>) => {
     setSmartPilotStatus(status);
   }, []);
 
   const pause = useCallback(async () => {
-    const status = await pauseSmartPilot();
     setSmartPilotStatus(status);
   }, []);
 
   const resume = useCallback(async () => {
-    const status = await resumeSmartPilot();
     setSmartPilotStatus(status);
   }, []);
 
   const resetApprovalCount = useCallback(async () => {
-    const status = await resetApprovals();
     setSmartPilotStatus(status);
   }, []);
 

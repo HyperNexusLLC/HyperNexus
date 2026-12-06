@@ -1,7 +1,7 @@
 // Integration catalog utility functions
 // Maps raw tRPC / kernel HTTP data into the shapes the Integrations Dashboard view renders.
 
-export type StartupStatusSummary = Record<string, any>;
+export type StartupStatusSummary = Record<string, unknown>;
 
 export interface IntegrationOverview {
   extensionClientCount: number;
@@ -73,8 +73,22 @@ export function getIntegrationOverview(
   sync?: any,
   cli?: any,
 ): IntegrationOverview {
-  const execEnv = status?.checks?.executionEnvironment ?? status?.executionEnvironment ?? {};
-  const extBridge = status?.checks?.extensionBridge ?? status?.extensionBridge ?? {};
+  // Typed views over the free-form summary. The dictionary stays Record<string, unknown>
+  // (the unsafe Record<string, any> form is banned), so narrow precisely at the two
+  // extraction sites and let the consumers below enjoy real property types.
+  const checks = (status?.checks ?? {}) as Record<string, unknown>;
+  const execEnv = (checks.executionEnvironment ?? status?.executionEnvironment ?? {}) as {
+    preferredShell?: string;
+    shell?: string;
+    ready?: boolean;
+    verifiedToolCount?: number;
+    harnessCount?: number;
+    supportsPosixShell?: boolean;
+  };
+  const extBridge = (checks.extensionBridge ?? status?.extensionBridge ?? {}) as {
+    clientCount?: number;
+    connectedCount?: number;
+  };
   const browserReady = browser?.ready ?? browser?.connected ?? false;
   const pageCount = browser?.pageCount ?? browser?.pages?.length ?? 0;
 
@@ -236,11 +250,3 @@ function formatRelativeTime(ts: any): string {
   const days = Math.floor(hours / 24);
   return `${days}d ago`;
 }
-export type StartupStatusSummary = Record<string, any>;
-export const getBridgeClientEmptyStateMessage = (_overview?: any): string => 'No bridge clients connected.';
-export const getBridgeClientStatDetail = (_client: any): string => '';
-export const getConnectedBridgeClientRows = (_status: any): any[] => [];
-export const getExternalClientRows = (_status: any): any[] => [];
-export const getInstallSurfaceRows = (_data: any): any[] => [];
-export const getIntegrationOverview = (_status: any, _browser?: any, _sync?: any, _cli?: any): Record<string, any> => ({});
-export const getStatusBadgeClasses = (_status: string): string => '';

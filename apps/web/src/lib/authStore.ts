@@ -148,6 +148,24 @@ export async function createSession(input: { userId: string; ttlSeconds?: number
     return session;
 }
 
+export async function getUserById(userId: string) {
+    if (!userId) {
+        return null;
+    }
+
+    const db = await readDb();
+    const user = db.users.find((entry) => entry.id === userId);
+    if (!user) {
+        return null;
+    }
+
+    return {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+    };
+}
+
 export async function getUserBySession(sessionId: string) {
     if (!sessionId) {
         return null;

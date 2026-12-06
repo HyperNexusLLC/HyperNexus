@@ -5,13 +5,8 @@ import { Button } from "@hypernexus/ui";
 import { Input } from "@hypernexus/ui";
 import { Badge } from "@hypernexus/ui";
 import { ScrollArea } from "@hypernexus/ui";
-import { Card, CardHeader, CardTitle, CardContent } from "@tormentnexus/ui";
-import { Button } from "@tormentnexus/ui";
-import { Input } from "@tormentnexus/ui";
-import { Badge } from "@tormentnexus/ui";
-import { ScrollArea } from "@tormentnexus/ui";
 import { useEffect, useState } from "react";
-import { Loader2, Search, BookOpen, GitBranch, ExternalLink, Network } from "lucide-react";
+import { Loader2, Search, BookOpen, ExternalLink, Network } from "lucide-react";
 
 // research.* tRPC is unsupported by the Go kernel; research is served by
 // the kernel REST surface. The queue and retries have local fallbacks;
@@ -39,7 +34,7 @@ interface ResearchNode {
 
 export default function ResearchPage() {
     const [topic, setTopic] = useState("");
-    const [depth, setDepth] = useState(2);
+    const [, setDepth] = useState(2);
     const [depthInput, setDepthInput] = useState("2");
     const [loading, setLoading] = useState(false);
     const [result, setResult] = useState<ResearchNode | null>(null);
@@ -118,8 +113,12 @@ export default function ResearchPage() {
         try {
             const response = await conductMutation.mutateAsync({ topic, depth: normalizedDepth });
             if (response?.report) {
+                // SAFETY: response.report is the kernel research payload's report field,
+                // which matches ResearchNode's wire shape (same runtime contract).
                 setResult(response.report as unknown as ResearchNode);
             } else if (response) {
+                // SAFETY: the full conduct response shares ResearchNode's wire shape when
+                // no nested report is present (same runtime contract, no shared declaration).
                 setResult(response as unknown as ResearchNode);
             }
         } catch (e) {

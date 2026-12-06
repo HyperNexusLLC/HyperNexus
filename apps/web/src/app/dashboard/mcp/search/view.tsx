@@ -7,9 +7,6 @@ import { Button, Card, CardContent, CardHeader, CardTitle } from "@hypernexus/ui
 import { Loader2, Search, Zap, Code, Layers, ExternalLink, Activity, Database, ArrowDownToLine, Sparkles, Trash2, SlidersHorizontal, History } from "lucide-react";
 import { trpc } from '@/utils/trpc';
 import { useMcpSearchTools, useMcpWorkingSet, useMcpEvictionHistory, useMcpTelemetry, useMcpPreferences, useMcpJsoncEditor } from '@/hooks/use-mcp-http';
-import { Button, Card, CardContent, CardHeader, CardTitle } from "@tormentnexus/ui";
-import { Loader2, Search, Zap, Code, Layers, ExternalLink, Activity, Database, ArrowDownToLine, Sparkles, Trash2, SlidersHorizontal, History } from "lucide-react";
-import { trpc } from '@/utils/trpc';
 import { toast } from 'sonner';
 
 type SearchResult = {
@@ -222,15 +219,6 @@ function SearchDashboard() {
     const telemetryQuery = useMcpTelemetry(4000);
     const preferencesQuery = useMcpPreferences();
     const jsoncEditorQuery = useMcpJsoncEditor();
-    const searchQuery = trpc.mcp.searchTools.useQuery(
-        { query, profile: profile === 'default' ? undefined : profile },
-        { enabled: query.trim().length > 0 },
-    );
-    const workingSetQuery = trpc.mcp.getWorkingSet.useQuery(undefined, { refetchInterval: 4000 });
-    const evictionHistoryQuery = trpc.mcp.getWorkingSetEvictionHistory.useQuery(undefined, { refetchInterval: 8000 });
-    const telemetryQuery = trpc.mcp.getToolSelectionTelemetry.useQuery(undefined, { refetchInterval: 4000 });
-    const preferencesQuery = trpc.mcp.getToolPreferences.useQuery();
-    const jsoncEditorQuery = trpc.mcp.getJsoncEditor.useQuery();
     const clearTelemetryMutation = trpc.mcp.clearToolSelectionTelemetry.useMutation({
         onSuccess: async () => {
             toast.success('Telemetry history cleared');
@@ -1681,7 +1669,6 @@ function SearchDashboard() {
                                 value={jsoncDraft}
                                 onChange={(event) => setJsoncDraft(event.target.value)}
                                 title="Edit the HyperNexus MCP JSONC configuration. Changes are saved to the active Nexus configuration directory."
-                                title="Edit the TormentNexus MCP JSONC configuration. Changes are saved to the TormentNexus config mcp.jsonc file (typically ~/.tormentnexus/mcp.jsonc)."
                                 aria-label="MCP JSONC configuration editor"
                                 className="w-full h-48 bg-zinc-950 border border-zinc-800 rounded-md p-3 font-mono text-xs text-zinc-200 outline-none"
                                 spellCheck={false}

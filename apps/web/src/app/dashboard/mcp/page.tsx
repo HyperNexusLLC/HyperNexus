@@ -8,19 +8,17 @@ import {
 	Card,
 	CardContent,
 	CardHeader,
-	CardTitle,
-} from "@hypernexus/ui";
+	CardTitle } from "@hypernexus/ui";
 
-import { useMemo, useState, Suspense, useEffect } from "react";
+
+import { useMemo, useState, Suspense} from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { resolveMcpTab } from "./tabs";
 import ApiKeysDashboard from "./api-keys/view";
 import NamespacesDashboard from "./namespaces/view";
 import EndpointsDashboard from "./endpoints/view";
 import PoliciesDashboard from "./policies/view";
 import ToolSetsDashboard from "./tool-sets/view";
 import ScriptsDashboard from "./scripts/view";
-import ConnectorsDashboard from "./connectors/view";
 
 // Import all MCP sub-pages to consolidate
 import AlwaysOnToolsPage from "./always-on/view";
@@ -46,8 +44,8 @@ import {
 	getBulkMetadataTargetUuids,
 	getManagedServerDiscoverySummary,
 	hasStaleReadyMetadata,
-	isLocalCompatMetadataSource,
-} from "./mcp-dashboard-utils";
+	isLocalCompatMetadataSource } from "./mcp-dashboard-utils";
+
 import { EditMcpServer } from "@/components/mcp/EditMcpServer";
 import {
 	Activity,
@@ -69,8 +67,8 @@ import {
 	Trash2,
 	Upload,
 	Wrench,
-	Zap,
-} from "lucide-react";
+	Zap } from "lucide-react";
+
 
 type AggregatedServer = {
 	uuid?: string;

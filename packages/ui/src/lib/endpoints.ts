@@ -68,6 +68,10 @@ export function resolveCoreSseUrl(envUrl?: string | null): string {
   return resolveHttpBaseUrl({ envUrl, defaultPort: 4300, defaultPath: '/api/sse' });
 }
 
+export function resolveCoreWsUrl(envUrl?: string | null): string {
+    return resolveWsUrl({ envUrl, defaultPort: 4300 });
+}
+
 export function resolveCouncilWsUrl(envUrl?: string | null): string {
   return resolveWsUrl({ envUrl, defaultPort: 3000 });
 }

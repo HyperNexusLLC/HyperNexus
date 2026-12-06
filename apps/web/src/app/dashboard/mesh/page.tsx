@@ -17,9 +17,6 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@hypernexus/ui";
-import { Activity, Server, Radio, RefreshCw, Loader2, Users, Signal, Info } from "lucide-react";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@hypernexus/ui";
-import { Activity, Server, Radio, RefreshCw, Loader2, Users, Signal } from "lucide-react";
 
 interface PeerInfo {
 	nodeId: string;

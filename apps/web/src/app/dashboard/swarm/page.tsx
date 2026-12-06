@@ -1,7 +1,7 @@
 "use client";
 
 import type React from "react";
-import { useState, useEffect, useRef, Suspense } from "react";
+import { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/PageHeader";
 import { PageStatusBanner } from "@/components/PageStatusBanner";
@@ -13,14 +13,8 @@ import {
 	CardDescription,
 	Button,
 	Input,
-	Tabs,
-	TabsContent,
-	TabsList,
-	TabsTrigger,
 	Badge,
-	ScrollArea,
 } from "@hypernexus/ui";
-} from "@tormentnexus/ui";
 
 // Import all Swarm & Intelligence sub-pages to consolidate
 import CognitiveBrainDashboard from "../brain/view";
@@ -36,26 +30,18 @@ import SessionImportPage from "../sessions/import/view";
 import { SwarmTranscript } from "@/components/swarm/SwarmTranscript";
 import { DebateVisualizer } from "@/components/council/DebateVisualizer";
 import { SquadsPanel } from "@hypernexus/ui";
-import { SquadsPanel } from "@tormentnexus/ui";
 import { trpc } from "@/utils/trpc";
 import {
 	Users as UsersIcon,
-	Scale as ScaleIcon,
-	ArrowRightLeft as ArrowsRightLeftIcon,
-	Play as PlayIcon,
 	Radio as RadioIcon,
 	Activity as ActivityIcon,
 	Shield as ShieldIcon,
 	Server as ServerIcon,
 	BrainCircuit,
-	GitBranch,
-	Zap,
 	Gavel,
 	Loader2,
 	MessageSquare,
 	Target,
-	Settings,
-	Eye,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -72,7 +58,7 @@ interface SwarmMessage {
 	sender: string;
 	target?: string;
 	type: string;
-	payload: any;
+	payload: unknown;
 	timestamp: number;
 }
 
@@ -124,29 +110,9 @@ interface SwarmMission {
 	parentId?: string;
 	priority: number;
 	usage: { tokens: number; estimatedMemory: number };
-	context?: Record<string, any>;
+	context?: Record<string, unknown>;
 	createdAt: string;
 	updatedAt: string;
-}
-
-interface MissionRiskSummary {
-	totalMissions: number;
-	missionsWithDeniedEvents: number;
-	totalDeniedEvents: number;
-	topRiskMission: {
-		missionId: string;
-		deniedEventCount: number;
-	} | null;
-	severityScore: number;
-	topDeniedTools: Array<{ tool: string; count: number }>;
-	statusBreakdown: {
-		active: number;
-		completed: number;
-		failed: number;
-		paused: number;
-	};
-	deniedEventsLast24h: number;
-	deniedEventsByHour24: Array<{ hourOffset: number; count: number }>;
 }
 
 type MissionStatusFilter = "all" | SwarmMission["status"];
@@ -184,9 +150,6 @@ function parseCommaSeparatedList(input: string): string[] {
 		.filter(Boolean);
 }
 
-type DebateMode = "standard" | "adversarial";
-type DebateTopicType = "general" | "mission-plan";
-
 function SwarmDashboardOverview() {
 	const [activeTab, setActiveTab] = useState<
 		| "swarm"
@@ -212,16 +175,6 @@ function SwarmDashboardOverview() {
 			refetchInterval: 5000,
 		},
 	);
-	const missionRiskSummaryQuery = (
-		trpc.swarm as any
-	).getMissionRiskSummary.useQuery(undefined, {
-		refetchInterval: 5000,
-	});
-	const meshCapabilitiesQuery = (
-		trpc.swarm as any
-	).getMeshCapabilities.useQuery(undefined, {
-		refetchInterval: 10000,
-	});
 	const meshStatusQuery = (trpc.mesh as any).getStatus.useQuery(undefined, {
 		refetchInterval: 10000,
 	});
@@ -236,9 +189,8 @@ function SwarmDashboardOverview() {
 	const [policyAllowInput, setPolicyAllowInput] = useState("");
 	const [policyDenyInput, setPolicyDenyInput] = useState("");
 	const [selectedMeshNode, setSelectedMeshNode] = useState("");
-	const [meshCapabilitySearchInput, setMeshCapabilitySearchInput] =
-		useState("git");
-	const [lastLaunchFeedback, setLastLaunchFeedback] =
+	const [meshCapabilitySearchInput] = useState("git");
+	const [, setLastLaunchFeedback] =
 		useState<StartSwarmFeedback | null>(null);
 	const [sortMissionsByRisk, setSortMissionsByRisk] = useState(true);
 	const [missionStatusFilter, setMissionStatusFilter] =
@@ -357,9 +309,9 @@ function SwarmDashboardOverview() {
 				goal: supervisorGoal,
 			});
 			setSupervisorPlan(result);
-		} catch (e: any) {
+		} catch (e) {
 			setSupervisorLog(
-				(prev) => prev + `\n[Error] Decomposition failed: ${e.message}`,
+				(prev) => prev + `\n[Error] Decomposition failed: ${e instanceof Error ? e.message : String(e)}`,
 			);
 		}
 	};
@@ -377,9 +329,9 @@ function SwarmDashboardOverview() {
 				goal: supervisorGoal,
 			});
 			setSupervisorLog((prev) => prev + `\n${result}`);
-		} catch (e: any) {
+		} catch (e) {
 			setSupervisorLog(
-				(prev) => prev + `\n[Error] Execution failed: ${e.message}`,
+				(prev) => prev + `\n[Error] Execution failed: ${e instanceof Error ? e.message : String(e)}`,
 			);
 		} finally {
 			setSupervisorExecuting(false);
@@ -424,15 +376,8 @@ function SwarmDashboardOverview() {
 		}
 	};
 
-	const riskSummary = missionRiskSummaryQuery.data as
-		| MissionRiskSummary
-		| undefined;
 	const missionCards = (missionRiskRowsQuery.data ?? []) as MissionRiskRow[];
 	const meshStatus = meshStatusQuery.data as MeshStatus | undefined;
-	const meshCapabilityMap = (meshCapabilitiesQuery.data ?? {}) as Record<
-		string,
-		string[]
-	>;
 	const selectedPeerDetails = remoteMeshCapabilitiesQuery.data as
 		| RemoteMeshCapabilities
 		| undefined;
@@ -559,6 +504,55 @@ function SwarmDashboardOverview() {
 											className="w-full bg-slate-950 border border-slate-800 rounded-md p-2 text-sm text-white min-h-[120px] focus:border-indigo-500 outline-none"
 										/>
 									</div>
+									<div className="grid grid-cols-2 gap-3">
+										<div>
+											<label className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Model</label>
+											<Input
+												value={selectedModel}
+												onChange={(e) => setSelectedModel(e.target.value)}
+												placeholder="gpt-4o-mini"
+												className="bg-slate-950 border-slate-800 text-white"
+											/>
+										</div>
+										<div>
+											<label className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Priority (1-5)</label>
+											<Input
+												type="number"
+												min={1}
+												max={5}
+												value={missionPriority}
+												onChange={(e) => setMissionPriority(Number(e.target.value))}
+												className="bg-slate-950 border-slate-800 text-white"
+											/>
+										</div>
+										<div className="col-span-2">
+											<label className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Tools (comma-separated)</label>
+											<Input
+												value={requestedTools}
+												onChange={(e) => setRequestedTools(e.target.value)}
+												placeholder="e.g. shell, browser, memory"
+												className="bg-slate-950 border-slate-800 text-white"
+											/>
+										</div>
+										<div>
+											<label className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Policy Allow</label>
+											<Input
+												value={policyAllowInput}
+												onChange={(e) => setPolicyAllowInput(e.target.value)}
+												placeholder="comma-separated"
+												className="bg-slate-950 border-slate-800 text-white"
+											/>
+										</div>
+										<div>
+											<label className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Policy Deny</label>
+											<Input
+												value={policyDenyInput}
+												onChange={(e) => setPolicyDenyInput(e.target.value)}
+												placeholder="comma-separated"
+												className="bg-slate-950 border-slate-800 text-white"
+											/>
+										</div>
+									</div>
 									<Button
 										className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold h-12 w-full"
 										onClick={() =>
@@ -616,6 +610,24 @@ function SwarmDashboardOverview() {
 											<span className="font-mono text-emerald-400">
 												{meshStatus?.peersCount ?? 0}
 											</span>
+										</div>
+									</div>
+									<div className="rounded border border-slate-800 bg-slate-950 p-3 space-y-2">
+										<div className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">
+											Peer Capability Cache
+										</div>
+										<div className="text-xs text-slate-400">
+											{selectedPeerDetails
+												? `Capabilities: ${selectedPeerDetails.capabilities.join(", ") || "none"}${selectedPeerDetails.role ? ` · Role: ${selectedPeerDetails.role}` : ""}`
+												: "Select a mesh node to inspect cached capabilities."}
+										</div>
+										<div className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">
+											Peer Matching
+										</div>
+										<div className="text-xs text-slate-400">
+											{matchingPeer
+												? `Matched: ${matchingPeer.nodeId} · ${matchingPeer.capabilities.join(", ") || "no capabilities"}`
+												: "No capability match for the current mission profile."}
 										</div>
 									</div>
 								</CardContent>
@@ -924,6 +936,44 @@ function SwarmDashboardOverview() {
 									</CardTitle>
 								</CardHeader>
 								<CardContent>
+									<div className="flex flex-wrap items-center gap-3 mb-4">
+										<select
+											value={missionStatusFilter}
+											onChange={(e) => setMissionStatusFilter(e.target.value as MissionStatusFilter)}
+											className="bg-slate-950 border border-slate-800 rounded-md px-2 py-1 text-xs text-slate-300"
+										>
+											<option value="all">All statuses</option>
+											<option value="active">Active</option>
+											<option value="completed">Completed</option>
+											<option value="failed">Failed</option>
+											<option value="paused">Paused</option>
+										</select>
+										<label className="flex items-center gap-1 text-xs text-slate-400">
+											<input
+												type="checkbox"
+												checked={sortMissionsByRisk}
+												onChange={(e) => setSortMissionsByRisk(e.target.checked)}
+											/>
+											Sort by risk
+										</label>
+										<label className="flex items-center gap-1 text-xs text-slate-400">
+											<input
+												type="checkbox"
+												checked={showHighRiskOnly}
+												onChange={(e) => setShowHighRiskOnly(e.target.checked)}
+											/>
+											High risk only
+										</label>
+										<label className="flex items-center gap-1 text-xs text-slate-400">
+											Risk ≥
+											<input
+												type="number"
+												value={riskThresholdInput}
+												onChange={(e) => setRiskThresholdInput(e.target.value)}
+												className="w-16 bg-slate-950 border border-slate-800 rounded px-1 py-0.5 text-xs text-slate-300"
+											/>
+										</label>
+									</div>
 									{missionCards.length === 0 ? (
 										<div className="text-center text-slate-600 italic">
 											No missions found.

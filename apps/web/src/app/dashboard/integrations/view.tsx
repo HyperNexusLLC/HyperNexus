@@ -4,7 +4,6 @@ import { useState } from 'react';
 import type { ComponentType } from 'react';
 import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle } from '@hypernexus/ui';
-import { Card, CardContent, CardHeader, CardTitle } from '@tormentnexus/ui';
 import { Bot, Cable, Check, Copy, ExternalLink, FolderCode, Globe, Loader2, Puzzle, Settings2, Sparkles, TerminalSquare } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -58,16 +57,17 @@ export default function IntegrationsDashboard() {
     const startupStatusQuery = useStartupStatus(10000);
     const browserStatusQuery = useBrowserStatus(5000);
     const syncTargetsQuery = mcpServersClient.syncTargets.useQuery(undefined, { retry: false });
-    const startupStatusQuery = trpc.startupStatus.useQuery(undefined, { refetchInterval: 10000 });
-    const browserStatusQuery = trpc.browser.status.useQuery(undefined, { refetchInterval: 5000 });
-    const syncTargetsQuery = mcpServersClient.syncTargets.useQuery();
     const cliDetectionsQuery = toolsClient?.detectCliHarnesses?.useQuery
         ? toolsClient.detectCliHarnesses.useQuery()
         : ({ data: [], isLoading: false } as { data: []; isLoading: boolean });
     const installArtifactsQuery = toolsClient?.detectInstallSurfaces?.useQuery
         ? toolsClient.detectInstallSurfaces.useQuery(undefined, { refetchInterval: 10000 })
         : ({ data: [], isLoading: false } as { data: []; isLoading: boolean });
-    const startupStatus: StartupStatusSummary | null = (startupStatusQuery.data ?? null) as StartupStatusSummary | null;
+    // SAFETY: startupStatusQuery.data is the tRPC DashboardStartupStatus payload, which
+    // matches the kernel's StartupStatusSummary shape field-for-field (both are the
+    // startup checks dictionary); the two module-local types simply have no shared
+    // declaration, so this double assertion bridges identical runtime shapes.
+    const startupStatus: StartupStatusSummary | null = (startupStatusQuery.data ?? null) as unknown as StartupStatusSummary | null;
 
     const overview = getIntegrationOverview(
         startupStatus,

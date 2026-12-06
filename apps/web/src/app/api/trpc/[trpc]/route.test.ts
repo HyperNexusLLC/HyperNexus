@@ -13,9 +13,6 @@ describe("resolveUpstreamBases & resolveGoApiBase", () => {
 	const originalTnUpstream = process.env[legacyNexusEnvKey("TRPC_UPSTREAM")];
 	const originalHnGoBase = process.env.HYPERNEXUS_GO_API_BASE;
 	const originalTnGoBase = process.env[legacyNexusEnvKey("GO_API_BASE")];
-	const originalTnUpstream = process.env.TORMENTNEXUS_TRPC_UPSTREAM;
-	const originalHnGoBase = process.env.HYPERNEXUS_GO_API_BASE;
-	const originalTnGoBase = process.env.TORMENTNEXUS_GO_API_BASE;
 
 	afterEach(() => {
 		if (originalHnUpstream === undefined) {
@@ -28,9 +25,6 @@ describe("resolveUpstreamBases & resolveGoApiBase", () => {
 			delete process.env[legacyNexusEnvKey("TRPC_UPSTREAM")];
 		} else {
 			process.env[legacyNexusEnvKey("TRPC_UPSTREAM")] = originalTnUpstream;
-			delete process.env.TORMENTNEXUS_TRPC_UPSTREAM;
-		} else {
-			process.env.TORMENTNEXUS_TRPC_UPSTREAM = originalTnUpstream;
 		}
 
 		if (originalHnGoBase === undefined) {
@@ -43,16 +37,12 @@ describe("resolveUpstreamBases & resolveGoApiBase", () => {
 			delete process.env[legacyNexusEnvKey("GO_API_BASE")];
 		} else {
 			process.env[legacyNexusEnvKey("GO_API_BASE")] = originalTnGoBase;
-			delete process.env.TORMENTNEXUS_GO_API_BASE;
-		} else {
-			process.env.TORMENTNEXUS_GO_API_BASE = originalTnGoBase;
 		}
 	});
 
 	it("prioritizes the Go-native kernel (:7778) before legacy TS fallbacks", () => {
 		delete process.env.HYPERNEXUS_TRPC_UPSTREAM;
 		delete process.env[legacyNexusEnvKey("TRPC_UPSTREAM")];
-		delete process.env.TORMENTNEXUS_TRPC_UPSTREAM;
 
 		expect(resolveUpstreamBases()).toEqual([
 			"http://127.0.0.1:7778/trpc",
@@ -65,7 +55,6 @@ describe("resolveUpstreamBases & resolveGoApiBase", () => {
 	it("prepends configured upstream while normalizing trailing slashes and deduplicating", () => {
 		delete process.env.HYPERNEXUS_TRPC_UPSTREAM;
 		process.env[legacyNexusEnvKey("TRPC_UPSTREAM")] = "http://127.0.0.1:4000/trpc/";
-		process.env.TORMENTNEXUS_TRPC_UPSTREAM = "http://127.0.0.1:4000/trpc/";
 
 		expect(resolveUpstreamBases()).toEqual([
 			"http://127.0.0.1:4000/trpc",
@@ -81,10 +70,15 @@ describe("resolveUpstreamBases & resolveGoApiBase", () => {
 		process.env.HYPERNEXUS_GO_API_BASE = "http://127.0.0.1:17778/";
 		process.env[legacyNexusEnvKey("GO_API_BASE")] = "http://127.0.0.1:9999";
 
+		expect(resolveUpstreamBases()[0]).toBe("http://127.0.0.1:17778/trpc");
+		expect(resolveGoApiBase()).toBe("http://127.0.0.1:17778");
+	});
+
   it('includes TormentNexus core\'s default tRPC port before legacy fallbacks', () => {
     delete process.env.TORMENTNEXUS_TRPC_UPSTREAM;
 
     expect(resolveUpstreamBases()).toEqual([
+      'http://127.0.0.1:7778/trpc',
       'http://127.0.0.1:3100/trpc',
       'http://127.0.0.1:4000/trpc',
       'http://127.0.0.1:3001/trpc',
@@ -96,32 +90,16 @@ describe("resolveUpstreamBases & resolveGoApiBase", () => {
 
     expect(resolveUpstreamBases()).toEqual([
       'http://127.0.0.1:4000/trpc',
+      'http://127.0.0.1:7778/trpc',
       'http://127.0.0.1:3100/trpc',
       'http://127.0.0.1:3001/trpc',
     ]);
   });
 });
 
-describe('legacy MCP dashboard compatibility bridge', () => {
-  const originalFetch = global.fetch;
-  const originalUpstream = process.env.TORMENTNEXUS_TRPC_UPSTREAM;
-  const originalHyperNexusConfigDir = process.env.TORMENTNEXUS_CONFIG_DIR;
-  let compatConfigDir = '';
-
-		expect(resolveUpstreamBases()[0]).toBe("http://127.0.0.1:17778/trpc");
-		expect(resolveGoApiBase()).toBe("http://127.0.0.1:17778");
-		process.env.HYPERNEXUS_TRPC_UPSTREAM = "http://127.0.0.1:7778/trpc/";
-		process.env.TORMENTNEXUS_TRPC_UPSTREAM = "http://127.0.0.1:3100/trpc";
-		process.env.HYPERNEXUS_GO_API_BASE = "http://127.0.0.1:7778/";
-		process.env.TORMENTNEXUS_GO_API_BASE = "http://127.0.0.1:9999";
-
-		expect(resolveUpstreamBases()[0]).toBe("http://127.0.0.1:7778/trpc");
-		expect(resolveGoApiBase()).toBe("http://127.0.0.1:7778");
-	});
-});
-
 describe("Go-native tRPC route proxy & fast-path bridge", () => {
 	const originalFetch = global.fetch;
+	const originalHyperNexusConfigDir = process.env.TORMENTNEXUS_CONFIG_DIR;
 	const originalHnUpstream = process.env.HYPERNEXUS_TRPC_UPSTREAM;
 	const originalTnUpstream = process.env[legacyNexusEnvKey("TRPC_UPSTREAM")];
 	const originalHnGoBase = process.env.HYPERNEXUS_GO_API_BASE;

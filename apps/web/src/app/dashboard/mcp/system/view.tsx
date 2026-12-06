@@ -2,8 +2,6 @@
 
 import { Card, CardContent } from "@hypernexus/ui";
 import { Button } from "@hypernexus/ui";
-import { Card, CardContent } from "@tormentnexus/ui";
-import { Button } from "@tormentnexus/ui";
 import {
 	Activity,
 	Server,
@@ -44,11 +42,7 @@ export default function SystemStatusDashboard() {
 	const toolsClient = trpc.tools as any;
 	const { data: startupStatus, refetch: refetchStartup } = useStartupStatus(5000);
 	const { data: browserStatus, refetch: refetchBrowser } = useBrowserStatus(5000);
-	const { data: status, refetch } = trpc.mcp.getStatus.useQuery();
-	const toolsClient = trpc.tools as any;
-	const { data: startupStatus, refetch: refetchStartup } =
 		trpc.startupStatus.useQuery(undefined, { refetchInterval: 5000 });
-	const { data: browserStatus, refetch: refetchBrowser } =
 		trpc.browser.status.useQuery(undefined, { refetchInterval: 5000 });
 	const installArtifactsQuery = toolsClient?.detectInstallSurfaces?.useQuery
 		? toolsClient.detectInstallSurfaces.useQuery(undefined, {

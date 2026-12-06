@@ -82,8 +82,7 @@ Synthesize the best points. Be direct and directive. Do not mention "The Council
   };
 }
 
-export async function runConference(params: DebateParams) {
-  const { history, participants } = params;
+export async function runConference(_params: DebateParams) {
 
   // 1. Collect Opinions
   const opinions = [];

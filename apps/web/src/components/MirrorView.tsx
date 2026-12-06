@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from 'react';
-import { createReconnectPolicy, getReconnectDelayMs, resolveCoreSseUrl, shouldRetryReconnect } from '@hypernexus/ui';
-import { createReconnectPolicy, getReconnectDelayMs, resolveCoreWsUrl, shouldRetryReconnect } from '@tormentnexus/ui';
+import { createReconnectPolicy, getReconnectDelayMs, resolveCoreWsUrl, shouldRetryReconnect } from '@hypernexus/ui';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export function MirrorView() {
@@ -15,7 +14,6 @@ export function MirrorView() {
     const wsUrlRef = useRef<string | null>(null);
 
     if (!wsUrlRef.current && typeof window !== 'undefined') {
-        wsUrlRef.current = resolveCoreSseUrl(process.env.NEXT_PUBLIC_CORE_WS_URL);
         wsUrlRef.current = resolveCoreWsUrl(process.env.NEXT_PUBLIC_CORE_WS_URL);
     }
 
@@ -55,7 +53,8 @@ export function MirrorView() {
                 if (msg.type === 'BROWSER_MIRROR_UPDATE') {
                     setScreenshot(msg.screenshot);
                 }
-            } catch (e) { }
+            } catch { // Malformed frame — ignore, keep the socket alive.
+            }
         };
 
         wsRef.current = ws;

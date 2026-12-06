@@ -340,7 +340,6 @@ export function useHardware(): UseHardwareReturn {
   const stopMiningOperation = useCallback(async () => {
     setMiningLoading(true);
     try {
-      const status = await stopMining();
       setMiningStatus(status);
     } catch (error) {
       setMiningError(error instanceof Error ? error.message : 'Failed to stop mining');

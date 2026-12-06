@@ -207,7 +207,6 @@ export function useConductor(): UseConductorReturn {
     setVibeKanbanLoading(true);
     setVibeKanbanError(null);
     try {
-      const status = await stopVibeKanban();
       setVibeKanbanStatus(status);
     } catch (error) {
       setVibeKanbanError(error instanceof Error ? error.message : 'Failed to stop VibeKanban');

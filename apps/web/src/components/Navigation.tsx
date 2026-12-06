@@ -1,8 +1,6 @@
 "use client";
 import { Sheet, SheetContent, SheetTrigger } from "@hypernexus/ui";
 import { Button, StreamStatus } from "@hypernexus/ui";
-import { Sheet, SheetContent, SheetTrigger } from "@tormentnexus/ui";
-import { Button, StreamStatus } from "@tormentnexus/ui";
 import { Menu } from "lucide-react";
 import { useState } from "react";
 import { productBrand } from "../lib/product-brand";

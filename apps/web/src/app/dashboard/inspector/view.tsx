@@ -1,13 +1,9 @@
 "use client";
 
 import { TrafficInspector } from "@/components/TrafficInspector";
-import { resolveCoreSseUrl } from "@hypernexus/ui";
 import Link from "next/link";
 
-function getBridgeDisplayUrl(): string {
-    return resolveCoreSseUrl(process.env.NEXT_PUBLIC_CORE_WS_URL);
-import { resolveCoreWsUrl } from "@tormentnexus/ui";
-import Link from "next/link";
+import { resolveCoreWsUrl } from "@hypernexus/ui";
 
 function getBridgeDisplayUrl(): string {
     return resolveCoreWsUrl(process.env.NEXT_PUBLIC_CORE_WS_URL);

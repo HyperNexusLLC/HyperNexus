@@ -1103,7 +1103,7 @@ describe('dashboard home helpers', () => {
     });
   });
 
-  it('surfaces tormentnexus seeding state in memory/context startup details', () => {
+  it('surfaces HyperNexus seeding state in memory/context startup details', () => {
     const startupStatus = {
       status: 'running',
       ready: false,
@@ -1243,7 +1243,7 @@ describe('dashboard home helpers', () => {
   it('deduplicates startup blocking actions while preserving first-seen order', () => {
     expect(getStartupBlockingReasonActions([
       { code: 'memory_not_ready', detail: 'Memory pending' },
-      { code: 'claude_mem_not_ready', detail: 'TormentNexus pending' },
+      { code: 'claude_mem_not_ready', detail: 'HyperNexus pending' },
       { code: 'extension_bridge_not_ready', detail: 'Bridge offline' },
       { code: 'browser_service_not_ready', detail: 'Browser service offline' },
     ])).toEqual([
