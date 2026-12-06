@@ -2,11 +2,13 @@
 
 import { useState } from 'react';
 import { Card } from "@hypernexus/ui";
-import { Loader2, FileText } from "lucide-react";
+import { Button } from "@hypernexus/ui";
+import { Loader2, Calendar, User, Search, FileText } from "lucide-react";
 import { trpc } from '@/utils/trpc';
+import { toast } from 'sonner';
 
 export default function AuditDashboard() {
-    const [limit] = useState(50);
+    const [limit, setLimit] = useState(50);
     const { data: logs, isLoading } = trpc.audit.list.useQuery({ limit });
 
     return (

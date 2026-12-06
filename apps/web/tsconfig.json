@@ -106,9 +106,7 @@
     ".next-build-locked-1796556535113/types/**/*.ts",
     ".next-build-locked-1796556535113/dev/types/**/*.ts",
     ".next-build-locked-1796558371596/types/**/*.ts",
-    ".next-build-locked-1796558371596/dev/types/**/*.ts",
-    ".next-build-locked-1796572061547/types/**/*.ts",
-    ".next-build-locked-1796572061547/dev/types/**/*.ts"
+    ".next-build-locked-1796558371596/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

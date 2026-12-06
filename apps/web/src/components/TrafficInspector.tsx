@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, useRef } from 'react';
-import { createReconnectPolicy, getReconnectDelayMs, resolveCoreSseUrl, shouldRetryReconnect } from '@hypernexus/ui';
+import { createReconnectPolicy, getReconnectDelayMs, resolveCoreSseUrl, resolveCoreWsUrl, shouldRetryReconnect } from '@hypernexus/ui';
+import { trpc } from '@/utils/trpc';
 
 interface Packet {
     id: string;
@@ -69,7 +70,7 @@ export function TrafficInspector() {
                             timestamp: Date.now()
                         });
                     }
-                } catch { /* malformed telemetry frame — ignore, keep the socket alive */ }
+                } catch (e) { }
             };
 
             wsRef.current = ws;
@@ -92,6 +93,7 @@ export function TrafficInspector() {
     };
 
     // Replay Logic
+    const utils = trpc.useContext();
     const handleReplay = async () => {
         // logs router is not active — replay not available
         console.warn('[TrafficInspector] Log replay not available — logs router is disabled');

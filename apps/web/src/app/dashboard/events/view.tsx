@@ -1,5 +1,6 @@
 'use client';
 
+import React from 'react';
 import { trpc } from '@/utils/trpc';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@hypernexus/ui';
 import { Badge } from "@hypernexus/ui";

@@ -7,11 +7,12 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { ScrollArea } from './ui/scroll-area';
 import { resolveCoreSseUrl } from '../lib/endpoints';
+import { resolveCoreWsUrl } from '../lib/endpoints';
 import { createReconnectPolicy, getReconnectDelayMs, normalizeNumericInput, shouldRetryReconnect } from '../lib/connection-policy';
 
 export default function ResearchPanel() {
     const [topic, setTopic] = useState('');
-    const [, setDepth] = useState(3);
+    const [depth, setDepth] = useState(3);
     const [depthInput, setDepthInput] = useState('3');
     const [logs, setLogs] = useState<any[]>([]);
     const [status, setStatus] = useState('idle'); // idle, researching, complete
@@ -51,7 +52,7 @@ export default function ResearchPanel() {
                         setLogs(prev => [...prev, { type: 'success', message: 'Research Complete!', report: data.payload.report }]);
                         setProgress(100);
                     }
-                } catch { /* research stream frame malformed — ignore, keep the socket alive */ }
+                } catch (e) { }
             };
 
             ws.onerror = () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Card, CardContent, Badge, Button, ScrollArea } from "@hypernexus/ui";
+import { Card, CardHeader, CardTitle, CardContent, Badge, Button, ScrollArea } from "@hypernexus/ui";
 import { Terminal, Play, Loader2, ChevronRight, Search, Trash2 } from "lucide-react";
 import { toast } from 'sonner';
 

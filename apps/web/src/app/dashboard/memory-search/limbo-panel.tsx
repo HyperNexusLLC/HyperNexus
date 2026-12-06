@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { Skull, Search, RotateCcw, Loader2} from "lucide-react";
+import { Skull, Search, RotateCcw, Loader2, Trash2 } from "lucide-react";
 
 interface MemoryRecord {
 	id: string;

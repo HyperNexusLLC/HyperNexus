@@ -1,4 +1,5 @@
 "use client";
+import React from 'react';
 import { trpc } from '@/utils/trpc';
 
 export function TestStatusWidget() {

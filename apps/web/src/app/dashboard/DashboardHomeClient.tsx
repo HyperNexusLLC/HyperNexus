@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { trpc } from "../../utils/trpc";
 import {
 	DashboardHomeView,
@@ -15,9 +15,11 @@ import {
 	type DashboardTrafficSummary,
 } from "./dashboard-home-view";
 import { useTNKernelDashboard } from "../../hooks/useTNKernelData";
+import { useGoSidecarDashboard } from "../../hooks/useGoSidecarData";
 import { BrowserToolWidget } from "../../components/BrowserToolWidget";
 import { VibeCheckWidget } from "../../components/VibeCheckWidget";
 
+import { motion, AnimatePresence } from "framer-motion";
 
 // Consolidated all dashboard views directly into dashboard-home-view.tsx
 
@@ -33,6 +35,15 @@ const SESSION_STATUS_PRIORITY: Record<
 	created: 1,
 	stopped: 0,
 };
+
+const TABS = [
+	{ id: "console", label: "Mission Control" },
+	{ id: "mcp", label: "MCP & Tool Registry" },
+	{ id: "memory", label: "Memory & GraphRAG" },
+	{ id: "workflows", label: "Swarm & Workflows" },
+	{ id: "settings", label: "Settings & Commercial" },
+	{ id: "settings", label: "Settings & Enterprise" },
+] as const;
 
 export function sortSessions(sessions: DashboardSessionSummary[]) {
 	if (!Array.isArray(sessions)) return [];
@@ -65,8 +76,13 @@ export function DashboardHomeClient() {
 }
 
 function DashboardHomeClientContent() {
+	const router = useRouter();
 	const searchParams = useSearchParams();
 	const activeTab = searchParams.get("tab") || "console";
+
+	const handleTabChange = (tabId: string) => {
+		router.replace(`/dashboard?tab=${tabId}`);
+	};
 
 	const utils = trpc.useUtils();
 	const toolsClient = trpc.tools as any;
@@ -138,6 +154,8 @@ function DashboardHomeClientContent() {
 
 	// Use TN Kernel data when tRPC is unreachable
 	// Use Go sidecar data when tRPC is unreachable
+	const useGoFallback = !trpcReachable && goData.connected;
+
 	const isBootstrapping = !trpcReachable && !goData.connected;
 
 	const refreshDashboard = async () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, Key} from "lucide-react";
+import { Loader2, Key, Shield, Plus, Trash2 } from "lucide-react";
 
 export default function ApiKeysPage() {
 	const [data, setData] = useState<any>(null);

@@ -63,11 +63,7 @@ export default function IntegrationsDashboard() {
     const installArtifactsQuery = toolsClient?.detectInstallSurfaces?.useQuery
         ? toolsClient.detectInstallSurfaces.useQuery(undefined, { refetchInterval: 10000 })
         : ({ data: [], isLoading: false } as { data: []; isLoading: boolean });
-    // SAFETY: startupStatusQuery.data is the tRPC DashboardStartupStatus payload, which
-    // matches the kernel's StartupStatusSummary shape field-for-field (both are the
-    // startup checks dictionary); the two module-local types simply have no shared
-    // declaration, so this double assertion bridges identical runtime shapes.
-    const startupStatus: StartupStatusSummary | null = (startupStatusQuery.data ?? null) as unknown as StartupStatusSummary | null;
+    const startupStatus: StartupStatusSummary | null = (startupStatusQuery.data ?? null) as StartupStatusSummary | null;
 
     const overview = getIntegrationOverview(
         startupStatus,

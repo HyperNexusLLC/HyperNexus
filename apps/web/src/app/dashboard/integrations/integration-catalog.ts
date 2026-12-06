@@ -1,7 +1,7 @@
 // Integration catalog utility functions
 // Maps raw tRPC / kernel HTTP data into the shapes the Integrations Dashboard view renders.
 
-export type StartupStatusSummary = Record<string, unknown>;
+export type StartupStatusSummary = Record<string, any>;
 
 export interface IntegrationOverview {
   extensionClientCount: number;
@@ -73,22 +73,8 @@ export function getIntegrationOverview(
   sync?: any,
   cli?: any,
 ): IntegrationOverview {
-  // Typed views over the free-form summary. The dictionary stays Record<string, unknown>
-  // (the unsafe Record<string, any> form is banned), so narrow precisely at the two
-  // extraction sites and let the consumers below enjoy real property types.
-  const checks = (status?.checks ?? {}) as Record<string, unknown>;
-  const execEnv = (checks.executionEnvironment ?? status?.executionEnvironment ?? {}) as {
-    preferredShell?: string;
-    shell?: string;
-    ready?: boolean;
-    verifiedToolCount?: number;
-    harnessCount?: number;
-    supportsPosixShell?: boolean;
-  };
-  const extBridge = (checks.extensionBridge ?? status?.extensionBridge ?? {}) as {
-    clientCount?: number;
-    connectedCount?: number;
-  };
+  const execEnv = status?.checks?.executionEnvironment ?? status?.executionEnvironment ?? {};
+  const extBridge = status?.checks?.extensionBridge ?? status?.extensionBridge ?? {};
   const browserReady = browser?.ready ?? browser?.connected ?? false;
   const pageCount = browser?.pageCount ?? browser?.pages?.length ?? 0;
 

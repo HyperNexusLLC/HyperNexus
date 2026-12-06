@@ -7,6 +7,7 @@ import { Badge } from '@hypernexus/ui';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@hypernexus/ui';
 import { Button } from '@hypernexus/ui';
 import { ScrollArea } from '@hypernexus/ui';
+import { trpc } from '@/utils/trpc';
 import { Shield, Lock, Rocket, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { OidcConfig, RbacManager } from '@hypernexus/commercial';

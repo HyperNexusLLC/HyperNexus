@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { Shield, Key, Users, FileText, Loader2, CheckCircle, XCircle, RefreshCw, Save } from "lucide-react";
+import { Shield, Key, Users, FileText, Loader2, RotateCcw, CheckCircle, XCircle, RefreshCw, Save } from "lucide-react";
 
 interface LicenseInfo {
   valid: boolean;
@@ -22,7 +22,7 @@ interface RBACRole {
 export default function CommercialPage() {
   const [license, setLicense] = useState<LicenseInfo | null>(null);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
-  const [, setRoles] = useState<RBACRole[]>([]);
+  const [roles, setRoles] = useState<RBACRole[]>([]);
   const [loading, setLoading] = useState(true);
 
   // SSO form state

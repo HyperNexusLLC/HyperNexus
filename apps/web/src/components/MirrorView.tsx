@@ -53,7 +53,7 @@ export function MirrorView() {
                 if (msg.type === 'BROWSER_MIRROR_UPDATE') {
                     setScreenshot(msg.screenshot);
                 }
-            } catch { // Malformed frame — ignore, keep the socket alive.
+            } catch (e) { // Malformed frame — ignore, keep the socket alive.
             }
         };
 

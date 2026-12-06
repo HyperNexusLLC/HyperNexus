@@ -3,7 +3,7 @@
 import React from 'react';
 import { trpc } from '@/utils/trpc';
 import { Card, CardHeader, CardTitle, CardContent, ScrollArea, Badge } from '@hypernexus/ui';
-import { Brain, Activity, Loader2 } from 'lucide-react';
+import { MessageSquare, Cpu, Brain, Activity, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export function SwarmTranscript() {
@@ -12,7 +12,7 @@ export function SwarmTranscript() {
     });
 
     // Subscribing to turn events for real-time "Thinking..." indicator
-    const [activeTurn] = React.useState<{role: string, name: string} | null>(null);
+    const [activeTurn, setActiveTurn] = React.useState<{role: string, name: string} | null>(null);
 
     // In a real implementation, we would use trpc.agent.swarmEvents.useSubscription()
     // or the EventBus history. For now, we simulate the hook points.

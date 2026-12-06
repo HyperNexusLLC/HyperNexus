@@ -7,7 +7,8 @@ import { Input } from "@hypernexus/ui";
 import { filterWorkflows } from "./workflows-filter";
 import { Badge } from "@hypernexus/ui";
 import { WorkflowVisualizer } from "@hypernexus/ui";
-import { Play, Pause, Activity } from 'lucide-react';
+import { trpc } from '@/utils/trpc';
+import { Play, Pause, RotateCcw, Activity } from 'lucide-react';
 import { toast } from 'sonner';
 
 interface WorkflowListItem {
@@ -24,6 +25,10 @@ interface WorkflowExecution {
 interface WorkflowGraphData {
     nodes: unknown[];
     edges: unknown[];
+}
+
+interface StartWorkflowResult {
+    id: string;
 }
 
 function normalizeWorkflows(value: unknown): WorkflowListItem[] {

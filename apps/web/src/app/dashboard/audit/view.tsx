@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Card, CardHeader } from "@hypernexus/ui";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@hypernexus/ui";
 import { Button } from "@hypernexus/ui";
 import { Input } from "@hypernexus/ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hypernexus/ui";
@@ -24,7 +24,7 @@ function formatTime(timestamp: number | string) {
 
 export default function AuditDashboard() {
     const [searchQuery, setSearchQuery] = useState("");
-    const [limit] = useState(100);
+    const [limit, setLimit] = useState(100);
     const [auditLogs, setAuditLogs] = useState<any[]>([]);
     const [isFetching, setIsFetching] = useState(false);
 

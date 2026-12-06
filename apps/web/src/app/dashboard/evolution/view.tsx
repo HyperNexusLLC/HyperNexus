@@ -10,7 +10,7 @@ import { Input } from '@hypernexus/ui';
 import { Textarea } from '@hypernexus/ui';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@hypernexus/ui";
 import { ScrollArea } from '@hypernexus/ui';
-import { RefreshCcw, Dna, FlaskConical} from 'lucide-react';
+import { RefreshCcw, Dna, FlaskConical, Play, CheckCircle, XCircle } from 'lucide-react';
 import { useToast } from "@hypernexus/ui";
 
 export default function EvolutionPage() {

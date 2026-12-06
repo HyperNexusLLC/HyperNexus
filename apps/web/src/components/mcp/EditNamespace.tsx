@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from "@hypernexus/ui";
-import { Loader2, Save, X, Box} from "lucide-react";
+import { Loader2, Save, X, Box, Shield, Layers, FileText } from "lucide-react";
 import { trpc } from '@/utils/trpc';
 import { toast } from 'sonner';
 

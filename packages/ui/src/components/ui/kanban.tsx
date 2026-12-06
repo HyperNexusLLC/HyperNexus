@@ -291,15 +291,15 @@ export const KanbanProvider = <
       const { name, column } = data.find((item) => item.id === active.id) ?? {};
       return `Picked up the card "${name}" from the "${column}" column`;
     },
-    onDragOver({ over }) {
+    onDragOver({ active, over }) {
       const newColumn = columns.find((column) => column.id === over?.id)?.name;
       return `Dragged the card "${name}" over the "${newColumn}" column`;
     },
-    onDragEnd({ over }) {
+    onDragEnd({ active, over }) {
       const newColumn = columns.find((column) => column.id === over?.id)?.name;
       return `Dropped the card "${name}" into the "${newColumn}" column`;
     },
-    onDragCancel() {
+    onDragCancel({ active }) {
       return `Cancelled dragging the card "${name}"`;
     },
   };
