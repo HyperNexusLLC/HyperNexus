@@ -5,11 +5,6 @@ import { Button } from "@hypernexus/ui";
 import { Input } from "@hypernexus/ui";
 import { Badge } from "@hypernexus/ui";
 import { ScrollArea } from "@hypernexus/ui";
-import { Card, CardHeader, CardTitle, CardContent } from "@tormentnexus/ui";
-import { Button } from "@tormentnexus/ui";
-import { Input } from "@tormentnexus/ui";
-import { Badge } from "@tormentnexus/ui";
-import { ScrollArea } from "@tormentnexus/ui";
 import { useEffect, useState } from "react";
 import { Loader2, Search, BookOpen, GitBranch, ExternalLink, Network } from "lucide-react";
 

@@ -35,11 +35,6 @@ function fileStem(path: string): string {
     return base.replace(/\.[^.]+$/, '');
 }
 import { trpc } from '@/utils/trpc';
-import { useState } from 'react';
-import { Card } from '@tormentnexus/ui';
-import { Input } from '@tormentnexus/ui';
-import { Button } from '@tormentnexus/ui';
-import { ScrollArea } from '@tormentnexus/ui';
 
 export default function CodeDashboard() {
     const [filePath, setFilePath] = useState('go/internal/httpapi/server.go');

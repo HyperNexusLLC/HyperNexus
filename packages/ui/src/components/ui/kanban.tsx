@@ -274,7 +274,6 @@ export const KanbanProvider = <
     setActiveCardId(null);
     onDragEnd?.(event);
 
-    const { active, over } = event;
     if (!over || active.id === over.id) {
       return;
     }
@@ -293,17 +292,14 @@ export const KanbanProvider = <
       return `Picked up the card "${name}" from the "${column}" column`;
     },
     onDragOver({ active, over }) {
-      const { name } = data.find((item) => item.id === active.id) ?? {};
       const newColumn = columns.find((column) => column.id === over?.id)?.name;
       return `Dragged the card "${name}" over the "${newColumn}" column`;
     },
     onDragEnd({ active, over }) {
-      const { name } = data.find((item) => item.id === active.id) ?? {};
       const newColumn = columns.find((column) => column.id === over?.id)?.name;
       return `Dropped the card "${name}" into the "${newColumn}" column`;
     },
     onDragCancel({ active }) {
-      const { name } = data.find((item) => item.id === active.id) ?? {};
       return `Cancelled dragging the card "${name}"`;
     },
   };

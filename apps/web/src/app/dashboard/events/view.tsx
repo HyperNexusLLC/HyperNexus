@@ -4,8 +4,6 @@ import React from 'react';
 import { trpc } from '@/utils/trpc';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@hypernexus/ui';
 import { Badge } from "@hypernexus/ui";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@tormentnexus/ui';
-import { Badge } from "@tormentnexus/ui";
 import { Activity, File, Terminal, Zap, Cpu, Clock } from 'lucide-react';
 
 export default function EventsPage() {

@@ -250,9 +250,9 @@ function runWorkspaceBuild() {
     }
   }
 
-  // Exclude tormentnexus-extension from workspace turbo build � its nested pnpm
+  // Exclude hypernexus-extension from workspace turbo build � its nested pnpm
   // workspace needs a separate install step. Non-blocking for dashboard startup.
-  turboArgs.push(`--filter=!tormentnexus-extension`);
+  turboArgs.push(`--filter=!hypernexus-extension`);
 
   const result = runPnpm(
     turboArgs,

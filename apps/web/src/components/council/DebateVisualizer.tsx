@@ -3,7 +3,6 @@ import { Card, CardHeader, CardTitle, CardContent, CardFooter } from "@/componen
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback, AvatarImage } from "@hypernexus/ui";
-import { Avatar, AvatarFallback, AvatarImage } from "@tormentnexus/ui";
 import { Check, X, Shield, Users, Brain, Activity, Gavel } from "lucide-react";
 
 interface TranscriptEntry {

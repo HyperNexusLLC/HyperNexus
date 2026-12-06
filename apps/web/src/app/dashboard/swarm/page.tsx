@@ -20,7 +20,6 @@ import {
 	Badge,
 	ScrollArea,
 } from "@hypernexus/ui";
-} from "@tormentnexus/ui";
 
 // Import all Swarm & Intelligence sub-pages to consolidate
 import CognitiveBrainDashboard from "../brain/view";
@@ -36,7 +35,6 @@ import SessionImportPage from "../sessions/import/view";
 import { SwarmTranscript } from "@/components/swarm/SwarmTranscript";
 import { DebateVisualizer } from "@/components/council/DebateVisualizer";
 import { SquadsPanel } from "@hypernexus/ui";
-import { SquadsPanel } from "@tormentnexus/ui";
 import { trpc } from "@/utils/trpc";
 import {
 	Users as UsersIcon,

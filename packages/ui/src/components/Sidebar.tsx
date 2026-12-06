@@ -45,26 +45,6 @@ export function Sidebar() {
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import {
-  LayoutDashboard,
-  Terminal,
-  Book,
-  Brain,
-  Settings,
-  Activity,
-  Network,
-  Users,
-  Clock,
-  Shield,
-  Home,
-  MessageSquare,
-  Zap,
-  Workflow,
-  Cpu,
-  Box,
-  History as HistoryIcon
-} from "lucide-react";
-import { cn } from '../lib/utils';
 
 const navigation = [
   { name: 'Dashboard', href: '/', icon: Home },

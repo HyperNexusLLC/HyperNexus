@@ -94,7 +94,6 @@ function DashboardHomeClientContent() {
 	// TN Kernel fallback data — polled independently of tRPC
 	const goData = useTNKernelDashboard(5000);
 	// Go sidecar fallback data — polled independently of tRPC
-	const goData = useGoSidecarDashboard(5000);
 
 	useEffect(() => {
 		const refreshTimestamp = () => setCurrentTimestamp(Date.now());
@@ -285,17 +284,6 @@ function DashboardHomeClientContent() {
 		return [...data].sort((left, right) => right.timestamp - left.timestamp);
 	}, [trpcReachable, trafficQuery.data, goData.traffic]);
 	// ── Traffic: tRPC only (Go sidecar doesn't track traffic yet) ──
-	const traffic = useMemo<DashboardTrafficSummary[]>(
-		() => {
-			const data =
-				trpcReachable && trafficQuery.data
-					? trafficQuery.data
-					: goData.traffic;
-			if (!Array.isArray(data)) return [];
-			return [...data].sort((left, right) => right.timestamp - left.timestamp);
-		},
-		[trpcReachable, trafficQuery.data, goData.traffic],
-	);
 
 	// ── Providers: tRPC → Go fallback → empty ──
 	const providers = useMemo<DashboardProviderSummary[]>(() => {

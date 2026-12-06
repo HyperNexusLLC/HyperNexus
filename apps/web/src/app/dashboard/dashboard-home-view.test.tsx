@@ -1103,7 +1103,7 @@ describe('dashboard home helpers', () => {
     });
   });
 
-  it('surfaces tormentnexus seeding state in memory/context startup details', () => {
+  it('surfaces HyperNexus seeding state in memory/context startup details', () => {
     const startupStatus = {
       status: 'running',
       ready: false,

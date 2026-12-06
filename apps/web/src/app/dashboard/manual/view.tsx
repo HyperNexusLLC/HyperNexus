@@ -145,9 +145,6 @@ export default function ManualPage() {
     }, []);
     const queueQuery = { data: queueData };
     const autonomyQuery = { data: autonomyLevel };
-    const executeTool = trpc.executeTool.useMutation();
-    const queueQuery = trpc.research.ingestionQueue.useQuery(undefined, { refetchInterval: 10000 });
-    const autonomyQuery = trpc.autonomy.getLevel.useQuery(undefined, { refetchInterval: 10000 });
 
     useEffect(() => {
         let cancelled = false;

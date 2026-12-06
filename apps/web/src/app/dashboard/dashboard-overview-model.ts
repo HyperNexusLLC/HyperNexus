@@ -49,7 +49,7 @@ export const DEFAULT_DASHBOARD_STARTUP_CHECKS: DashboardStartupChecks = {
 			missingSections: [],
 			lastUpdatedAt: null,
 		},
-		nexus: {
+		tormentnexus: {
 			ready: true,
 			enabled: false,
 			storeExists: false,
@@ -205,8 +205,8 @@ export function getStartupChecks(
 				...DEFAULT_DASHBOARD_STARTUP_CHECKS.memory.claudeMem,
 				...(checks?.memory?.claudeMem ?? {}),
 			},
-			nexus: {
-				...DEFAULT_DASHBOARD_STARTUP_CHECKS.memory.nexus,
+			tormentnexus: {
+				...DEFAULT_DASHBOARD_STARTUP_CHECKS.memory.tormentnexus,
 				...(resolveNexusMemory(checks?.memory) ?? {}),
 			},
 		},

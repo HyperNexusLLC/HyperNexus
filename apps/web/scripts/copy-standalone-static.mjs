@@ -29,7 +29,12 @@ function copyRecursiveSync(src, dest) {
 		}
 	} else {
 		fs.mkdirSync(path.dirname(dest), { recursive: true });
-		fs.copyFileSync(src, dest);
+		try {
+			fs.copyFileSync(src, dest);
+		} catch (err) {
+			// A locked or foreign-platform native binary must not abort the build.
+			console.warn(`[copy-static] skipped ${src}: ${err.code ?? err.message}`);
+		}
 	}
 }
 
@@ -58,7 +63,16 @@ function graftNextSiblings() {
 	if (nextVariants.length === 0) return;
 	const src = path.join(pnpmDir, nextVariants[0], "node_modules");
 	let grafted = 0;
+	// Native swc bindings are platform-specific; grafting another OS's binary
+	// is pure bloat and can throw EPERM on Windows. Keep only this platform's.
+	const currentSwc = {
+		darwin: "swc-darwin-",
+		win32: "swc-win32-",
+		linux: "swc-linux-",
+	}[process.platform] ?? "swc-linux-";
 	for (const entry of fs.readdirSync(src)) {
+		const isForeignSwc = /@next\+swc-/.test(entry) && !entry.includes(currentSwc);
+		if (isForeignSwc) continue;
 		const from = path.join(src, entry);
 		const to = path.join(graftTarget, entry);
 		if (fs.existsSync(to)) continue; // already traced or previously grafted

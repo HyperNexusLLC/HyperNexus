@@ -302,7 +302,7 @@ async function ensureOfficialBrowserExtensionArtifacts() {
 	const extensionRoot = `${REPO_ROOT}${process.platform === "win32" ? "\\" : "/"}apps${process.platform === "win32" ? "\\" : "/"}tormentnexus-extension`;
 
 	console.log(
-		"[TormentNexus Dev Ready] official browser-extension artifacts missing; building Chromium + Firefox bundles...",
+		"[HyperNexus Dev Ready] official browser-extension artifacts missing; building Chromium + Firefox bundles...",
 	);
 
 	await runPnpmCommand(
@@ -315,7 +315,7 @@ async function ensureOfficialBrowserExtensionArtifacts() {
 	);
 
 	console.log(
-		`[TormentNexus Dev Ready] browser-extension artifacts refreshed from ${extensionRoot}`,
+		`[HyperNexus Dev Ready] browser-extension artifacts refreshed from ${extensionRoot}`,
 	);
 }
 
@@ -433,33 +433,33 @@ function printReadySummary(state) {
 	const webPort = state.web?.port;
 	const dashboardUrl = webPort ? `http://127.0.0.1:${webPort}` : "unavailable";
 
-	console.log("\n[TormentNexus Dev Ready] ✅ stack is ready");
-	console.log(`[TormentNexus Dev Ready] Dashboard: ${dashboardUrl}`);
+	console.log("\n[HyperNexus Dev Ready] ✅ stack is ready");
+	console.log(`[HyperNexus Dev Ready] Dashboard: ${dashboardUrl}`);
 	console.log(
-		"[TormentNexus Dev Ready] Core bridge: ws://127.0.0.1:4300 (HTTP probe: /api/sse or /health)",
-		"[TormentNexus Dev Ready] Core bridge: ws://127.0.0.1:3001 (HTTP probe: /api/mesh/stream or /health)",
+		"[HyperNexus Dev Ready] Core bridge: ws://127.0.0.1:4300 (HTTP probe: /api/sse or /health)",
+		"[HyperNexus Dev Ready] Core bridge: ws://127.0.0.1:3001 (HTTP probe: /api/mesh/stream or /health)",
 	);
 	console.log(
-		`[TormentNexus Dev Ready] Startup telemetry API: ${state.startupStatus.url ?? "unavailable"}`,
+		`[HyperNexus Dev Ready] Startup telemetry API: ${state.startupStatus.url ?? "unavailable"}`,
 	);
 	console.log(
-		`[TormentNexus Dev Ready] MCP telemetry API: ${state.mcpStatus.url ?? "unavailable"}`,
+		`[HyperNexus Dev Ready] MCP telemetry API: ${state.mcpStatus.url ?? "unavailable"}`,
 	);
 	console.log(
-		`[TormentNexus Dev Ready] Memory telemetry API: ${state.memoryStatus.url ?? "unavailable"}`,
+		`[HyperNexus Dev Ready] Memory telemetry API: ${state.memoryStatus.url ?? "unavailable"}`,
 	);
 	console.log(
-		`[TormentNexus Dev Ready] Browser telemetry API: ${state.browserStatus.url ?? "unavailable"}`,
+		`[HyperNexus Dev Ready] Browser telemetry API: ${state.browserStatus.url ?? "unavailable"}`,
 	);
 	console.log(
-		`[TormentNexus Dev Ready] Session telemetry API: ${state.sessionStatus.url ?? "unavailable"}`,
+		`[HyperNexus Dev Ready] Session telemetry API: ${state.sessionStatus.url ?? "unavailable"}`,
 	);
 	console.log(
-		`[TormentNexus Dev Ready] Extension artifacts: ${state.extension.summary ?? "unavailable"}`,
+		`[HyperNexus Dev Ready] Extension artifacts: ${state.extension.summary ?? "unavailable"}`,
 	);
 	for (const artifact of state.extensions) {
 		console.log(
-			`[TormentNexus Dev Ready] ${artifact.label}: ${artifact.artifactPath ?? "unavailable"}`,
+			`[HyperNexus Dev Ready] ${artifact.label}: ${artifact.artifactPath ?? "unavailable"}`,
 		);
 	}
 }
@@ -468,7 +468,7 @@ function printWaitingSummary(state, elapsedMs) {
 	const missing = getWaitingReasons(state);
 
 	console.log(
-		`[TormentNexus Dev Ready] connecting ${Math.floor(elapsedMs / 1000)}s: ${missing.join(" | ")}`,
+		`[HyperNexus Dev Ready] connecting ${Math.floor(elapsedMs / 1000)}s: ${missing.join(" | ")}`,
 	);
 }
 
@@ -569,7 +569,7 @@ async function stopExistingCoreBridge(pid, sourceLabel) {
 		process.kill(pid, "SIGTERM");
 	} catch (error) {
 		console.warn(
-			`[TormentNexus Dev Ready] could not terminate stale TormentNexus core PID ${pid} from ${sourceLabel}: ${error instanceof Error ? error.message : String(error)}`,
+			`[HyperNexus Dev Ready] could not terminate stale TormentNexus core PID ${pid} from ${sourceLabel}: ${error instanceof Error ? error.message : String(error)}`,
 		);
 		return false;
 	}
@@ -588,7 +588,7 @@ async function stopExistingCoreBridge(pid, sourceLabel) {
 
 	if (!stopped) {
 		console.warn(
-			`[TormentNexus Dev Ready] stale TormentNexus core PID ${pid} from ${sourceLabel} did not release the bridge within ${Math.floor(TRPC_QUERY_TIMEOUT_MS / 1000)}s.`,
+			`[HyperNexus Dev Ready] stale TormentNexus core PID ${pid} from ${sourceLabel} did not release the bridge within ${Math.floor(TRPC_QUERY_TIMEOUT_MS / 1000)}s.`,
 		);
 	}
 
@@ -623,8 +623,8 @@ async function main() {
 
 	if (reuseExistingCoreBridge) {
 		console.log(
-			"[TormentNexus Dev Ready] reusing existing core bridge on port 4300; skipping duplicate CLI launch.",
-			"[TormentNexus Dev Ready] reusing existing core bridge on port 3001; skipping duplicate CLI launch.",
+			"[HyperNexus Dev Ready] reusing existing core bridge on port 4300; skipping duplicate CLI launch.",
+			"[HyperNexus Dev Ready] reusing existing core bridge on port 3001; skipping duplicate CLI launch.",
 		);
 	}
 
@@ -638,7 +638,7 @@ async function main() {
 
 		nextCliChild.on("error", (error) => {
 			console.error(
-				`[TormentNexus Dev Ready] failed to start CLI server: ${error instanceof Error ? error.message : String(error)}`,
+				`[HyperNexus Dev Ready] failed to start CLI server: ${error instanceof Error ? error.message : String(error)}`,
 			);
 			process.exit(1);
 		});
@@ -663,7 +663,7 @@ async function main() {
 
 	child.on("error", (error) => {
 		console.error(
-			`[TormentNexus Dev Ready] failed to start dev stack: ${error instanceof Error ? error.message : String(error)}`,
+			`[HyperNexus Dev Ready] failed to start dev stack: ${error instanceof Error ? error.message : String(error)}`,
 		);
 		process.exit(1);
 	});
@@ -702,7 +702,7 @@ async function main() {
 			extensionBuildPromise = ensureOfficialBrowserExtensionArtifacts().catch(
 				(error) => {
 					console.warn(
-						`[TormentNexus Dev Ready] browser-extension build failed: ${error instanceof Error ? error.message : String(error)}`,
+						`[HyperNexus Dev Ready] browser-extension build failed: ${error instanceof Error ? error.message : String(error)}`,
 					);
 				},
 			);
@@ -741,7 +741,7 @@ async function main() {
 
 				if (refreshTarget.kind === "lock" && lockRecord) {
 					console.warn(
-						`[TormentNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; stopping TormentNexus core PID ${lockRecord.pid} from ${lockPath} and starting a fresh CLI instance.`,
+						`[HyperNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; stopping TormentNexus core PID ${lockRecord.pid} from ${lockPath} and starting a fresh CLI instance.`,
 					);
 					const stopped = await stopExistingCoreBridge(
 						refreshTarget.pid,
@@ -756,12 +756,12 @@ async function main() {
 					}
 
 					console.warn(
-						"[TormentNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; the locked TormentNexus core could not be stopped automatically.",
+						"[HyperNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; the locked TormentNexus core could not be stopped automatically.",
 					);
 				} else if (refreshTarget.kind === "owner") {
 					console.warn(
-						`[TormentNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; stopping TormentNexus-owned bridge PID ${refreshTarget.pid} discovered from port 4300 and starting a fresh CLI instance.`,
-						`[TormentNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; stopping TormentNexus-owned bridge PID ${refreshTarget.pid} discovered from port 3001 and starting a fresh CLI instance.`,
+						`[HyperNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; stopping TormentNexus-owned bridge PID ${refreshTarget.pid} discovered from port 4300 and starting a fresh CLI instance.`,
+						`[HyperNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; stopping TormentNexus-owned bridge PID ${refreshTarget.pid} discovered from port 3001 and starting a fresh CLI instance.`,
 					);
 					const stopped = await stopExistingCoreBridge(
 						refreshTarget.pid,
@@ -776,22 +776,22 @@ async function main() {
 					}
 
 					console.warn(
-						"[TormentNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; the TormentNexus-owned port listener could not be stopped automatically.",
+						"[HyperNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; the TormentNexus-owned port listener could not be stopped automatically.",
 					);
 				} else if (refreshTarget.kind === "skip-untrusted-owner") {
 					console.warn(
-						`[TormentNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; port 4300 is owned by PID ${refreshTarget.pid}, but its command line did not look TormentNexus-owned, so automatic refresh was skipped.`,
-						`[TormentNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; port 3001 is owned by PID ${refreshTarget.pid}, but its command line did not look TormentNexus-owned, so automatic refresh was skipped.`,
+						`[HyperNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; port 4300 is owned by PID ${refreshTarget.pid}, but its command line did not look TormentNexus-owned, so automatic refresh was skipped.`,
+						`[HyperNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; port 3001 is owned by PID ${refreshTarget.pid}, but its command line did not look TormentNexus-owned, so automatic refresh was skipped.`,
 					);
 				} else {
 					console.warn(
-						"[TormentNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; no TormentNexus startup lock or port owner PID was found, so automatic refresh was skipped.",
+						"[HyperNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; no TormentNexus startup lock or port owner PID was found, so automatic refresh was skipped.",
 					);
 				}
 			}
 
 			console.warn(
-				"[TormentNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; restart the TormentNexus CLI/core bridge so `pnpm run dev` can validate the current readiness payload.",
+				"[HyperNexus Dev Ready] existing core bridge is healthy but serving an older startup contract; restart the TormentNexus CLI/core bridge so `pnpm run dev` can validate the current readiness payload.",
 			);
 		}
 
@@ -801,7 +801,7 @@ async function main() {
 
 	if (!warmed) {
 		console.warn(
-			`\n[TormentNexus Dev Ready] ⚠ readiness timeout (${Math.floor(READY_TIMEOUT_MS / 1000)}s). Keeping dev stack running for manual inspection.`,
+			`\n[HyperNexus Dev Ready] ⚠ readiness timeout (${Math.floor(READY_TIMEOUT_MS / 1000)}s). Keeping dev stack running for manual inspection.`,
 		);
 	}
 
@@ -814,7 +814,7 @@ async function main() {
 if (isDirectExecution(import.meta.url, process.argv[1])) {
 	main().catch((error) => {
 		console.error(
-			`[TormentNexus Dev Ready] unexpected error: ${error instanceof Error ? error.message : String(error)}`,
+			`[HyperNexus Dev Ready] unexpected error: ${error instanceof Error ? error.message : String(error)}`,
 		);
 		process.exit(1);
 	});

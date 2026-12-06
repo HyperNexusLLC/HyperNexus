@@ -25,7 +25,6 @@ export default function ResearchPanel() {
 
     useEffect(() => {
         const wsUrl = resolveCoreSseUrl(process.env.NEXT_PUBLIC_CORE_WS_URL);
-        const wsUrl = resolveCoreWsUrl(process.env.NEXT_PUBLIC_CORE_WS_URL);
 
         const connect = () => {
             const ws = new WebSocket(wsUrl);

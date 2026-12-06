@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import { Card, CardContent, Badge, Button } from "@hypernexus/ui";
-import { Card, CardContent, Badge, Button } from "@tormentnexus/ui";
 import { ScrollText, GitCommit, GitBranch, Loader2, RefreshCw, AlertCircle, GitMerge, Plus, Minus } from "lucide-react";
 import { trpc } from '@/utils/trpc';
 

@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardContent, Button, Badge } from "@hypernexus/ui";
-import { Card, CardHeader, CardTitle, CardContent, Button, Badge } from "@tormentnexus/ui";
 import { Loader2, Activity, Play, Square, Target, Crosshair, HelpCircle, ActivitySquare, RotateCcw } from "lucide-react";
 import { toast } from 'sonner';
 

@@ -6,7 +6,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 import { Button, Input } from '@hypernexus/ui';
-import { Button, Input } from '@tormentnexus/ui';
 
 export function LoginForm() {
     const router = useRouter();

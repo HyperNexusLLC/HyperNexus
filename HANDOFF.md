@@ -2447,3 +2447,33 @@ Battery rerun in flight. Next commit is surgical on install.mjs swarm.mjs HANDOF
 - **Windows UTF-8 Encoding**: Reconfigured stdout/stderr streams to UTF-8 inside `swarm_v7.py` to prevent Windows `charmap` crashes when processing unicode database schemas.
 ## Pending & Next Steps
 1. **SSO & RBAC Settings Console Integration**: Complete configuration binds for multi-tenant users on VM platforms.
+
+## 2026-06-27 — Merge-seam repair wave 3 (commit 4579e0e2fd)
+
+Third seam-repair wave over the 761c4fd243 merge generation, committed as
+`4579e0e2fd` (13 files). Summary in the commit message. Key facts for the next
+agent:
+
+- **KNOWN GAP**: the `legacy MCP dashboard compatibility bridge` describe in
+  `apps/web/src/app/api/trpc/[trpc]/route.test.ts` lost its test body to the
+  splice in BOTH lineages (`761c4fd243^1` and `^2` carry the same skeleton).
+  Its orphaned assertions were the stolen tail of the `prefers HYPERNEXUS_*`
+  test (evidence: expected values matched that test's trailing-slash-normalized
+  setup exactly) and were returned there. GET/POST compat-bridge coverage is
+  currently UNTESTED — reconstruct from the route's real contract when touched.
+- **Stale test eras**: `route.test.ts` had two pre-Go-native resolver
+  expectations (upstream list without the :7778 kernel base). Updated to the
+  current contract which the file's first test pins. Check test-era coherence
+  before trusting any restored-from-parent test file.
+- **Push blocked twice over**: GitLab LFS quota (known) AND now
+  `missing blob object 'a9c66d3a824e838d53d7d51d8eada78ca20ced73'` during
+  push enumeration — local object-store gap. `git fsck` + fetch to recover.
+- **Gates at commit**: tsc clean; vitest 171 collected / 166 pass. Remaining 5
+  failures: dashboard-home-view.test.tsx, DashboardHomeClient.test.tsx
+  ('renders live dashboard panels from tRPC hook data'), redirect-sweep.test.ts
+  ('workflows, audit, and health pages use REST, not unsupported tRPC') —
+  assertion drift vs current views, triage next.
+- **Concurrent-lane race**: another repairer is active in the same worktree
+  (fixed WidgetContainer/RemoteAccessCard key dupes mid-flight, restored the
+  same IndexingStatus hook line causing a transient redeclare). Read files
+  immediately before editing; re-verify after gates.

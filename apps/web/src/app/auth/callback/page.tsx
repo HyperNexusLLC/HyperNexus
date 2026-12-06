@@ -3,7 +3,6 @@
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Card, CardHeader, CardTitle, CardContent } from "@hypernexus/ui";
-import { Card, CardHeader, CardTitle, CardContent } from "@tormentnexus/ui";
 import { Loader2, CheckCircle, XCircle } from "lucide-react";
 import { trpc } from '@/utils/trpc';
 import { toast } from 'sonner';

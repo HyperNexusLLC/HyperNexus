@@ -9,7 +9,6 @@ import {
     useSensor,
     useSensors,
     DragOverlay,
-    defaultDropAnimationSideEffects,
     DragEndEvent
 } from '@dnd-kit/core';
 import {
@@ -42,7 +41,6 @@ import SuggestionsPanel from "../components/SuggestionsPanel";
 import { HealerWidget } from "../components/HealerWidget";
 import IngestionStatus from "../components/IngestionStatus";
 import { ActivityPulse, SystemHealth, LatencyMonitor, SecurityWidget } from "@hypernexus/ui";
-import { ActivityPulse, SystemHealth, LatencyMonitor, SecurityWidget } from "@tormentnexus/ui";
 import { trpc } from "@/utils/trpc"; // Need tRPC to fetch stats
 import { HelpWidget } from "../components/HelpWidget";
 import { MirrorView } from "../components/MirrorView";
@@ -90,12 +88,12 @@ function ConnectedActivityPulse() {
 }
 
 function ConnectedSystemHealth() {
-    const { data } = trpc.metrics.getStats.useQuery(undefined, { refetchInterval: 5000 });
+    const { data } = trpc.metrics.getStats.useQuery(undefined, { refetchInterval: 2000 });
     return <SystemHealth counts={data?.counts || {}} />;
 }
 
 function ConnectedLatency() {
-    const { data } = trpc.metrics.getStats.useQuery(undefined, { refetchInterval: 5000 });
+    const { data } = trpc.metrics.getStats.useQuery(undefined, { refetchInterval: 2000 });
     return <LatencyMonitor averages={data?.averages || {}} />;
 }
 
@@ -130,8 +128,8 @@ export default function DraggableDashboard() {
 
     // Load from LocalStorage
     useEffect(() => {
-        const saved = localStorage.getItem('hypernexus_dashboard_layout');
-        const saved = localStorage.getItem('tormentnexus_dashboard_layout');
+        const saved = localStorage.getItem('hypernexus_dashboard_layout')
+            ?? localStorage.getItem('tormentnexus_dashboard_layout');
         if (saved) {
             try {
                 const parsed = JSON.parse(saved);
