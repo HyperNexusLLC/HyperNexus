@@ -26,12 +26,13 @@ copy numbers from lane artifacts or this file's history.
 - [ ] **Stripe key rotation → $1 charge → Mercury payout** — the live key is
   expired, so **all payments fail**. This is the single highest-value open
   item. (Billing code itself is verified: checkout session, webhook, price ID.)
-- [ ] **Pricing sign-off — NOW A TWO-RECORD CONFLICT** (see
-  `docs/ops/PRODUCTION_INVENTORY_2026-12-06.md`): `docs/PRICING.md`
-  (2026-10-25, marked FINALIZED) = $1.99 trial → $5/mo → $200 founding
-  upsell; an alleged "Nov 16 ruling" (cited by Muse, absent from the
-  searchable record) = $1 trial → $50/seat/mo or $500/seat/yr, founding
-  dropped. Robert picks the base text; copy unification is blocked on it.
+- [x] ~~**Pricing sign-off**~~ — **RESOLVED by owner ground truth (2026-12-06)**:
+  `docs/PRICING.md` (git `25050770ad`, 2026-10-25, $1.99 trial → $5/mo →
+  $200 founding upsell) is **FINALIZED and confirmed by Robert** per the
+  README epistemic note (2026-12-01); the "$500/seat/yr", $50/seat/yr and
+  $9 figures are **lane artifacts, superseded — do not quote**. The
+  consensus "remove founding-team construct" ask remains an **owner call**
+  (PRICING.md includes it). Copy unification proceeds around Oct-25 only.
 - [ ] **Credential rotation** — secrets were exposed in prior deploys of
   hypernexus.site; rotate after the server is reachable again.
 - [ ] **Pilot outreach** — Lum's name list; Dan Kennedy demo path.
@@ -48,16 +49,20 @@ copy numbers from lane artifacts or this file's history.
 
 ## 🟡 Engineering TODO (short-term)
 
-- [ ] **Site copy surgery** (consensus cut-list, source at
-  `workspace/marketing_agent/apps/landing/public/` + `site_copy/` variants):
-  neutralize dead CTAs (trial/sign-up/Google/forgot are silent no-ops —
-  "a silent no-op is worse than no button"), remove the false claims
-  (MCP counts ×3 sources, "102/102 smoke routes", version chaos → one
-  version string = repo VERSION), fix footer links (Changelog → wrong
-  repo; /about /security targets), trim blog links to the working handful,
-  fix download-size overstatements. Pricing numbers NOT touched (blocked
-  on the sign-off conflict above). Founding-construct removal also waits
-  on that ruling.
+- [ ] **Site copy surgery** (consensus cut-list) — **batch 1 ✅ (2026-12-06)**,
+  deployed-source identified as `marketing_agent/hypernexus_site/` (live-site
+  title fingerprint; `apps/landing/public/` is the TormentNexus-era page).
+  Done: MCP-count claims neutralized ("14,250+" → "thousands", 7 sites),
+  "Sign Up Now!!!" → accurate trial CTA, "$1.99 first month" → "14-day
+  trial" phrasing (PRICING.md-consistent), footer Changelog → site-local
+  `/changelog.html`, changelog "v1.0.1 Latest" → "Unreleased" + published-
+  version notice (v1.0.0), README "102/102 smoke routes" → LOCAL-qualified,
+  README stale $50/seat/yr → owner-confirmed $5/seat/mo. Remaining
+  (deploy-time or owner): stale version/size strings in the deployed build
+  (re-probe after re-deploy), blog-archive bulk cut (keep the working
+  handful), brand-drift `@tormentnexus` npm snippets (packages exist;
+  unify naming separately), founding-construct copy (owner call),
+  `/compare` + `/checkout` residual claim harmonization.
 - [ ] **Consensus phased plan** (CONSENSUS-2026-12-06, full text in
   `~/workspace/project-reviews/hypernexus-direction-2026-12-06/`):
   Phase 0 = P0 containment (owner/server-gated); Phase 1 = production

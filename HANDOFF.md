@@ -2621,3 +2621,8 @@ README's $50/seat/yr + $9-tier table need correcting. Do not mix the two.
 - Task list: all directive tasks complete except the queued copy surgery +
   soak test; owner-gated items unchanged except pricing (now documented as a
   two-record conflict).
+
+## Site-copy surgery batch 1 (2026-12-06, pi session) ✅
+- **PRICING CONFLICT RESOLVED by owner ground truth**: README epistemic note (2026-12-01) records `docs/PRICING.md` (25050770ad, Oct 25) as FINALIZED/confirmed by Robert; $500/$50/$9 figures are lane artifacts — "do not quote". The "Nov 16 ruling" is artifact-family. Copy unification now proceeds around the Oct-25 model. ONE owner call reserved: founding-team construct ($200 upsell; a consensus leg wanted it removed).
+- **Deployed source identified**: `marketing_agent/hypernexus_site/` (live-site title fingerprint; `apps/landing/public/` is TormentNexus-era). Cut-list batch 1 applied there: MCP-count claims "14,250+"→"thousands" (7 sites), "Sign Up Now!!!"→trial CTA, "$1.99 first month"→"14-day trial", footer Changelog→`/changelog.html`, changelog "v1.0.1 Latest"→"Unreleased"+published-version notice (v1.0.0). README: "102/102 smoke"→LOCAL-qualified, $50/seat/yr→$5/seat/mo. Marketing repo commit `2e141a91` (cherry-picked onto main — repo was detached).
+- **Finding**: `buyNow()` funnel code fails loudly (alert on dead endpoint) — the audited "silent no-op" buttons are the STALE LIVE DEPLOY, healed by re-deploy (SSH-blocked). Deferred to deploy-time: stale version/size strings in deployed build, blog-archive cut, `@tormentnexus` brand-drift (npm packages exist), `/compare`+`/checkout` residual harmonization, founding-construct copy (owner).

@@ -58,9 +58,13 @@ Two documented variants, no primary message in the searchable record for the lat
    TODO.md still lists "Pricing sign-off" as OPEN ("Reconcile with ROADMAP.md
    ($50/seat/year) at sign-off time").
 
-No pricing numbers are changed anywhere pending sign-off. The site currently
-displays variant 1 verbatim. The consensus ("one pricing model everywhere") is
-adopted as the mechanism; the base text waits on Robert's ruling between the two.
+**RESOLVED 2026-12-06 by owner ground truth.** The resolution was already recorded in `README.md` (epistemic note, 2026-12-01): `docs/PRICING.md` (git `25050770ad`, 2026-10-25) is **FINALIZED and confirmed by Robert (principal)** — $1.99/team 14-day trial → $5/seat/mo → $200 founding upsell. The "$500/seat/yr re-finalization" and the $50/seat/yr + $9 tier figures are **lane artifacts, explicitly superseded** ("do not quote them"), and the "Nov 16 ruling" cited by one review leg belongs to that artifact family. Copy unification proceeds around the Oct-25 model only. The one judgment reserved for Robert: the **founding-team construct** ($200 upsell) — one consensus leg wanted it removed; the owner-confirmed PRICING.md includes it.
+
+## Site-copy surgery — batch 1 (executed 2026-12-06)
+
+Deployed source identified by live-site title fingerprint: `marketing_agent/hypernexus_site/index.html`. Consensus cut-list applied (non-pricing scope): MCP-count claims ("14,250+" ×7 sites across index/pricing/checkout) → "thousands of MCP servers" (the 5,700+ skills count kept — verified against the 5,776-module registry); "Sign Up Now!!!" → "Start 14-Day Trial — $1.99" (it opens a checkout, not sign-up); "$1.99 first month" → "$1.99 14-day trial" (PRICING.md: charged at trial start, 14 days); footer Changelog (wrong repo: marketing_agent's changelog) → site-local `/changelog.html`; changelog "v1.0.1 Latest" → "Unreleased" + published-version notice (true release = v1.0.0 on releases.hypernexus.site). Plus the HyperNexus README: "102/102 smoke routes" claims ×2 → LOCAL-qualified with a pointer here; stale "$50/seat/year" quotes ×2 → owner-confirmed $5/seat/mo.
+
+Post-edit verification: zero residual bad strings in the four live files. The trial/buy funnel code (`buyNow()` in index + pricing) already fails loudly (alert + console on dead endpoint) — the audited "silent no-op" buttons are the **stale live deploy**, healed by re-deploying this source (SSH-blocked). Deferred to deploy-time: stale version/size strings present only in the deployed build, blog-archive bulk cut, brand-drift `@tormentnexus` npm snippets (packages verified live), `/compare`+`/checkout` residual harmonization.
 
 ## Consensus outcome (CONSENSUS-2026-12-06, 3 legs)
 

@@ -22,7 +22,7 @@ The canonical open-source repo is **MDMAtk/TormentNexus**. This repository (unde
 ## Status
 
 - **Alpha, under active development.** Current version is tracked in [`VERSION`](VERSION) (`1.0.89` as of 2026-12-01). Backwards compatibility is not guaranteed; APIs and config formats change without notice.
-- **Engine state (verified 2026-12-01):** kernel v1.0.89 healthy, dashboard 102/102 smoke routes (self-healing deployment), 85 MCP tools / 22 servers, 40 harness integrations with every battery green, semantic memory search live, secure enclave (VRL-1) + enforce-mode auth proven.
+- **Engine state (verified 2026-12-01):** kernel v1.0.89 healthy, dashboard smoke 102/102 routes (LOCAL sweep; the production estate is audited separately in docs/ops/PRODUCTION_INVENTORY_2026-12-06.md), 85 MCP tools / 22 servers, 40 harness integrations with every battery green, semantic memory search live, secure enclave (VRL-1) + enforce-mode auth proven.
 - **Proof surface live (2026-12-01):** the Session Replay flight recorder (`/dashboard/session-replay`, `GET /api/replay/*`) replays persisted tool calls, prompts and session summaries with the time-to-first-observation onboarding metric.
 - Live proof of the routing/latency claims is **not yet closed** — see the TormentNexus README for the honest state of the benchmark work. Outreach is held until live proof and end-to-end Stripe billing settlement/webhook verification are complete.
 
@@ -73,7 +73,7 @@ Open <http://localhost:7779/dashboard>
 | Plan | Price | Includes |
 |------|-------|----------|
 | **Community** | Free | Local binary, open source |
-| **Professional** | $50/seat/year | Local license + cloud hosting |
+| **Professional** | $5/seat/month | Local license + cloud hosting (canonical terms: docs/PRICING.md) |
 
 - **Cloud Dashboard**: <https://cloud.hypernexus.site>
 - **Product Hunt**: <https://www.producthunt.com/products/hypernexus?launch=hypernexus>
@@ -526,7 +526,7 @@ Or use `start.bat` (Windows, launches services at `BelowNormal` priority) / `sta
 ## 📄 License
 
 - **Community Edition**: MIT License (open source)
-- **Professional Edition**: Commercial license ($50/seat/year)
+- **Professional Edition**: Commercial license ($5/seat/month — canonical terms in docs/PRICING.md)
 Core governance docs: `VISION.md`, `ROADMAP.md`, `TODO.md`, `DEPLOY.md`, `MEMORY.md`, `IDEAS.md`, `CHANGELOG.md`, `HANDOFF.md`, and `docs/SUBMODULES.md`. Where older assessment notes disagree with the code, believe the code.
 
 **Root is canonical.** Stale same-named shadows that lived under `docs/` are archived (not deleted) in [`docs/archive/duplicate-root-shadows-2026-12-03/`](docs/archive/duplicate-root-shadows-2026-12-03/) — see [`docs/archive/README.md`](docs/archive/README.md) for the explicit index, which also points at the preserved large-patch decision records (router-cleanup history in `CHANGELOG.md`/`MEMORY.md`/`HANDOFF.md`, consolidation and escaped-artifact cleanup entries).
@@ -560,7 +560,7 @@ The underlying open-core code is AGPL-3.0 (see `LICENSE`); commercial licensing 
 # Merged from main
 
 - **Alpha, under active development.** Current version is tracked in [`VERSION`](VERSION) (`1.0.94` as of 2026-12-04). Backwards compatibility is not guaranteed; APIs and config formats change without notice.
-- **Engine state (verified 2026-12-04):** kernel v1.0.94 healthy (supervisor-managed, wedge-aware), dashboard 102/102 smoke routes, Go suite 46/46 packages, vitest 162/162, release gate green, A2A kernel contract K1-K6 complete + cross-implementation conformance 7/7 vs the AngelAgent reference, harness addon batteries 42/43 green (one in-flight lane migration pending). Semantic memory search, secure enclave (VRL-1) + enforce-mode auth proven.
+- **Engine state (verified 2026-12-04):** kernel v1.0.94 healthy (supervisor-managed, wedge-aware), dashboard smoke 102/102 routes (LOCAL), Go suite 46/46 packages, vitest 162/162, release gate green, A2A kernel contract K1-K6 complete + cross-implementation conformance 7/7 vs the AngelAgent reference, harness addon batteries 42/43 green (one in-flight lane migration pending). Semantic memory search, secure enclave (VRL-1) + enforce-mode auth proven.
 - **Proof surface live (2026-12-04):** the Session Replay flight recorder (`/dashboard/session-replay`, `GET /api/replay/*`, decision traces via trace-arm :7781) replays persisted tool calls, prompts and session summaries with the time-to-first-observation onboarding metric. Full verification record: `docs/ai/testing/2026-12-04-release-verification.md`.
 - **Alpha, under active development.** Current version is tracked in [`VERSION`](VERSION) (`1.0.46` as of 2026-11-12). Backwards compatibility is not guaranteed; APIs and config formats change without notice.
 ## Pricing (finalized 2026-10-25)
