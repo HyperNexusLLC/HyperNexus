@@ -6,6 +6,10 @@ REM instead of nul — silent failures here cost an hours-long dashboard outage.
 set PORT=7779
 cd /d "%~dp0"
 start /MIN /B cmd /c "node .next-build\standalone\apps\web\server.js >> "%~dp0_dash.err" 2>&1"
-cd /d "C:\Users\hyper\workspace\hypernexus\apps\web"
-cd /d "C:\Users\hyper\workspace\tormentnexus\apps\web"
-start /MIN /B cmd /c "node ".next-build\standalone\apps\web\server.js" >nul 2>&1"
+REM Fix 2026-12-06: REMOVED dual-brand leftovers (cd to sibling hypernexus/
+REM tormentnexus workspaces + a second 'start' with >nul). The second start
+REM raced the canonical server for :7779; when canonical server.js was
+REM mid-merge (MODULE_NOT_FOUND logged to _dash.err at 11:22), a wrong-dir
+REM server won the port and served HTML whose hashed assets 404'd on every
+REM page (103/103 routes broken while HTTP / returned 200). Exactly one
+REM server starts here, from the canonical build dir.

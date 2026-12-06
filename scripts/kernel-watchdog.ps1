@@ -170,7 +170,19 @@ $script:WebDir = Join-Path (Split-Path (Split-Path $KernelPath -Parent) -Parent)
 function Test-DashboardHealth {
     try {
         $r = Invoke-WebRequest -Uri "http://127.0.0.1:7779/" -UseBasicParsing -TimeoutSec 12
-        return $r.StatusCode -ge 200 -and $r.StatusCode -lt 500
+        if ($r.StatusCode -lt 200 -or $r.StatusCode -ge 500) { return $false }
+        # DEEP check (added 2026-12-06): a served shell whose hashed build
+        # assets 404 passes a status-only probe while EVERY page is broken in
+        # the browser (observed live: 103/103 routes with console 404s while
+        # this check reported healthy). Parse one hashed /_next/static ref out
+        # of the live HTML and require it to actually load. Catches stale or
+        # wrong-dir servers that answer 200 but cannot serve their own assets.
+        $m = [regex]::Match($r.Content, '/_next/static/[^"''\s>]+\.(?:css|js)')
+        if (-not $m.Success) { return $false }
+        try {
+            $a = Invoke-WebRequest -Uri ("http://127.0.0.1:7779" + $m.Value) -UseBasicParsing -TimeoutSec 12
+            return $a.StatusCode -ge 200 -and $a.StatusCode -lt 300
+        } catch { return $false }
     } catch { return $false }
 }
 
@@ -317,8 +329,15 @@ function Start-TraceArm {
     if (Test-DashboardStale) {
         Restart-StaleDashboard
     } elseif (-not (Test-DashboardHealth)) {
-        Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Dashboard down, restarting..."
-        Start-Dashboard | Out-Null
+        # Confirm before restarting: a build merge-back window can briefly
+        # serve HTML whose new hashed assets are not copied over yet
+        # (2026-12-06) - a single probe would kill a server that is seconds
+        # away from healthy and could restart-loop during builds.
+        Start-Sleep -Seconds 8
+        if (-not (Test-DashboardHealth)) {
+            Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Dashboard unhealthy (shell or build assets failing), restarting..."
+            Start-Dashboard | Out-Null
+        }
     }
     # Keep the demo trace-arm (:7781, read-only chain collector) alive too.
     if (-not (Test-TraceArmHealth)) {
