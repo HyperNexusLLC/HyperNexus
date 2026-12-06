@@ -204,3 +204,11 @@ copy numbers from lane artifacts or this file's history.
   billing into the Go kernel with tests. NOTE supersedes the "key expired"
   line above: **key rotated per Robert 2026-12-06**, remaining = server env +
   backend alive + real charge (see docs/ops/MONEY_JOURNEY.md).
+
+### Queue closure (2026-12-06, follow-up): `tmp/sync-chunk-*` — **OBSOLETE, no action needed**
+Verified the parked "slices 3–9 push" item is superseded; nothing is pending or lost:
+1. **The payload already landed**: `gh/hn2old-merge` on GitHub = `1a70efe75` ("fix: untrack LFS-tracked runtime databases") — exactly the `HyperNexus2old-rewritten` tip. The full rewritten history arrived via the slice ratchet.
+2. **The slices' content already landed**: `9729a5de87` "feat: recover 356 unique files from gitlab/tmp/sync-sub3a + track memory (Protocol #382)" is an **ancestor of main** — sub3a's unique files were recovered and merged. `chunk-1`/`chunk-2` are sub3a's ancestors, so no unique content remains in them.
+3. The `tmp/sync-chunk-*` refs (3 slices × 2 remotes) stay as pushed backup scaffolding — cheap refs, left in place deliberately.
+
+**Root cause of the stale queue belief**: the plan ("chunks 3–9") predates the ratchet + Protocol #382 recovery approach that replaced it; no one struck the plan after the newer approach succeeded. Struck now.
