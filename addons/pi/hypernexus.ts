@@ -880,6 +880,78 @@ export default function (pi: ExtensionAPI) {
 			),
 		}),
 		async execute(_toolCallId, params, signal) {
+			// FIX (2026-12-05): when a query is present, use the kernel's real search
+			// endpoint instead of list+filter. /api/memory/list returns only the 50 most
+			// recent entries, so client-side filtering silently missed older memories
+			// (verified: a known-stored gotcha was unfindable while the kernel FTS
+			// returned it instantly). The no-query browse path below still uses list.
+			if (params.query) {
+				const res = await tnFetch(
+					`/api/memory/search?query=${encodeURIComponent(params.query)}`,
+					{},
+					signal,
+				);
+				if (!res.ok)
+					return {
+						content: [
+							{
+								type: "text",
+								text: `Memory search failed (HTTP ${res.status ?? 0} — kernel busy or timed out). Retry.`,
+							},
+						],
+						isError: true,
+					};
+				const kb: any = await res.json();
+				const raw: any[] = Array.isArray(kb)
+					? kb
+					: (kb.data ?? kb.memories ?? []);
+				const limit = params.limit ?? 20;
+				const parsed = raw
+					.map((m) => {
+						try {
+							const p = typeof m === "string" ? JSON.parse(m) : m;
+							const inner =
+								typeof p.content === "string" && p.content.trim().startsWith("{")
+									? JSON.parse(p.content)
+									: p;
+							return {
+								content: inner.content ?? p.content ?? String(m),
+								tags: inner.tags ?? p.tags ?? [],
+								category: inner.category ?? p.category ?? "general",
+							};
+						} catch {
+							return {
+								content: String(m),
+								tags: [],
+								category: "general",
+							};
+						}
+					})
+					.filter((m) => {
+						if (params.tag && !m.tags.some((t: string) => t.startsWith(params.tag!)))
+							return false;
+						if (params.category && m.category !== params.category) return false;
+						return true;
+					})
+					.slice(0, limit);
+				if (parsed.length === 0)
+					return {
+						content: [{ type: "text", text: "No matching memories." }],
+						structuredContent: { count: 0, memories: [] },
+					};
+				const formatted = parsed
+					.map(
+						(m, i) =>
+							`${i + 1}.${m.category !== "general" ? ` (${m.category})` : ""}${m.tags.length ? ` [${m.tags.join(", ")}]` : ""}\n   ${m.content.slice(0, 200)}`,
+					)
+					.join("\n\n");
+				return {
+					content: [
+						{ type: "text", text: `📚 ${parsed.length} memories:\n\n${formatted}` },
+					],
+					structuredContent: { count: parsed.length, memories: parsed },
+				};
+			}
 			const res = await tnFetch("/api/memory/list", {}, signal);
 			if (!res.ok)
 				return {
