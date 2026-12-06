@@ -1,8 +1,9 @@
 # TODO — HyperNexus
 
-> **Last Updated:** 2026-06-27
-> **Current Version:** 1.0.96 (kernel 1.0.95 deployed locally)
-> **Status:** Kernel/dashboard/trace-arm full-green; tail is owner-gated commercial work
+> **Last Updated:** 2026-12-06
+> **Current Version:** 1.0.99 (kernel 1.0.95 deployed locally)
+> **Status:** Local kernel/dashboard/trace-arm full-green (QA 2/103 honest
+> states); PRODUCTION has a P0 exposure — see Owner-Gated
 
 Granular short-term work lives here. Long-horizon structure lives in
 `ROADMAP.md`. Pricing figures are canonical in `docs/PRICING.md` — do not
@@ -12,6 +13,16 @@ copy numbers from lane artifacts or this file's history.
 
 ## 🔴 Owner-Gated (Robert — blocks revenue / security)
 
+- [ ] **P0 — exposed production console** (found 2026-12-06 by the Muse.ai
+  cross-agent audit): `hypernexus.site/dashboard` serves an ancient build
+  (kernel v1.0.11 UI) with **NO authentication** — billing details ($499/mo
+  subscription + card + Stripe customer ID), an OIDC client ID, local
+  Windows paths, and **a live SSE token (treat as compromised — rotate)**.
+  Mitigation needs the server (SSH block below) or a host-level auth rule.
+- [ ] **SSE token + credential rotation** — rotate the exposed token first,
+  then the prior-deploy secrets (supersedes ordering of the old rotation item).
+- [ ] **Deploy unblock (SSH timeouts to Hetzner)** — every production fix
+  below queues behind this. Last probed 2026-06-27; re-probe before deploys.
 - [ ] **Stripe key rotation → $1 charge → Mercury payout** — the live key is
   expired, so **all payments fail**. This is the single highest-value open
   item. (Billing code itself is verified: checkout session, webhook, price ID.)
@@ -34,6 +45,29 @@ copy numbers from lane artifacts or this file's history.
 
 ## 🟡 Engineering TODO (short-term)
 
+- [ ] **2026-12-06 dual-agent audit fix queue** (Muse.ai external sweep +
+  local CDP sweep, full report in HANDOFF.md): dead money funnel end-to-end
+  (trial/signup/checkout are silent no-ops or `Network error`; all five
+  `/auth/*` link targets 404; no path reaches Stripe); `cloud.hypernexus.site`
+  serves **no dashboard** (bare nginx 404 on /dashboard + 12 sub-routes);
+  `demo.hypernexus.site` 502; marketing copy contradictions (pricing models
+  ×4 sources incl. README $50/seat/yr and a $499/mo lane artifact; versions
+  v1.0.0/v1.0.1/v1.0.11 vs repo 1.0.99; MCP counts 14,250/20,000/11,750 vs
+  2,795 verified; entity name ×3; download sizes overstated 1.2–1.6 MB);
+  footer links (6 blog posts, /about, /security, /changelog → marketing_agent
+  repo) 404 or point off-target; Discord invite invalid; home music toggle
+  permanently flips dark theme → light gradient across the whole site;
+  archive posts render as raw HTML with mojibake; pricing calculator
+  computes nothing (seats/Founding/toggle all inert).
+- [ ] **Concurrent-lane hazard** — a racing checkout reverted a just-made
+  watchdog edit within ~30s (and an earlier lane commit spliced duplicate
+  imports into `plans/view.tsx`). Mitigation: commit immediately after
+  edits; merge gates must check duplicate IMPORTS, not just declarations.
+- [ ] **tsconfig/next-env churn** — Next appends `.next-build-locked-<ts>`
+  type-include entries per build; prune stale entries post-build (next to
+  the new step-5 in `build-dashboard.mjs`).
+- [ ] **zod undeclared** — `packages/ui` imports zod in 2 files without it
+  in its manifest (resolves via hoisting today; declare it properly).
 - [ ] **15-minute soak test** — kernel :7778 + dashboard :7779 + trace-arm
   :7781 + supervisor log growth; designed during supervision hardening,
   never run to completion.
@@ -54,8 +88,21 @@ copy numbers from lane artifacts or this file's history.
   `policy.lockdown/unlock`, `prompts.*`, `getTaskStatus`, `indexingStatus`,
   …). Revisit only if a customer asks; they fail loudly with honest states.
 
-## ✅ Completed (2026-06-27 session and prior)
+## ✅ Completed (2026-12-06 session and prior)
 
+- [x] **Silent 103/103-route dashboard breakage root-caused and fixed** —
+  three stacked causes: dual-brand `_start_prod.bat` raced a wrong-dir server
+  for :7779; watchdog health was HTTP-shallow (200 shell passed while all
+  assets 404'd); the merge-back never populated the baked-in
+  `.next-build-locked-<id>/static` root (and Next allowlists static AT BOOT,
+  so post-boot files 404 until restart). Fixes: canonical-only launcher +
+  deep asset health with transient guard (51bbed6ded) + build step 5
+  populating the embedded static root and reaping stale embedded dirs
+  (2e45d86471). QA sweep 103/103 findings → **2/103** (both honest 401s).
+- [x] **`plans/view.tsx` import-splice excised** (348c93cce5) — tsc 0 errors,
+  vitest 171/171 after fix.
+- [x] **Stray `hyperporn/.memdb` relocated** to its home project (it was the
+  only copy of that memory).
 - [x] **`.memdb` contract fix** — kernel `memdb_note.go` append-restore
   (destructive truncate bug) + extension `project`/`category` passthrough;
   kernel 1.0.95 built via sanctioned generator and deployed.

@@ -2518,3 +2518,65 @@ harmless).
 Survival rule: a missing object referenced by LIVE trees = `git hash-object -w`
 from disk; a missing object referenced only by UNPUSHED trees = scoped
 filter-branch on `remote/main..main`; never rewrite shared history for this.
+
+---
+
+## 2026-12-06 — Dual-Agent E2E Audit + Silent Dashboard Breakage (v1.0.97–1.0.99)
+
+### The big one: 103/103 routes were silently broken
+CDP QA sweep found EVERY route with console 404s while `curl /` returned 200 —
+the dashboard looked "up" to every shallow probe. Three stacked root causes:
+
+1. `apps/web/_start_prod.bat` still had dual-brand leftovers (cd to sibling
+   `hypernexus`/`tormentnexus` workspaces + a SECOND `start` with the `>nul`
+   anti-pattern). The second start raced the canonical server for :7779; when
+   canonical `server.js` was mid-merge (`MODULE_NOT_FOUND` in `_dash.err`,
+   45KB of silent failures), a wrong-dir server won the port.
+2. Watchdog `Test-DashboardHealth` was HTTP-status-shallow. Now it parses one
+   hashed `/_next/static` ref from the live HTML and requires it to load
+   (double-probed 8s apart to tolerate build merge-back windows).
+3. The merged `server.js` has its build-time distDir BAKED IN
+   (`./.next-build-locked-<id>`), serving `/_next/static` from
+   `standalone/apps/web/<thatName>/static` — which the merge never populated
+   (standalone tree brings `server/`, not that `static/`). CRITICAL MECHANISM:
+   `next/dist/server/lib/router-utils/filesystem.js` enumerates the static
+   folder into `nextStaticFolderItems` **at boot** — files added after boot
+   404 until restart (this made manual copies look like failures).
+
+Fixes committed: `348c93cce5` (plans/view.tsx splice), `51bbed6ded`
+(launcher + deep health), `2e45d86471` (build step 5: populate embedded
+static root + reap stale embedded dirs). QA sweep: 103/103 → **2/103** (both
+honest 401s on protected endpoints). tsc 0 errors, vitest 171/171.
+
+### Concurrent-lane hazards (documented pattern)
+A racing checkout reverted the watchdog edit within ~30s of landing (before
+the recycled task could load it); an earlier lane commit (`6198a349ef`)
+spliced duplicate imports into `plans/view.tsx` — its "0 duplicate decls"
+gate missed duplicate IMPORTS. Rules: commit immediately after edits; merge
+gates must check duplicate imports too; expect file stomps during build waves.
+
+### Dual-agent audit (Edge CDP :9222 + Muse.ai HyperNexus side chat)
+- Muse chat used: `muse.ai/thread/8f3e8782…` (HyperNexus side chat — NOT
+  Main chat; verified context before posting via `agent-browser --cdp 9222`).
+- **P0 (Muse, external)**: `hypernexus.site/dashboard` is an unauthenticated
+  ancient console (kernel v1.0.11 UI) exposing billing data + a live SSE
+  token — treat the token as compromised and rotate. Relayed to Robert by
+  Muse directly. Mitigation needs the SSH-blocked server or host-level auth.
+- Production funnel is dead end-to-end (trial/signup/checkout no-ops;
+  `/auth/*` targets 404), `cloud.hypernexus.site` serves no dashboard,
+  `demo.hypernexus.site` 502, and marketing copy contradicts itself across
+  site/README/docs (pricing ×4, versions ×3, MCP counts ×3, entity names ×3).
+  Full fix queue is in TODO.md (2026-12-06 section).
+- Muse honesty note: its browser has NO DevTools console/network capture and
+  said so instead of faking it; the local CDP rig covered §§2–3 instead
+  (finding only the two honest 401s locally).
+- Multi-model consensus (Gemini/ChatGPT via Muse) dispatched
+  [CONSENSUS-2026-12-06]; response pending at handoff time.
+
+### Also this session
+- `hyperporn/.memdb` (misplaced project memory, only copy) relocated to its
+  home project `workspace/hyperporn/.memdb`.
+- `npx vitest` shim is broken box-wide (workspace `.pnpm` store moved); use
+  `pnpm --filter @hypernexus/web exec vitest run` (canonical, 171/171 green).
+- GitLab remote still quota-blocked (101 LFS objects); GitHub is source of
+  truth and up to date through `2e45d86471`.
