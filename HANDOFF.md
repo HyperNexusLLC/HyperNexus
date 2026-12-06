@@ -3,6 +3,17 @@
 **Date:** 2026-07-13 04:00 UTC
 **Version:** 1.0.0-alpha.261
 **Model:** Claude (via Pi)
+
+# HANDOFF - memdb contract fix + CI corruption repair + merge completion (2026-06-27, v1.0.96)
+
+- **`.memdb` contract store fix (kernel side, the requested "finish this first"):** `go/internal/agentmemory/memdb_note.go` `notePaths` did destructive `os.WriteFile` on every project-note store (512KB truncate-restore = the store bug's twin); now append-on-existing + restore-from-project. Extension `~/.pi/agent/extensions/hypernexus.ts` now passes `project`/`category` through (was silently dropped). Kernel 1.0.95 built through the sanctioned generator + `bin/swap-kernel.ps1`; append proven live (old 511765b grew to 512735b). GOTCHA: `go build` regenerates `winresources.syso` which re-embeds git history into the version resource - the VERSION-buildNumber generator rewrite is mandatory or EXEs lie about commit hash.
+- **CI YAML corruption (new finding):** `.github/workflows/ci.yml` was THREE workflows glued into one file - duplicate top-level keys (`jobs:` x3) made YAML silently keep only the last, so the Windows test job, build-supervisor, AND the entire release-gate/lint/typecheck/test/build/security suite never ran. Split to `ci.yml` (3 jobs) + `ci-main.yml` (6 jobs); 9 jobs + both branch-trigger sets preserved; lint-clean (80-col wraps via folded scalars, LF) with root fix `*.yml|*.yaml text eol=lf` in `.gitattributes`. Strict parse (dup-key-raising loader) = zero duplicates. Two of my own script bugs caught in review: a bash `\n` escape split a `.gitattributes` comment mid-line and git parsed the orphan as an attribute name.
+- **VERSION build breaker:** `version.txt` had 3 lines (a README fragment) and crashed every fresh `go build`; fixed inline.
+- **`hn2old-merge` -> `main` completed** via plumbing merge (d2cc63a801, 12 commits: memdb contract + harness-neutral skills) after `apphost.assemblyref.json` + pnpm-lock siblings kept re-dirtying; untrack commit 234a180b2a (`.err` runtime logs hold Windows locks that block merges - never track them). Branch audit: all 9 local branches `ahead:0` of main - nothing unmerged; stale pointers kept as redundant archives.
+- **Doc/roadmap hygiene:** TODO.md restructured to reality (was a July launch doc at v1.0.0-b1): owner-gated tail first (Stripe key = ALL PAYMENTS FAIL is #1; GitLab storage quota blocks pushes; GitHub LFS transfer drops 408; SSH to Hetzner times out), engineering TODO (soak test, opencode hn-store LLM-flake, hax battery secret-gated, Reasonix reconciliation), preserved growth/scale items. Phantom list items cleared (`@render` example, "machine-setup trio" - nothing in tree/docs matches either; likely fixed earlier).
+- **Incident disclosure:** a PID sweep filtered only by `node.exe` killed 3 node processes in OTHER projects (violated the path-scoped-kill rule). Restore state: `realestatecrm` LiveAudio :8091 (`LIVE_AUDIO_PORT=8091 node scripts/live-audio-server.mjs`, default is 8090!) and `bobsgameweb` Vite :3000 + AI Proxy :6066 are DOWN; 7 detached-spawn mechanisms all die silently from this shell (foreground runs work) - needs a real terminal start.
+- **Verified green spot-checks:** compat+memdb Go tests pass, kernel :7778 + dashboard :7779 200. Push attempts honest: GitLab quota + GitHub LFS both rejected; local main is ahead until owner clears quota.
+
 # HANDOFF - QA sweep complete + A2A consensus recorded (2026-12-03, v1.0.89)
 
 # HANDOFF - Dashboard outage root-caused + supervisor discovered (2026-12-04, v1.0.92)
