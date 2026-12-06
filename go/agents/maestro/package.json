@@ -246,7 +246,6 @@
     "rehype-slug": "^6.0.0",
     "remark-frontmatter": "^5.0.0",
     "remark-gfm": "^4.0.1",
-    "ws": "^8.16.0"
     "ws": "^8.21.1"
   },
   "devDependencies": {

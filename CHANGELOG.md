@@ -62,6 +62,22 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
   previously a burst of unique inputs pinned every payload forever. Regression
   tests: `trpc_cache_test.go` (2). Also verified the previously suspected
   `audit.query`/`mcp.getToolSchema` input-forwarding bugs were already fixed.
+- **Version governance (2026-12-06)** — `VERSION` is the single source: bumped
+  to **1.0.101** and synced across 41 manifests (root was stale at 1.0.70;
+  commit messages had drifted ahead — they now reference the file's value).
+  Kernel built + swapped via the sanctioned `swap-kernel.ps1`; live-verified
+  on :7778 at 1.0.101.
+- **Two racing-lane merge splices repaired (2026-12-06)** —
+  `apps/nexus-extension/packages/hmr/package.json` and
+  `go/agents/maestro/package.json` each carried a concatenated devDeps block
+  (duplicate `rollup`/`ts-node`/`ws` and `ws` keys) with a comma lost at the
+  splice point → invalid JSON that broke `sync-versions.mjs` and any parser.
+  Kept the newer of each duplicated key. Sweep: 593 package.json files parse.
+- **Watchdog CWD fix (2026-12-06)** — the kernel inherited `system32` as its
+  working directory (scheduled-task default), misresolving every relative path
+  (crash log landed in system32; memdb import path doubled). `Start-Process`
+  now sets `-WorkingDirectory` to the repo root. Exposed by the newly active
+  stderr capture — the observability fix paid for itself on day one.
 
 ## [1.0.89] - 2026-12-01
 

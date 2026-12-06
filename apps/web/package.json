@@ -1,8 +1,6 @@
 {
   "name": "@hypernexus/web",
-  "version": "1.0.95",
-  "version": "1.0.89",
-  "version": "1.0.70",
+  "version": "1.0.101",
   "private": true,
   "scripts": {
     "dev": "node ./scripts/dev.mjs",
@@ -63,7 +61,6 @@
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/bcrypt": "^6.0.0",
-    "@types/node": "^20",
     "@types/pg": "^8.21.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",

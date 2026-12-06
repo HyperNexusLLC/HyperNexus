@@ -91,7 +91,15 @@ function Start-Kernel {
     # including the loud '[systray] UNAVAILABLE' observability line that the
     # v1.0.90 fix added precisely because silent failures lie. Crash panics
     # and bind-refusal reasons were equally invisible.
+    # -WorkingDirectory (2026-12-06): the kernel inherited the scheduled
+    # task's default CWD (C:\WINDOWS\system32), silently misresolving EVERY
+    # relative path - the first stderr capture showed crash fatals registering
+    # at system32\.hypernexus\kernel-crash.log and memories importing from a
+    # doubled HyperNexus\HyperNexus\.memdb segment. Anchor the kernel to the
+    # repo root (derived from the binary's own location, so the script stays
+    # movable). Kernel-side absolute-path hardening is TODO (defense in depth).
     Start-Process -FilePath $KernelPath -ArgumentList "serve" -WindowStyle Hidden `
+        -WorkingDirectory (Split-Path -Parent (Split-Path -Parent $KernelPath)) `
         -RedirectStandardOutput (Join-Path $script:LogDir "kernel-serve.log") `
         -RedirectStandardError (Join-Path $script:LogDir "kernel-serve.err.log")
 

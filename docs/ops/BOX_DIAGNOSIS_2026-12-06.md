@@ -47,14 +47,30 @@ User-owned apps (Everything, Tabby, WSL) are left alone.
    `Get-ScheduledTaskInfo -TaskName HyperNexus-KernelWatchdog` LastTaskResult +
    the task's own event-log entries.
 
-## Kernel observability fix — pending effect
+## Kernel observability fix — VERIFIED ACTIVE (2026-12-06 evening)
 
-`kernel-serve.log` exists (166 lines) but **`kernel-serve.err.log` is absent**:
-the v1.0.100 stderr-redirect is in `kernel-watchdog.ps1`, while the running
-kernel predates it (up 85,299 s ≈ 23.7 h at probe time). The fix produces its
-first stderr capture at the next kernel restart — then systray/panic messages
-become visible. **Verification step:** after the next restart, confirm the err
-log exists (even empty is fine — it proves the pipe).
+Correcting the earlier note: the stderr-redirect activates at the next
+**watchdog task restart** (PowerShell loads the .ps1 at task start), not at the
+next kernel restart. Executed and verified: `Stop-ScheduledTask` +
+`Start-ScheduledTask` on `HyperNexus-KernelWatchdog`, then one clean kernel
+bounce — `kernel-serve.log` (950 B) + `kernel-serve.err.log` (628 B) now exist,
+stamped 18:29–18:30. The pipes work: stdout shows ProjectDB/CatalogSync/
+SessionImport import lines; stderr shows CrashCapture registration, license
+state, stale-lock self-heal and the listen banner. **Systray**: no `[systray]`
+lines in the capture = clean init (the loud `UNAVAILABLE` line would appear on
+failure).
+
+### Two path bugs the new logs exposed immediately (root cause found)
+
+1. `[CrashCapture] kernel fatals -> C:\WINDOWS\system32\.hypernexus\kernel-crash.log`
+2. `[ProjectDB] Imported 1 memories from ...\HyperNexus\HyperNexus\.memdb`
+   (doubled segment)
+
+Root cause: the watchdog's `Start-Process` sets no `-WorkingDirectory`, so the
+kernel inherits the scheduled task's default CWD (`system32`) and every
+RELATIVE path resolves wrong. Fix applied to `scripts/kernel-watchdog.ps1`
+(`-WorkingDirectory` = repo root derived from `$KernelPath`); kernel-side
+absolute-path hardening queued as a TODO (defense in depth).
 
 ## Services at probe time
 

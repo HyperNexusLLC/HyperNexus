@@ -1,8 +1,6 @@
 {
   "name": "@hypernexus/browser-extension-pkg",
-  "version": "1.0.95",
-  "version": "1.0.89",
-  "version": "1.0.70",
+  "version": "1.0.101",
   "description": "hypernexus Browser Extension for Hub Connectivity",
   "scripts": {
     "build": "echo \"stub package\"",
