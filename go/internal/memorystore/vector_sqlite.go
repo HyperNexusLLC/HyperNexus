@@ -1784,9 +1784,9 @@ func (s *VectorStore) MigrateScratchpadToL2(ctx context.Context) (int, error) {
 func (s *VectorStore) ReEmbedAll(ctx context.Context) (int, int, int) {
 	s.mu.Lock()
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT v.id, l.content, LENGTH(v.embedding) as emb_len
-		FROM vec_l2_vault v
-		JOIN l2_vault l ON l.id = v.id
+		SELECT l.id, l.content, COALESCE(LENGTH(v.embedding), 0) as emb_len
+		FROM l2_vault l
+		LEFT JOIN vec_l2_vault v ON v.id = l.id
 		WHERE l.content != ''
 	`)
 	s.mu.Unlock()
@@ -1825,7 +1825,7 @@ func (s *VectorStore) ReEmbedAll(ctx context.Context) (int, int, int) {
 
 		s.mu.Lock()
 		_, err := s.db.ExecContext(ctx, `
-			UPDATE vec_l2_vault SET embedding = ? WHERE id = ?
+			INSERT OR REPLACE INTO vec_l2_vault (embedding, id) VALUES (?, ?)
 		`, encodeVec(vec), t.ID)
 		s.mu.Unlock()
 

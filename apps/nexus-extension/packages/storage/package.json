@@ -1,6 +1,6 @@
 {
   "name": "@extension/storage",
-  "version": "1.0.104",
+  "version": "1.0.105",
   "description": "chrome extension - storage",
   "type": "module",
   "private": true,

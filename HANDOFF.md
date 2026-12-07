@@ -1,3 +1,21 @@
+# Session handoff — v1.0.105: ReEmbedAll blind-spot fix (2026-12-07)
+
+## Done
+1. **Found + fixed a real data-integrity bug**: `ReEmbedAll` scanned `FROM vec_l2_vault v JOIN l2_vault l` — rows that never got a vector row were invisible to the healing tool, and the write path (`UPDATE`) could not create them. Fixed to `l2_vault LEFT JOIN vec_l2_vault` + `INSERT OR REPLACE`. Verified live: `updated: 175, errors: 0`; the 371-row gap closed to ~11.
+2. **v1.0.105**: bumped, synced (41 manifests), built (size-identical by PE alignment — verify by binary grep or the health `version` field, not size), swapped with `-Start`, verified live.
+3. **Corrected my own wrong TODO note**: `swap-kernel.ps1 -Start` exists and works; the "restart trap" was a call-site flag omission. `restart-watchdog.ps1` still doesn't hold.
+
+## Gotchas learned
+- Two builds can share a byte size (PE alignment absorbs small string changes) — verify binaries by content grep (`grep -c "<new string>" bin/...`) or the live `version` field, never by size alone.
+- A curl POST to `/api/memory/re-embed` can outlive the client: the handler keeps healing after curl's timeout, and the response body is lost. Give it 240s+ or check `stats.storeRows` trend instead of the body.
+- Full web vitest suite times out (>400s); use targeted runs (`node node_modules/vitest/vitest.mjs run <path>`).
+- Vault counts are a moving target (live archiver/retention churn) — measure gaps with back-to-back samples, not single reads.
+
+## Next
+- Inspect the ~11 residual no-vector rows (query in TODO) to classify them.
+- Find the hanging test file blocking the full vitest suite.
+- Owner-gated P0s unchanged (unauth console, SSE/Stripe rotation, billing 502, Hetzner timer, $200 founding call).
+
 # Session handoff — v1.0.104 built, swapped, verified (2026-12-07)
 
 ## Done

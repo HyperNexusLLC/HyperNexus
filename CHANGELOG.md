@@ -70,7 +70,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   identical payloads back-to-back) and cache-hit accounting. Read-only
   against the live kernel; run via the `HyperNexus-Soak` scheduled task.
 
-## [1.0.104] - 2026-12-07
+## [1.0.105] - 2026-12-07
+
+### Fixed
+- **`ReEmbedAll` could not see the rows it exists to heal**: the scan drove `FROM vec_l2_vault v JOIN l2_vault l` (INNER JOIN from the vector table), so vault rows that never got a vector row (failed embeds during the dead-pipeline era) were invisible; the write path was a plain `UPDATE`, which could never create a missing row. Now scans `FROM l2_vault l LEFT JOIN vec_l2_vault v` with `COALESCE(LENGTH(v.embedding), 0)` and writes `INSERT OR REPLACE INTO vec_l2_vault (embedding, id)` (same (?, ?) arg order as the old UPDATE).
+- Verified live: sweep healed the backlog (`updated: 175, errors: 0`, 95s); the embedding gap the honesty fields exposed (371 rows) closed to ~11 (remainder = honest embed skips + live vault churn).
+
+### Notes
+- `bin/swap-kernel.ps1` has a `-Start` switch that starts the kernel after the swap — the earlier "restart trap" was a call-site omission of the flag, not a missing feature. Use `swap-kernel.ps1 -Start`.
+- Full web vitest suite (all files) timed out past 400s in this environment; targeted suites (metrics: 6 files / 24 tests) run green in 1.7s via `node node_modules/vitest/vitest.mjs run <path>`. Tracked for investigation.
+
+
 
 ### Added
 - **Vector-cache boot pre-warm** (`VectorStore.Warm`, called at server start in a background goroutine): the first semantic query after boot no longer pays the multi-second lazy matrix load (39k+ rows) on top of model warm-up — the cause of the addon's `HTTP 0 ... Retry` cold-start timeouts.
