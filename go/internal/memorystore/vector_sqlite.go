@@ -754,10 +754,34 @@ func (s *VectorStore) VecCacheTelemetry() map[string]any {
 		"misses": s.vecCacheMisses.Load(),
 		"loads":  s.vecCacheLoads.Load(),
 	}
+	// storeRows = embedded rows on disk (vec_l2_vault); vaultRows = total L2
+	// records. The honest counterparts to "rows" (matrix rows in memory): the
+	// 2026-12-07 diagnosis found "rows: 0" displayed next to 39,855 stored
+	// vectors — cache state must never masquerade as store size.
+	var storeRows, vaultRows int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM vec_l2_vault`).Scan(&storeRows); err != nil {
+		storeRows = -1 // unknown — honest, never a fake zero
+	}
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM l2_vault`).Scan(&vaultRows); err != nil {
+		vaultRows = -1
+	}
+	out["storeRows"] = storeRows
+	out["vaultRows"] = vaultRows
 	if loaded && !loadedAt.IsZero() {
 		out["loadedAt"] = loadedAt.UTC().Format(time.RFC3339)
 	}
 	return out
+}
+
+// Warm pre-loads the in-memory vector matrix so the first user query after
+// boot does not pay the multi-second lazy load (2026-12-07: the first semantic
+// query loaded 39k+ rows and tripped the addon's ~8s timeout — "HTTP 0 ...
+// Retry"). Holds the store mutex the loader's contract requires (see
+// ensureVecCacheLocked: "caller holds s.mu"); safe alongside live queries.
+func (s *VectorStore) Warm(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ensureVecCacheLocked(ctx)
 }
 
 func (s *VectorStore) SemanticSearch(ctx context.Context, query string, limit int) ([]controlplane.L2VaultRecord, error) {

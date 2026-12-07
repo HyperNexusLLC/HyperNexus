@@ -55,6 +55,14 @@ export interface NormalizedKernelObservability {
         memoriesJson: NormalizedCacheCounter;
         embedCache: NormalizedCacheCounter;
         vecCache: NormalizedCacheCounter;
+        /** MiniLM embedder load state (2026-12-07: modelLoaded:false went unnoticed for weeks). */
+        embedModelLoaded: boolean;
+        /** Verbatim loader failure; empty when healthy — the WHY behind modelLoaded:false. */
+        embedError: string;
+        /** Embedded rows on disk (vec_l2_vault); null = unknown, never a fake 0. */
+        vecStoreRows: number | null;
+        /** Total L2 records (l2_vault); null = unknown. */
+        vecVaultRows: number | null;
     };
     totalTrackedRequests: number;
     totalTrackedErrors: number;
@@ -133,6 +141,9 @@ export const normalizeKernelObservability = (
 
     const available = Boolean(summary.ok === true || typeof summary.version === 'string' || routes.length > 0);
 
+    const embRec = asRecord(caches.embedCache);
+    const vecRec = asRecord(caches.vecCache);
+
     return {
         available,
         version: typeof summary.version === 'string' && summary.version.trim() ? summary.version.trim() : null,
@@ -167,6 +178,13 @@ export const normalizeKernelObservability = (
             memoriesJson: normalizeCacheCounter(caches.memoriesJson),
             embedCache: normalizeCacheCounter(caches.embedCache),
             vecCache: normalizeCacheCounter(caches.vecCache),
+            // 2026-12-07 honesty fields: embedder state + on-disk store rows
+            // must flow through. null = unknown, never a fake zero (the
+            // "39,855 stored vs 0 cached" misread that masked the dead pipeline).
+            embedModelLoaded: Boolean(embRec.modelLoaded),
+            embedError: typeof embRec.embedError === 'string' ? embRec.embedError : '',
+            vecStoreRows: asFiniteNumber(vecRec.storeRows),
+            vecVaultRows: asFiniteNumber(vecRec.vaultRows),
         },
         totalTrackedRequests: asNonNegativeNumber(latencyRoot.totalRequests, 0),
         totalTrackedErrors: asNonNegativeNumber(latencyRoot.totalErrors, 0),

@@ -63,6 +63,31 @@ export default function MetricsPage() {
     const [localStats, setLocalStats] = React.useState<unknown>(null);
     const [obsSummary, setObsSummary] = React.useState<unknown>(null);
     const [obsLatency, setObsLatency] = React.useState<unknown>(null);
+    // Re-index control state (2026-12-07): the /api/memory/re-embed route
+    // existed for months with zero UI wiring - Section 5 gap. note carries the
+    // last run result so the action is never a silent click.
+    const [reindexState, setReindexState] = React.useState<{ busy: boolean; note: string }>({ busy: false, note: '' });
+    const reindexVectors = async () => {
+        setReindexState({ busy: true, note: '' });
+        try {
+            const res = await fetch('/api/go/api/memory/re-embed', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ limit: 100000 }),
+            });
+            const body = (await res.json().catch(() => null)) as { updated?: number; skipped?: number; errors?: number } | null;
+            if (!res.ok || !body) {
+                setReindexState({ busy: false, note: `Re-index failed (HTTP ${res.status})` });
+                return;
+            }
+            setReindexState({
+                busy: false,
+                note: `Re-index done: ${body.updated ?? 0} updated, ${body.skipped ?? 0} skipped, ${body.errors ?? 0} errors`,
+            });
+        } catch (e) {
+            setReindexState({ busy: false, note: `Re-index failed: ${e instanceof Error ? e.message : 'network error'}` });
+        }
+    };
 
     React.useEffect(() => {
         let cancelled = false;
@@ -183,6 +208,43 @@ export default function MetricsPage() {
                                 kernelObs.caches.embedCache.misses,
                             )}
                         </div>
+                        <div
+                            className="text-xs mt-2"
+                            title="MiniLM all-MiniLM-L6-v2 embedder state. When Off with an error, semantic search silently degrades to FTS-only ranking."
+                        >
+                            Embedder:{' '}
+                            <span className={kernelObs.caches.embedModelLoaded ? 'text-green-600' : 'text-red-600'}>
+                                {kernelObs.caches.embedModelLoaded ? 'Loaded' : 'Off'}
+                            </span>
+                            {kernelObs.caches.embedError ? (
+                                <span className="text-red-600 ml-1" title={kernelObs.caches.embedError}>
+                                    (hover for error)
+                                </span>
+                            ) : null}
+                        </div>
+                        <div className="text-xs text-muted-foreground mt-1">
+                            Store:{' '}
+                            {kernelObs.caches.vecVaultRows !== null
+                                ? kernelObs.caches.vecVaultRows.toLocaleString()
+                                : '?'}{' '}
+                            records,{' '}
+                            {kernelObs.caches.vecStoreRows !== null
+                                ? kernelObs.caches.vecStoreRows.toLocaleString()
+                                : '?'}{' '}
+                            embedded, {kernelObs.caches.vecCache.entries.toLocaleString()} cached
+                        </div>
+                        <button
+                            type="button"
+                            onClick={reindexVectors}
+                            disabled={reindexState.busy}
+                            className="mt-2 rounded border px-2 py-1 text-xs hover:bg-accent disabled:opacity-50"
+                            title="POST /api/memory/re-embed: rebuilds missing or stale embedding rows over the L2 vault (idempotent - rows with a valid vector are skipped). Use after an embedder fix or model change."
+                        >
+                            {reindexState.busy ? 'Re-indexing...' : 'Re-index vectors'}
+                        </button>
+                        {reindexState.note ? (
+                            <div className="text-xs text-muted-foreground mt-1">{reindexState.note}</div>
+                        ) : null}
                     </div>
                 </div>
             )}

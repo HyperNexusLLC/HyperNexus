@@ -1,3 +1,24 @@
+# Session handoff — cold-start hardening + re-index UI (2026-12-07, post-v1.0.103)
+
+## Done this session
+1. **`VectorStore.Warm(ctx)`** added (`go/internal/memorystore/vector_sqlite.go`): pre-loads the in-memory vector matrix under the store mutex (`s.mu` per `ensureVecCacheLocked`'s contract). Called at boot in a background goroutine (`go/internal/httpapi/server.go`, nil-guarded — `NewVectorStore`'s error is swallowed upstream). Fixes the cold-start timeout class (`HTTP 0 ... Retry`) where the first semantic query paid the 39k-row lazy load + model warm-up past the addon's 8s budget.
+2. **Honest telemetry**: `VecCacheTelemetry()` now emits `storeRows` (`vec_l2_vault`) + `vaultRows` (`l2_vault`) alongside `rows` (matrix); unknown = `-1`. Flows automatically to all three stats surfaces (agent_memory_local, compat_routes, system_overview).
+3. **Re-index UI** (`apps/web/src/app/dashboard/metrics/`): embedder status chip (Loaded/Off + `embedError` tooltip), store/embedded/cached counts, "Re-index vectors" button → `POST /api/memory/re-embed` with busy state + result note. Normalizer carries `embedModelLoaded`/`embedError`/`vecStoreRows`/`vecVaultRows` (null = unknown). `tsc --noEmit` = 0 errors.
+4. **Test**: `go/internal/memorystore/vector_warm_test.go` — Warm idempotence + telemetry honesty + `Type` (memory_type) CHECK-constraint fixture. Full memorystore suite green (11.5s). `scripts/cdp-interactive-qa.cjs` (Phase-3 QA harness) committed here.
+
+## Known state / caveats
+- **Kernel binary still 1.0.103**: the Warm/telemetry code is committed but NOT yet built into the running binary. Next session: `VERSION` → 1.0.104, `node scripts/sync-versions.mjs`, `node scripts/build-kernel.mjs --output bin/hypernexus-new.exe`, `bin/swap-kernel.ps1`, then **cold-start verify** (restart → immediate vector query must not timeout) + stats check (`storeRows`/`vaultRows` present).
+- **vitest broken for apps/web** (MODULE_NOT_FOUND — hoisted to root after lane churn). `tsc` + Go tests are the current verification for the web changes. See TODO P3.
+- **Addon retry** (TODO P3) still pending: `vector_search` single-attempt ~8s timeout.
+- **RLS-003 stale-state findings** (mirrorView/swarm/observatory) verified **stale/unreproducible**: the flagged paths were lane mid-flight state; `MirrorView.tsx` (now `components/MirrorView.tsx`) has 0 matches for the flagged tokens. The lane churn also swept the turn-start uncommitted web modifications; reflog shows only our own commits.
+- Dashboard file layout shifted (mirrors/observatory views moved/renamed by concurrent lanes) — re-verify paths before editing web views.
+
+## Resume recipe
+1. Build + swap 1.0.104 (above), verify cold-start vector query + `/api/memory/stats` honesty fields.
+2. Addon retry patch (`addons/pi/hypernexus.ts` + `~/.pi/agent/extensions/hypernexus.ts`).
+3. Recover vitest, run full suite + the metrics test.
+4. Owner-gated P0s unchanged: unauth console containment, SSE/Stripe rotation, billing 502 (PM2 sidecar + rotated key env), Hetzner deploy timer, $200 founding call.
+
 # HANDOFF.md — Executive Protocol R22
 
 **Date:** 2026-07-13 04:00 UTC

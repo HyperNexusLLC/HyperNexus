@@ -105,6 +105,12 @@ describe('metrics page normalizers', () => {
     expect(obs.available).toBe(false);
     expect(obs.caches.memoriesJson.hitRatePct).toBeNull();
     expect(obs.routes).toEqual([]);
+    // 2026-12-07 honesty fields: missing embedder state is false/'' and
+    // missing store counts are null - unknown, never a fake zero.
+    expect(obs.caches.embedModelLoaded).toBe(false);
+    expect(obs.caches.embedError).toBe('');
+    expect(obs.caches.vecStoreRows).toBeNull();
+    expect(obs.caches.vecVaultRows).toBeNull();
   });
 
   it('normalizes nested Go RepoGraph stats (ready + stats.totalFiles/totalFunctions/totalTypes/totalEdges)', () => {

@@ -718,6 +718,21 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 	server.memoryArchiver = memorystore.NewMemoryArchiver(cfg.WorkspaceRoot, memoryVS)
 	server.importCache = newImportScanCache()
 
+	// Pre-warm the vector matrix in the background at boot: the first semantic
+	// query otherwise pays the multi-second lazy load (39k+ rows) on top of
+	// model warm-up and trips the addon's ~8s timeout (2026-12-07 cold-start
+	// fix). Non-fatal on failure — queries lazy-load exactly as before. The
+	// nil guard matters: NewVectorStore's error is swallowed upstream.
+	if memoryVS != nil {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			if err := memoryVS.Warm(ctx); err != nil {
+				log.Printf("[VectorStore] boot warm-up failed (queries will lazy-load): %v", err)
+			}
+		}()
+	}
+
 	// Initialize Gossip and UDP Discovery
 	nodeID := server.mesh.LocalNodeID()
 	discovery := mesh.NewDiscoveryService(nodeID, cfg.Port, []string{"memory-status", "gossip-sync"}, mesh.DefaultDiscoveryConfig())
