@@ -121,7 +121,7 @@ func run(args []string) int {
 		log.Printf("First run detected - running installation...")
 		cmdInstall(nil)
 	}
-	
+
 	command := "serve"
 	if len(args) > 0 {
 		if strings.HasPrefix(args[0], "hypernexus://") {
@@ -170,21 +170,21 @@ func cmdRegisterProtocol(args []string) int {
 
 func cmdInstall(args []string) int {
 	log.Printf("Installing HyperNexus...")
-	
+
 	// Get the path to the current executable
 	exePath, err := os.Executable()
 	if err != nil {
 		log.Printf("[ERROR] failed to get executable path: %v", err)
 		return 1
 	}
-	
+
 	// Resolve any symlinks
 	exePath, err = filepath.EvalSymlinks(exePath)
 	if err != nil {
 		log.Printf("[ERROR] failed to resolve symlinks: %v", err)
 		return 1
 	}
-	
+
 	// Inject MCP config into Claude Desktop
 	log.Printf("Configuring Claude Desktop...")
 	if err := adapters.InjectMCPIntoClaudeDesktop(exePath); err != nil {
@@ -192,7 +192,7 @@ func cmdInstall(args []string) int {
 	} else {
 		log.Printf("✓ Claude Desktop configured with HyperNexus MCP server")
 	}
-	
+
 	// Install Claude Desktop extension
 	log.Printf("Installing Claude Desktop extension...")
 	if err := adapters.InstallClaudeDesktopExtension(); err != nil {
@@ -200,16 +200,16 @@ func cmdInstall(args []string) int {
 	} else {
 		log.Printf("✓ Claude Desktop extension installed")
 	}
-	
+
 	// Create config directory
 	configDir := filepath.Join(os.Getenv("USERPROFILE"), ".hypernexus")
 	if _, err := os.Stat(configDir); os.IsNotExist(err) {
 		os.MkdirAll(configDir, 0755)
 	}
-	
+
 	// Mark as installed
 	markInstalled()
-	
+
 	log.Printf("\nInstallation complete!")
 	log.Printf("Please restart Claude Desktop to load the HyperNexus MCP server.")
 	return 0
@@ -222,13 +222,13 @@ func isFirstRun() bool {
 	if _, err := os.Stat(configDir); os.IsNotExist(err) {
 		return true
 	}
-	
+
 	// Check for installed marker file
 	markerFile := filepath.Join(configDir, ".installed")
 	if _, err := os.Stat(markerFile); os.IsNotExist(err) {
 		return true
 	}
-	
+
 	return false
 }
 
