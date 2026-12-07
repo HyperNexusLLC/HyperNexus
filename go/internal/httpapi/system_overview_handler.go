@@ -47,6 +47,7 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 			"hits":        embHits,
 			"misses":      embMisses,
 			"modelLoaded": memorystore.EmbedderAvailable(),
+			"embedError":  memorystore.EmbedderError(),
 		},
 	}
 	if s.memoryReactor != nil && s.memoryReactor.VectorStore() != nil {

@@ -221,3 +221,6 @@ Verified the parked "slices 3–9 push" item is superseded; nothing is pending o
 - [ ] P2: cloud_index_b.html 300-line animate loop scope review before that variant ships
 - [ ] P2: reconcile unattributed deletion of hypernexus_ultimate_agent.mp4 in marketing_agent tree (left untouched)
 - [ ] Collect Muse.ai external-browser sweep report when it lands (task re-sent after "Delivery not confirmed")
+- [ ] P2: pre-warm vector cache at kernel startup (or raise the addon vector_search timeout) — first semantic query after boot loads 39,855 rows and trips the addon's ~8s timeout ("HTTP 0 ... Retry"; retry succeeds)
+- [ ] P2: surface a "Re-index vectors" control in the dashboard memory panel — backend /api/memory/re-embed exists (server.go:1914) but has no UI (Section 5 wiring gap)
+- [ ] P2: stats honesty — vecCache.rows reads like store size but reports cache rows (store has 39,855 rows; cache shows 0) — rename or report both

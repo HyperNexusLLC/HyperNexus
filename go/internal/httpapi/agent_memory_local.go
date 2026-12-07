@@ -870,6 +870,7 @@ func (s *Server) localCompactAgentMemories(pruneNoise bool) (map[string]any, err
 		"rewrote":             rewrote,
 	}, nil
 }
+
 // localAgentMemoryEntryInput is one entry for the batch writer below.
 type localAgentMemoryEntryInput struct {
 	Content  string
@@ -1003,6 +1004,7 @@ func (s *Server) localAgentMemoryStatsCompact() (map[string]any, error) {
 			"hits":        embHits,
 			"misses":      embMisses,
 			"modelLoaded": memorystore.EmbedderAvailable(),
+			"embedError":  memorystore.EmbedderError(),
 		},
 	}
 	if s.memoryReactor != nil && s.memoryReactor.VectorStore() != nil {

@@ -660,6 +660,7 @@ func (s *Server) handleObservabilitySummary(w http.ResponseWriter, r *http.Reque
 			"hits":        embHits,
 			"misses":      embMisses,
 			"modelLoaded": memorystore.EmbedderAvailable(),
+			"embedError":  memorystore.EmbedderError(),
 		},
 	}
 	if s.memoryReactor != nil && s.memoryReactor.VectorStore() != nil {

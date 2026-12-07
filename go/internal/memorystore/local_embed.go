@@ -6,15 +6,12 @@ import (
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/knights-analytics/hugot"
-	"github.com/knights-analytics/hugot/options"
 	"github.com/knights-analytics/hugot/pipelines"
 )
 
@@ -143,6 +140,19 @@ func EmbedderAvailable() bool {
 	return ensureLocalEmbedder() == nil && localEmbedPipe != nil
 }
 
+// EmbedderError returns the loader's cached failure VERBATIM ("" when the
+// embedder loaded fine). 2026-12-07: the embedder died silently for days
+// behind a boolean flag — error states must be exposable, not just booleans.
+func EmbedderError() string {
+	_ = ensureLocalEmbedder()
+	localEmbedMu.Lock()
+	defer localEmbedMu.Unlock()
+	if localEmbedErr != nil {
+		return localEmbedErr.Error()
+	}
+	return ""
+}
+
 // ensureLocalEmbedder loads the bundled ONNX sentence-transformer once. The
 // first caller pays the model-load cost (and runs a warmup embed); later calls
 // are cheap. On any failure it records the error and callers fall back to
@@ -168,7 +178,13 @@ func ensureLocalEmbedder() error {
 		return localEmbedErr
 	}
 
-	session, err := hugot.NewGoSession(options.WithIntraOpNumThreads(embedIntraOpThreads()))
+	// hugot.NewGoSession is the pure-Go backend and rejects EVERY hugot option
+	// (WithIntraOpNumThreads & friends are ORT-backend-only). Passing the thread
+	// cap here made NewGoSession fail on every call — silently, behind a cached
+	// error — and killed the embed pipeline entirely (2026-12-07 root cause).
+	// The CPU-saturation cap the option was meant to provide is enforced by the
+	// bounded embed queue below instead.
+	session, err := hugot.NewGoSession()
 	if err != nil {
 		localEmbedErr = fmt.Errorf("hugot session: %w", err)
 		return localEmbedErr
@@ -193,21 +209,6 @@ func ensureLocalEmbedder() error {
 	localEmbedPipe = pipe
 	localEmbedSession = session
 	return nil
-}
-
-// embedIntraOpThreads caps ONNX intra-op parallelism so a backlog of
-// embeddings can never saturate every core and starve the HTTP server.
-// Override with HYPERNEXUS_EMBED_THREADS.
-func embedIntraOpThreads() int {
-	if v := os.Getenv("HYPERNEXUS_EMBED_THREADS"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			return n
-		}
-	}
-	if n := runtime.NumCPU(); n < 2 {
-		return 1
-	}
-	return 2
 }
 
 // ── Bounded embed queue ──────────────────────────────────────────────────────
