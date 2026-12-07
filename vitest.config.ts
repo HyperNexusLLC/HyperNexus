@@ -1,0 +1,27 @@
+import { defineConfig } from 'vitest/config';
+
+// Root-level vitest config (2026-12-07). Without it, `vitest run` from the
+// repo root sweeps archive/** and vendor/** third-party trees — thousands of
+// incompatible tests that fail on missing private packages and blow past the
+// 400s mark (the "hanging suite" mystery). Per-package runs use their own
+// configs; apps/web resolves its @/ path aliases in its own config, so the
+// authoritative web suite is:
+//     cd apps/web && node ../../node_modules/vitest/vitest.mjs run
+// (root `node node_modules/vitest/vitest.mjs run` lacks those aliases and
+// reports `Cannot find package '@/lib/...'` — a runner-config artifact, not a
+// code failure.)
+export default defineConfig({
+    test: {
+        // Setting exclude REPLACES vitest's defaults, so restate the common
+        // ones alongside the archive/vendor exclusions this file exists for.
+        exclude: [
+            '**/node_modules/**',
+            '**/dist/**',
+            '**/.next/**',
+            '**/.next-dev/**',
+            '**/.next-build/**',
+            '**/archive/**',
+            '**/vendor/**',
+        ],
+    },
+});

@@ -1,3 +1,20 @@
+# Session handoff — test-infra closure + gap classification (2026-12-07)
+
+## Done
+1. **"Hanging vitest suite" root-caused + closed**: root runs were sweeping `archive/**` + `vendor/**` third-party trees (missing private packages → 400s+). Added root `vitest.config.ts` with those excludes. Authoritative suite: `cd apps/web && node ../../node_modules/vitest/vitest.mjs run` → **171/171 green in 43s**.
+2. **`pnpm rebuild better-sqlite3` run** (native bindings were missing — the documented Node-24 rule). DB tooling (`node -e` with better-sqlite3) works again.
+3. **Residual no-vector rows classified**: 30 of 33 = empty/NULL-content rows (legitimately vector-less); remainder = churn. Closed as non-bug.
+
+## Gotchas learned
+- vitest path filters match SUBSTRINGS: `vitest run apps/web` also picks up `vendor/deepseek-harness/apps/web`. Scope by cwd, not filter.
+- Root-level vitest lacks apps/web's `@/` aliases — `Cannot find package '@/lib/...'` from a root run is a runner-config artifact; the same import passes `tsc` and the app's own suite.
+- This SQLite build lacks `LEFT()` — use `SUBSTR()`.
+- better-sqlite3's `require()` succeeds even with missing native bindings (lazy load at `new Database()`).
+
+## Next
+- Dashboard consolidation audit (directive Section 1) — the big remaining autonomous item.
+- Owner-gated P0s unchanged (unauth console, SSE/Stripe rotation, billing 502, Hetzner timer, $200 founding call).
+
 # Session handoff — v1.0.105: ReEmbedAll blind-spot fix (2026-12-07)
 
 ## Done
