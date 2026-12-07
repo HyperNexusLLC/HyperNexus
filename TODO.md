@@ -212,3 +212,12 @@ Verified the parked "slices 3–9 push" item is superseded; nothing is pending o
 3. The `tmp/sync-chunk-*` refs (3 slices × 2 remotes) stay as pushed backup scaffolding — cheap refs, left in place deliberately.
 
 **Root cause of the stale queue belief**: the plan ("chunks 3–9") predates the ratchet + Protocol #382 recovery approach that replaced it; no one struck the plan after the newer approach succeeded. Struck now.
+
+## 2026-12-07 — E2E audit pass (details: docs/qa/E2E_AUDIT_2026-12-06.md)
+- [x] Prod homepage getContext crash (#particle-canvas absent) — fixed + behaviorally verified (4 guards index.html, 4 same-class cloud_index_b.html)
+- [x] /dashboard 401 verified (P0 containment confirmed via CDP audit)
+- [x] Section 2 branch/stash/submodule reconciliation (pi-addon fix superseded by main's FTS routing; stashes classified; lumbros.me bumped)
+- [ ] P2: suppress logged-out 401 console noise on /account + /dashboard/account
+- [ ] P2: cloud_index_b.html 300-line animate loop scope review before that variant ships
+- [ ] P2: reconcile unattributed deletion of hypernexus_ultimate_agent.mp4 in marketing_agent tree (left untouched)
+- [ ] Collect Muse.ai external-browser sweep report when it lands (task re-sent after "Delivery not confirmed")
