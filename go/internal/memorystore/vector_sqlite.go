@@ -15,9 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	_ "github.com/glebarez/go-sqlite"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/ai"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/controlplane"
-	_ "github.com/glebarez/go-sqlite"
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/database"
 )

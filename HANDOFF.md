@@ -1,3 +1,22 @@
+# Session handoff — v1.0.104 built, swapped, verified (2026-12-07)
+
+## Done
+1. **v1.0.104 shipped**: VERSION + 41 manifests synced, kernel built (54,900,736 bytes), swapped via `bin/swap-kernel.ps1`, relaunched via `bin/restart-kernel.ps1`.
+2. **Cold-start fix VERIFIED live**: semantic query 3.0s with real results on a 14s-old boot (was: timeout > 8s, `HTTP 0 ... Retry`). Honesty fields live (`storeRows: 41010`, `vaultRows: 41379`, `embedError:""`, `modelLoaded:true`).
+3. **Addon retry-once (GET-only)** patched in `addons/pi/hypernexus.ts` + `~/.pi/agent/extensions/hypernexus.ts` (writes never retry; caller-abort never retries). Node type-strip syntax check clean.
+4. **Deferred metrics test green**: 6 files / 24 tests via `node node_modules/vitest/vitest.mjs run <path>` (the working invocation — `npx vitest` is broken via the pnpm store, see TODO).
+5. Gofmt deltas on `vector_sqlite.go`/`server.go` folded in.
+
+## Gotchas learned (do not re-learn)
+- **`swap-kernel.ps1` does NOT restart the kernel** — it ends with processes gone. Always `restart-kernel.ps1` after. `restart-watchdog.ps1` prints a PID but doesn't hold.
+- **vitest invocation**: `node node_modules/vitest/vitest.mjs run <path>` from repo root. `npx vitest` = MODULE_NOT_FOUND (broken `workspace/.pnpm/vitest@4.1.0_*` store entry).
+- A `git diff` printing only the LF/CRLF warning with no hunks = line-endings-only delta (safe to commit; git normalizes).
+
+## Next
+- Sweep the 369-row embedding gap via the new Re-index button / `POST /api/memory/re-embed`.
+- TODO P2s: swap-script restart chaining; pnpm store repair + full suite run.
+- Owner-gated P0s unchanged (unauth console, SSE/Stripe rotation, billing 502, Hetzner timer, $200 founding call).
+
 # Session handoff — cold-start hardening + re-index UI (2026-12-07, post-v1.0.103)
 
 ## Done this session

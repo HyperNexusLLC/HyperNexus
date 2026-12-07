@@ -63,6 +63,19 @@ async function tnFetch(
 	try {
 		return await tnFetchWithTimeout(path, TN_TIMEOUT_MS, init, signal);
 	} catch {
+		// Retry-once for idempotent GETs on transport failure (2026-12-07:
+		// cold-start queries timed out at the 8s budget while the kernel loaded
+		// the 39k-row vector matrix + warmed MiniLM - the "HTTP 0 ... Retry"
+		// the user saw was this catch's fallback response). Never retry writes
+		// (a timed-out POST could double-insert) or caller-aborted requests.
+		const method = (init?.method ?? 'GET').toUpperCase();
+		if (method === 'GET' && !signal?.aborted) {
+			try {
+				return await tnFetchWithTimeout(path, TN_TIMEOUT_MS, init, signal);
+			} catch {
+				// fall through to the graceful fallback below
+			}
+		}
 		// Never throw: return a graceful failed-response so tool code that checks
 		// res.ok / res.json() degrades cleanly instead of crashing the tool call.
 		// SAFETY: the fallback below is cast as Response but mimics only the members

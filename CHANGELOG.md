@@ -70,13 +70,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   identical payloads back-to-back) and cache-hit accounting. Read-only
   against the live kernel; run via the `HyperNexus-Soak` scheduled task.
 
-## [Unreleased]
+## [1.0.104] - 2026-12-07
 
 ### Added
 - **Vector-cache boot pre-warm** (`VectorStore.Warm`, called at server start in a background goroutine): the first semantic query after boot no longer pays the multi-second lazy matrix load (39k+ rows) on top of model warm-up — the cause of the addon's `HTTP 0 ... Retry` cold-start timeouts.
 - **Honest cache telemetry**: `VecCacheTelemetry` now reports `storeRows` (embedded rows, `vec_l2_vault`) and `vaultRows` (total records, `l2_vault`) beside `rows` (in-memory matrix), ending the "39,855 stored vs 0 cached" misread that masked the dead embed pipeline. Unknown counts report `-1`/`null`, never a fake zero.
 - **Re-index UI wiring**: dashboard metrics page gains an embedder status chip (Loaded/Off + error tooltip), store/embedded/cached row counts, and a "Re-index vectors" button driving `POST /api/memory/re-embed` with busy state + per-run result note (Section 5: backend features must be wired to the frontend).
 - Coverage: `vector_warm_test.go` (Warm idempotence, telemetry honesty, CHECK-constrained `memory_type` fixture); normalizer honesty-field assertions.
+
+### Fixed
+- **Addon `tnFetch` retry-once for idempotent GETs** (`addons/pi/hypernexus.ts` + installed copy): a transport-failure GET now retries once inside the same budget contract; writes never retry (a timed-out POST could double-insert) and caller-aborted requests never retry. Closes the residual `HTTP 0 ... Retry` class after the Warm pre-warm.
+
+### Verified (v1.0.104 live)
+- Cold-start semantic query: **3.0s with real results** on a 14-second-old boot (previously timed out past the addon's 8s budget).
+- Honest telemetry live: `embedError:""`, `modelLoaded:true`, `storeRows: 41010`, `vaultRows: 41379` — the 369-row embedding gap is now observable instead of hidden behind a cache-row counter.
 
 ### Notes
 - `vecCacheTTL` is 30s: a query after >30s idle re-pays the matrix load (~3.4s at 39k rows, within the addon's 8s timeout but slow). Logged as P3.
