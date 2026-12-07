@@ -5,6 +5,29 @@ All notable changes to HyperNexus will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.102] - 2026-12-06
+
+### Fixed
+
+- **Crash-capture workspace resolver hardened.** `installCrashCapture` no
+  longer falls back to "whatever CWD happens to be" — the 2026-12-06 watchdog
+  bug left the kernel's CWD at `C:\WINDOWS\system32` and the old fallback
+  created `.hypernexus\` inside system32 and registered crash fatals there.
+  Resolution order is now: `HYPERNEXUS_WORKSPACE_ROOT` env → marker walk up
+  from CWD → marker walk up from the **executable's directory** → loud
+  refusal (`[CrashCapture] DISABLED: ...`) instead of writing anywhere
+  arbitrary. 4 unit tests in `cmd/nexus/main_test.go`, including the exact
+  system32 shape.
+
+### Added
+
+- **`scripts/soak-trpc.cjs`** — the long-pending sustained-load soak for the
+  tRPC compat layer and the 1.0.101 batch-cache-key fix: rotating inputs
+  across `mcp.searchTools` and `billing.getCostHistory`, single + batch
+  modes, with a poisoning detector (distinct inputs must never return
+  identical payloads back-to-back) and cache-hit accounting. Read-only
+  against the live kernel; run via the `HyperNexus-Soak` scheduled task.
+
 ## [Unreleased]
 
 Catch-up entry for the 1.0.90 → 1.0.100 development sweep (previously unlogged;

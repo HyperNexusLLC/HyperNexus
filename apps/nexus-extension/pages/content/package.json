@@ -1,6 +1,6 @@
 {
   "name": "@extension/content-script",
-  "version": "1.0.101",
+  "version": "1.0.102",
   "description": "chrome extension - content script",
   "type": "module",
   "private": true,

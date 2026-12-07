@@ -39,35 +39,64 @@ func main() {
 // undiagnosable. The path is ABSOLUTE: crash attribution must not scatter with
 // whatever cwd a watchdog or sibling agent happened to use (it once landed in
 // bin/ and looked like a missing crash log).
-func installCrashCapture() {
-	root := strings.TrimSpace(os.Getenv("HYPERNEXUS_WORKSPACE_ROOT"))
-	if root == "" {
-		// Walk up from cwd looking for workspace markers so spawning from a
-		// subdirectory (bin/, go/, a temp dir) still lands in the one
-		// canonical .hypernexus/kernel-crash.log.
-		if cwd, err := os.Getwd(); err == nil {
-			dir := cwd
-			for i := 0; i < 8; i++ {
-				if _, err := os.Stat(filepath.Join(dir, ".hypernexus")); err == nil {
-					root = dir
-					break
-				}
-				if _, err := os.Stat(filepath.Join(dir, "VERSION")); err == nil {
-					root = dir
-					break
-				}
-				parent := filepath.Dir(dir)
-				if parent == dir {
-					break
-				}
-				dir = parent
-			}
-			if root == "" {
-				root = cwd
-			}
+// resolveWorkspaceRoot locates the workspace root for crash-log placement.
+// Order: explicit env override, marker walk up from CWD, marker walk up from
+// the EXECUTABLE's directory. It deliberately does NOT fall back to "whatever
+// CWD happens to be": the 2026-12-06 watchdog bug left the kernel's CWD at
+// C:\WINDOWS\system32 and the old fallback cheerfully created .hypernexus\ in
+// system32 and registered crash fatals there. Returns "" when no workspace is
+// found — callers must degrade LOUDLY rather than write to an arbitrary dir.
+func resolveWorkspaceRoot(envRoot, cwd, exeDir string, maxClimb int) string {
+	if root := strings.TrimSpace(envRoot); root != "" {
+		return root
+	}
+	for _, start := range []string{cwd, exeDir} {
+		if root := walkForWorkspaceMarkers(start, maxClimb); root != "" {
+			return root
 		}
 	}
+	return ""
+}
+
+// walkForWorkspaceMarkers climbs up to 8 parents looking for workspace
+// markers (.hypernexus dir, or a VERSION file — the two canonical roots of
+// this repo). Returns "" when nothing matches.
+func walkForWorkspaceMarkers(start string, maxClimb int) string {
+	if start == "" {
+		return ""
+	}
+	dir := start
+	for i := 0; i < maxClimb; i++ {
+		if _, err := os.Stat(filepath.Join(dir, ".hypernexus")); err == nil {
+			return dir
+		}
+		if _, err := os.Stat(filepath.Join(dir, "VERSION")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+	return ""
+}
+
+func installCrashCapture() {
+	exeDir := ""
+	if exe, err := os.Executable(); err == nil {
+		exeDir = filepath.Dir(exe)
+	}
+	cwd := ""
+	if d, err := os.Getwd(); err == nil {
+		cwd = d
+	}
+	root := resolveWorkspaceRoot(os.Getenv("HYPERNEXUS_WORKSPACE_ROOT"), cwd, exeDir, 8)
 	if root == "" {
+		// Loud degradation: silently skipping would leave crashes unrecorded
+		// with no clue why; silently writing to CWD is how .hypernexus ended
+		// up in system32. Neither is acceptable.
+		fmt.Fprintln(os.Stderr, "[CrashCapture] DISABLED: no workspace root found from HYPERNEXUS_WORKSPACE_ROOT, cwd, or executable dir — crash fatals will NOT be recorded")
 		return
 	}
 	dir := filepath.Join(root, ".hypernexus")
