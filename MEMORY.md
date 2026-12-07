@@ -824,3 +824,10 @@ ode22... that tries to DOWNLOAD pnpm 9.15.1 and dies on ERR_SSL_TLSV1_ALERT_PROT
 
 ### Chrome Extension Integration
 - **Default Connection Port**: Configured Chrome extension websocket/SSE background connection endpoints to point to the active Go sidecar on `127.0.0.1:7778` rather than the decommissioned Node/TS server.
+
+## 2026-12-06 — Crash-capture resolver + soak + test-isolation gotchas (v1.0.102)
+- Marker-walk tests must BOUND climb depth (`testClimb=3` in `go/cmd/nexus/main_test.go`): `C:\Users\hyper` has its own `~/.hypernexus` (accounts.db/audit/branding.json), so unbounded walks from temp dirs (correctly!) resolve the real home and break "unmarked -> empty" assertions.
+- Kernel crash-capture never falls back to bare CWD anymore: env -> CWD markers -> exe-dir markers -> loud refusal. The 2026-12-06 system32 `.hypernexus\` artifact came from the old CWD fallback + the watchdog's missing `-WorkingDirectory`.
+- Detached spawns die silently from the agent shell on this box — background work must go through schtasks (precedent: `HyperNexus-Soak` running `scripts/soak-trpc.cjs`). Foreground runs are fine.
+- Sanctioned kernel swap = `bin/swap-kernel.ps1` (multi-agent lockfile + staged -> live + byte-verify). In-place `build-kernel.mjs` overwrite + watchdog respawn works but bypasses the swap lock.
+- Soak verdict for the 1.0.101 tRPC batch-cache-key fix: 370 calls / 0 errors / 0 poisoning suspects / 74 cache-hits over ~15 min — held clean.
