@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -529,6 +530,19 @@ func (s *Server) handleProjectSync(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// deriveMemID is the stable identity for a memory when the client does not
+// supply one: FNV-1a of the content. Same content => same id => the .memdb's
+// INSERT OR IGNORE becomes a TRUE no-op (2026-12-08: the old time-based mint
+// gave every re-store a fresh id, so "idempotent by record id" was a lie and
+// one memory accumulated rows - the dual-source search then showed the same
+// fact 2-4 times). The mem- prefix is load-bearing (extract_relations
+// recognizes it).
+func deriveMemID(content string) string {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(content))
+	return fmt.Sprintf("mem-%016x", h.Sum64())
+}
+
 // handleProjectAppend writes ONE memory into a project's .memdb (git-tracked).
 // This is the WRITE-direction counterpart to project/sync (which IMPORTS
 // existing .memdb files into the vault): the pi extension's memory_store tool
@@ -577,7 +591,11 @@ func (s *Server) handleProjectAppend(w http.ResponseWriter, r *http.Request) {
 		Importance: req.Record.Importance,
 	}
 	if rec.ID == "" {
-		rec.ID = fmt.Sprintf("mem-%d", time.Now().UnixNano())
+		// Deterministic, not time-minted (see deriveMemID): repeated stores
+		// of one memory collapse to one row. A reclassified re-store (same
+		// text, different category) is a deliberate no-op here - the vault
+		// copy carries fresh metadata and search keeps the richer record.
+		rec.ID = deriveMemID(rec.Content)
 	}
 	if rec.Kind == "" {
 		rec.Kind = "fact"

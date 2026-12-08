@@ -1,6 +1,30 @@
 package httpapi
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+// TestDeriveMemID_Stable pins the 2026-12-08 fix for the broken
+// "idempotent by record id" promise: the append path used to time-mint a
+// fresh id when the client sent none, so re-storing one memory kept adding
+// rows and the dual-source search showed the same fact 2-4 times. The id
+// must now be a pure function of the content: same content => same id =>
+// INSERT OR IGNORE is a true no-op.
+func TestDeriveMemID_Stable(t *testing.T) {
+	a := deriveMemID("same content")
+	b := deriveMemID("same content")
+	c := deriveMemID("different content")
+	if a != b {
+		t.Fatalf("identical content must derive identical ids, got %s vs %s", a, b)
+	}
+	if a == c {
+		t.Fatalf("different content must derive different ids, both %s", a)
+	}
+	if !strings.HasPrefix(a, "mem-") {
+		t.Fatalf("id must keep the mem- prefix (extract_relations depends on it), got %s", a)
+	}
+}
 
 // TestMergeMemoryResults_ContentDedup pins the 2026-12-08 fix: two writers
 // (explicit mem-add-* vs the turn harvester's mem-*) persist identical
