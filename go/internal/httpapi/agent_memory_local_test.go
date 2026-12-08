@@ -320,3 +320,69 @@ func TestHookObservationDedupInPlaceAndNoiseShortCircuit(t *testing.T) {
 		t.Fatalf("expected occurrences=2 on coalesced observation, got %d (%+v)", occ, snap.Memories[0].Metadata)
 	}
 }
+
+// TestLocalRecordObservationMemorySessionAttribution pins the trace-arm
+// attribution fix (2026-12-08): observation records must carry the effective
+// session on BOTH probe surfaces (metadata.sessionId — the field the trace
+// arm's sessionOf reads — and structuredObservation.sessionId), the payload
+// value wins over a metadata passthrough, and an empty payload sessionId must
+// never clobber the passthrough.
+func TestLocalRecordObservationMemorySessionAttribution(t *testing.T) {
+	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
+	cfg := config.Default()
+	cfg.WorkspaceRoot = t.TempDir()
+	cfg.MainConfigDir = t.TempDir()
+
+	server := New(cfg, stubDetector{})
+	defer server.Close()
+	h := server.Handler()
+
+	post := func(body string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/memory/observations/record", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("observation write failed (%d): %s", rec.Code, rec.Body.String())
+		}
+	}
+
+	post(`{"type":"discovery","title":"attribution probe","content":"Session-attributed observation.","toolName":"qa.probe","sessionId":"qa-session-42"}`)
+	post(`{"type":"discovery","title":"metadata passthrough","content":"Metadata-carried session.","toolName":"qa.probe","metadata":{"sessionId":"meta-session-7"}}`)
+	post(`{"type":"discovery","title":"empty sid no clobber","content":"Empty payload session.","toolName":"qa.probe","sessionId":"","metadata":{"sessionId":"kept-session-9"}}`)
+
+	raw, err := os.ReadFile(filepath.Join(cfg.WorkspaceRoot, ".hypernexus", "agent_memory", "memories.json"))
+	if err != nil {
+		t.Fatalf("read store: %v", err)
+	}
+	var snap localAgentMemorySnapshot
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		t.Fatalf("unmarshal store: %v", err)
+	}
+	if len(snap.Memories) != 3 {
+		t.Fatalf("expected 3 observation records, got %d", len(snap.Memories))
+	}
+	want := map[string]string{
+		"attribution probe":    "qa-session-42",
+		"metadata passthrough": "meta-session-7",
+		"empty sid no clobber": "kept-session-9",
+	}
+	for _, m := range snap.Memories {
+		so, ok := m.Metadata["structuredObservation"].(map[string]any)
+		if !ok {
+			t.Fatalf("record missing structuredObservation: %+v", m.Metadata)
+		}
+		title, _ := so["title"].(string)
+		exp, ok := want[title]
+		if !ok {
+			t.Fatalf("unexpected record title %q", title)
+		}
+		if got, _ := m.Metadata["sessionId"].(string); got != exp {
+			t.Fatalf("record %q: metadata.sessionId=%q, want %q", title, got, exp)
+		}
+		if got, _ := so["sessionId"].(string); got != exp {
+			t.Fatalf("record %q: structuredObservation.sessionId=%q, want %q", title, got, exp)
+		}
+	}
+}

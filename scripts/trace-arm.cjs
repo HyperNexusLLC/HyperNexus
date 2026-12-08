@@ -49,7 +49,14 @@ function sessionOf(record) {
 		record.metadata?.structuredSessionSummary?.sessionId ||
 		record.metadata?.structuredUserPrompt?.sessionId ||
 		record.metadata?.structuredObservation?.sessionId ||
+		// Top-level metadata.sessionId is what the kernel's observation/prompt
+		// writers actually stamp (agent_memory_local.go) — the probe list used
+		// to miss it, which is why 5241/5242 chains collapsed into
+		// "unattributed" (BOX_DIAGNOSIS_2026-12-06). Keep it ahead of the
+		// looser legacy shapes below.
+		record.metadata?.sessionId ||
 		record.metadata?.session ||
+		record.sessionId ||
 		null
 	);
 }

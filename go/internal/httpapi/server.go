@@ -3735,7 +3735,7 @@ func (s *Server) handleMCPCallTool(w http.ResponseWriter, r *http.Request) {
 			execStart := time.Now()
 			nativeResult, nativeErr := s.toolsRegistry.Execute(r.Context(), name, args)
 			s.recordToolSelection(name, "go-native", execStart)
-			s.recordToolObservation(name, nativeErr == nil)
+			s.recordToolObservation(name, nativeErr == nil, sessionIDFromRequest(r, payload))
 			if s.auditor != nil {
 				status := "SUCCESS"
 				if nativeErr != nil {
@@ -3781,7 +3781,7 @@ func (s *Server) handleMCPCallTool(w http.ResponseWriter, r *http.Request) {
 			execStart := time.Now()
 			if aggRes, aggErr := s.mcpAggregator.CallTool(r.Context(), serverName, toolName, args); aggErr == nil {
 				s.recordToolSelection(name, "mcp-stdio", execStart)
-				s.recordToolObservation(name, true)
+				s.recordToolObservation(name, true, sessionIDFromRequest(r, payload))
 				writeJSON(w, http.StatusOK, map[string]any{
 					"success": true,
 					"data":    aggRes,
@@ -3793,7 +3793,7 @@ func (s *Server) handleMCPCallTool(w http.ResponseWriter, r *http.Request) {
 				})
 				return
 			}
-			s.recordToolObservation(name, false)
+			s.recordToolObservation(name, false, sessionIDFromRequest(r, payload))
 		}
 	}
 
@@ -4136,12 +4136,31 @@ func (s *Server) handleMCPTraffic(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// sessionIDFromRequest extracts the caller's session identity for memory
+// attribution (trace-arm fix, 2026-12-08). Sources, in order: the
+// X-HyperNexus-Session header (bridges that know their session set it), then
+// a sessionId field on the call payload (tool callers that include it), else
+// empty — never invent an identity, "unattributed" is the honest fallback.
+func sessionIDFromRequest(r *http.Request, payload map[string]any) string {
+	if r != nil {
+		if sid := strings.TrimSpace(r.Header.Get("X-HyperNexus-Session")); sid != "" {
+			return sid
+		}
+	}
+	if payload != nil {
+		if sid := strings.TrimSpace(stringValue(payload["sessionId"])); sid != "" {
+			return sid
+		}
+	}
+	return ""
+}
+
 // recordToolObservation emits a structured observation memory for an
 // executed tool (Bobbi/grind Fix 3: hooks on tool calls emitting
 // observations). It runs off the request path and keeps the content
 // timestamp-free so repeated identical executions coalesce in the
 // memory store instead of flooding it.
-func (s *Server) recordToolObservation(toolName string, success bool) {
+func (s *Server) recordToolObservation(toolName string, success bool, sessionID string) {
 	if s == nil || strings.TrimSpace(toolName) == "" {
 		return
 	}
@@ -4152,10 +4171,11 @@ func (s *Server) recordToolObservation(toolName string, success bool) {
 			outcome = "failed"
 		}
 		_, _ = s.localRecordObservationMemory(map[string]any{
-			"content":  fmt.Sprintf("Executed MCP tool %s via kernel (%s)", toolName, outcome),
-			"type":     "tool_execution",
-			"toolName": toolName,
-			"title":    fmt.Sprintf("Tool execution: %s (%s)", toolName, outcome),
+			"content":   fmt.Sprintf("Executed MCP tool %s via kernel (%s)", toolName, outcome),
+			"type":      "tool_execution",
+			"toolName":  toolName,
+			"title":     fmt.Sprintf("Tool execution: %s (%s)", toolName, outcome),
+			"sessionId": sessionID,
 		})
 	}()
 }

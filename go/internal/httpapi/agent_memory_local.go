@@ -1086,6 +1086,13 @@ func (s *Server) localRecordObservationMemory(payload map[string]any) (map[strin
 
 	metadata["source"] = firstNonEmptyString(stringValue(metadata["source"]), firstNonEmptyString(toolName, "observation"))
 	metadata["tags"] = localUniqueStrings(localAgentMemoryTags(metadata), append([]string{observationType, toolName}, concepts...)...)
+	// Session attribution (trace-arm fix, 2026-12-08): stamp the caller's
+	// session onto BOTH probe surfaces (metadata.sessionId — the field the
+	// trace arm's sessionOf reads — and structuredObservation.sessionId) so
+	// the two shapes never disagree. Effective value: payload first, then a
+	// metadata passthrough; empty never clobbers (the session-summary
+	// writer's unconditional overwrite is a known wart — do not copy it).
+	sessionID := strings.TrimSpace(stringValue(firstNonEmptyString(stringValue(payload["sessionId"]), stringValue(metadata["sessionId"]))))
 	metadata["structuredObservation"] = map[string]any{
 		"type":          observationType,
 		"title":         title,
@@ -1098,6 +1105,10 @@ func (s *Server) localRecordObservationMemory(payload map[string]any) (map[strin
 		"toolName":      nullableString(toolName),
 		"contentHash":   contentHash,
 		"recordedAt":    recordedAt,
+		"sessionId":     nullableString(sessionID),
+	}
+	if sessionID != "" {
+		metadata["sessionId"] = sessionID
 	}
 	metadata["observationType"] = observationType
 	metadata["observationHash"] = contentHash
