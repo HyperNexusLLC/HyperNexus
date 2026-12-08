@@ -2,6 +2,7 @@
 
 import type React from "react";
 import { useState, useEffect, useMemo } from "react";
+import { productBrand } from "@/lib/product-brand";
 import {
 	Card,
 	CardHeader,
@@ -123,8 +124,8 @@ const MEMORY_FORMAT_OPTIONS: Array<{
 	{ value: "json", label: "Canonical JSON" },
 	{ value: "csv", label: "Canonical CSV" },
 	{ value: "jsonl", label: "Canonical JSONL" },
-	{ value: "json-provider", label: "TormentNexus JSON Provider" },
-	{ value: "tormentnexus-store", label: "tormentnexus Store" },
+	{ value: "json-provider", label: `${productBrand.name} JSON Provider` },
+	{ value: "tormentnexus-store", label: `${productBrand.name} Store` },
 ];
 
 export default function CognitiveBrainDashboard() {
@@ -849,7 +850,7 @@ export default function CognitiveBrainDashboard() {
 					<div className="flex items-center gap-4">
 						<h1 className="text-3xl font-bold bg-gradient-to-r from-purple-500 via-pink-500 to-blue-500 bg-clip-text text-transparent flex items-center gap-2">
 							<Brain className="h-8 w-8 text-pink-500 animate-pulse" />
-							TormentNexus Cognitive Hub
+							{productBrand.name} Cognitive Hub
 						</h1>
 						<button
 							onClick={handleConsolidate}
@@ -1496,7 +1497,7 @@ export default function CognitiveBrainDashboard() {
 							<CardContent className="p-0 flex flex-col gap-4">
 								<p className="text-sm text-zinc-400">
 									Parse documentation, API references, or articles directly into
-									the TormentNexus context engine.
+									the {productBrand.name} context engine.
 								</p>
 								<div className="flex gap-2">
 									<Input
@@ -1985,7 +1986,7 @@ export default function CognitiveBrainDashboard() {
 												const url = URL.createObjectURL(blob);
 												const a = document.createElement("a");
 												a.href = url;
-												a.download = `tormentnexus-memories.${extension}`;
+												a.download = `${productBrand.slug}-memories.${extension}`;
 												a.click();
 												URL.revokeObjectURL(url);
 												toast.success(
@@ -2128,7 +2129,7 @@ export default function CognitiveBrainDashboard() {
 														const url = URL.createObjectURL(blob);
 														const a = document.createElement("a");
 														a.href = url;
-														a.download = `tormentnexus-memory-converted.${extension}`;
+														a.download = `${productBrand.slug}-memory-converted.${extension}`;
 														a.click();
 														URL.revokeObjectURL(url);
 														toast.success(
