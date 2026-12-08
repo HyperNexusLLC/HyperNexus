@@ -79,7 +79,9 @@ async function probe(name, method, path, body, opts = {}) {
       j.data?.record?.id ||
       j.result?.id ||
       null;
-  } catch {}
+  } catch {
+    // No JSON id in the add response — fall back to marker-based delete below.
+  }
   if (addedId) {
     await probe("delete (cleanup)", "POST", "/api/memory/delete", { id: addedId });
   } else {
