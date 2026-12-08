@@ -2583,6 +2583,44 @@ agent:
   same IndexingStatus hook line causing a transient redeclare). Read files
   immediately before editing; re-verify after gates.
 
+## 2026-06-27 (later) — Merge-drift wave closed: full green 171/171 (commits e6629d9f41 + 2c291d9a5c)
+
+> [recovered 2026-12-07 from stash@{0} — "filter-branch-prep: cache untrack
+> churn (auto)"; the entry was written after wave 3 but lost to an auto-stash
+> during the filter-branch blob excision. Placed here chronologically: it ends
+> with push still blocked, and the push-recovery entry below resolves that.]
+
+All 5 merge-drift test failures resolved plus two lint storms and the
+dev_tabby_ready.mjs splice pairs. Suite 24/24 files, 171/171 tests; tsc clean.
+
+Key transferable findings for the next agent:
+
+1. **Store-shadowing class**: `x.tormentnexus || x.claudeMem` style renames
+   break when the normalized default object is truthy-but-disabled. The fix
+   exists in dashboard-overview-model.ts (`find((s) => s?.enabled) ?? ...`).
+   Always delegate to the model module's helpers instead of local copies.
+2. **Tab-gated data does not render in static HTML**: radix tabs only render
+   the active panel. Tests pinning copy from an inactive tab must have that
+   copy rendered directly on the surface (the credentials quick-links fix).
+3. **Duplicate-const splices are load-time SyntaxErrors in .mjs**: the
+   dev_tabby_ready.mjs pairs (4300 vs 3001) killed the script at import.
+   Port authority for core URLs = packages/ui/src/lib/endpoints.ts (4300).
+4. **Dead-code deletions chain**: removing dead computations orphans their
+   argument props/imports (servers/providers/sessions/installSurfaceArtifacts
+   became dead after the builder calls died). Re-run the unused scan after
+   every removal wave.
+5. **Feature-vs-dead triage**: the kernel config.json editor's LOGIC was live
+   but its UI died in the merge — resurrected rather than deleted. Check for
+   orphaned handler/mutation clusters before deleting: the missing half may be
+   the JSX.
+6. **Racing lane is active**: it committed e6629d9f41 (sweeping 3 of my 5
+   files) and merged github/main mid-cycle. Expect split commits; verify with
+   git show --stat before re-staging.
+
+Push still blocked twice over (LFS quota + missing blob a9c66d3a from
+f2ec694898's tree — gc'd .err log content). Recovery needs another clone or a
+history rewrite; see earlier entry.
+
 ## 2026-06-27 (push-recovery) — THE PUSH BLOCKER IS SOLVED: object graph healed, GitHub green
 
 After weeks of "failed to push some refs", pushes land again
@@ -2737,3 +2775,30 @@ README's $50/seat/yr + $9-tier table need correcting. Do not mix the two.
 - **Sim drill verified on the workstation**: clean deploy→0, build failure→4, health failure+rollback→5. Two bugs found BY the drill and fixed: (1) health-failure injection persisted through the rollback re-verify (now fails exactly gate #2 = the post-restart gate); (2) gate-injection counter accumulated across scenarios (now per-scenario state). Also: `flock`/`nice` degrade loudly where absent; drill never mutates git/build/services.
 - **The one owner/server-gated step**: install on the box per `docs/ops/PULL_DEPLOY.md` (`--check` first; set `ARTIFACTS` from `systemctl cat hypernexus-kernel hypernexus-dashboard`; enable timer; run `--live` drill). Supersedes push-based `ci-deploy-hetzner.sh` as canonical (kept for emergencies while SSH is open).
 - Also shipped: `marketing_agent/hypernexus_site/compare.html` claim harmonization (`7cee0381`): "first month"→14-day trial ×2, MCP count→thousands, `/get-started`→`/get-started.html`.
+
+## 2026-12-07 — Stash triage (11 stashes reconciled; all progress preserved)
+
+All 11 stashes inspected; nothing dropped — all remain in `git stash` as
+backups. Disposition:
+
+- **stash@{0}** (filter-branch-prep auto-stash): one genuinely lost artifact
+  RECOVERED — the "2026-06-27 (later) — Merge-drift wave closed" HANDOFF entry
+  (6 transferable findings) — merged back at its chronological seam above.
+  Rest = runtime churn (a2a_traffic.jsonl, .memdb touch, next-env/tsconfig).
+- **stash@{1}** (pre-ff-merge working state 2026-12-05, 80 files): bulk is the
+  a2a_traffic runtime log (+103k lines) + brand-neutralization work already
+  landed since. Superseded.
+- **stash@{5}** (ff-blockers): +51-line swarm.mjs scratchpad mirror +
+  searchUntil polling — already landed in current swarm.mjs (scratchSet @138,
+  POLL_MS @173). Superseded.
+- **stash@{6,7,8,10}**: `.memory/branches/main/log.md` snapshots — same
+  historical turns as the current 93.5k-line log, pre-rebrand variants
+  (tormentnexus→hypernexus path drift); stash@{8}'s server.go delta is pure
+  gofmt cosmetics. Superseded.
+- **stash@{2,3,4,9}**: runtime state (traffic logs, caches, memories.json
+  touches) + superseded auto-injected banner. No code progress.
+
+Rule of thumb that fell out of this: `git stash show` on runtime-heavy
+worktrees is dominated by `.hypernexus/logs/*.jsonl` — diff per-path with
+`git diff stash@{N}^ stash@{N} -- <path>`, and normalize CRLF + brand rename
+before declaring content unique.
