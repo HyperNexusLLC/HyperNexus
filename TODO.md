@@ -105,8 +105,10 @@ copy numbers from lane artifacts or this file's history.
   type-include entries per build; prune stale entries post-build (next to
   the new step-5 in `build-dashboard.mjs`).
 
-- [ ] **zod undeclared** — `packages/ui` imports zod in 2 files without it
-  in its manifest (resolves via hoisting today; declare it properly).
+- [x] STALE (verified 2026-12-08, no action needed) — **zod undeclared**: the claimed
+  `packages/ui` zod imports no longer exist (zero matches across its
+  .ts/.tsx/.json files; no manifest entry; no lockfile importer entry). The
+  item referred to a state that a prior cleanup resolved or never applied.
 
 - [ ] **15-minute soak test** — kernel :7778 + dashboard :7779 + trace-arm
   :7781 + supervisor log growth; designed during supervision hardening,
