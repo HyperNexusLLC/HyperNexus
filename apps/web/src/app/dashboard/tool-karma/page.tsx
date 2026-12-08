@@ -69,8 +69,8 @@ export default function ToolKarmaPage() {
 			t.handler?.toLowerCase().includes(normalizedQuery),
 	);
 
-	const totalCount = tools.length;
-	const registryCount = registry.length;
+	// 2026-12-07 tooltip sweep: removed dead `totalCount`/`registryCount` vars —
+	// the stat cards read tools.length/registry.length directly.
 
 	return (
 		<div className="space-y-6">
@@ -79,7 +79,12 @@ export default function ToolKarmaPage() {
 				<div className="flex items-center gap-3">
 					<Wrench className="w-5 h-5 text-orange-400" />
 					<div>
-						<h1 className="text-lg font-semibold text-white">Tool Karma</h1>
+						<h1
+							className="text-lg font-semibold text-white"
+							title="Native Go tool ecosystem: which tools compile, which are quarantined in _broken/, and how the registry maps names to handlers."
+						>
+							Tool Karma
+						</h1>
 						<p className="text-xs text-zinc-500 mt-0.5">
 							Native Go tool ecosystem — registry, handlers, and usage tracking
 						</p>
@@ -122,7 +127,7 @@ export default function ToolKarmaPage() {
 				<div className="bg-zinc-900/50 border border-zinc-800 rounded-lg p-4">
 					<div className="flex items-center gap-2 mb-1">
 						<CheckCircle className="w-4 h-4 text-emerald-400" />
-						<span className="text-xs text-zinc-500">Compiling</span>
+						<span className="text-xs text-zinc-500" title="Go tool files that compile into the kernel. NOTE: static snapshot from the tools/ tree audit — not a live count.">Compiling</span>
 					</div>
 					<p className="text-2xl font-bold text-emerald-400">{10}</p>
 					<p className="text-xs text-zinc-600 mt-1">Go files in tools/</p>
@@ -130,7 +135,7 @@ export default function ToolKarmaPage() {
 				<div className="bg-zinc-900/50 border border-zinc-800 rounded-lg p-4">
 					<div className="flex items-center gap-2 mb-1">
 						<XCircle className="w-4 h-4 text-red-400" />
-						<span className="text-xs text-zinc-500">Quarantined</span>
+						<span className="text-xs text-zinc-500" title="Tools parked in tools/_broken/ (fail to compile or misbehave). NOTE: static snapshot from the tools/ tree audit — not a live count.">Quarantined</span>
 					</div>
 					<p className="text-2xl font-bold text-red-400">{330}</p>
 					<p className="text-xs text-zinc-600 mt-1">In _broken/</p>
@@ -197,7 +202,10 @@ export default function ToolKarmaPage() {
 			{/* Registry Tools */}
 			{registry.length > 0 && (
 				<div>
-					<h2 className="text-sm font-medium text-zinc-400 mb-2 flex items-center gap-2">
+					<h2
+						className="text-sm font-medium text-zinc-400 mb-2 flex items-center gap-2"
+						title="Registry entries the kernel reports — name → handler function mapping."
+					>
 						<BarChart3 className="w-4 h-4" />
 						Registry ({registry.length})
 					</h2>

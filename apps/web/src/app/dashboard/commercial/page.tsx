@@ -132,7 +132,12 @@ export default function CommercialPage() {
         <div className="flex items-center gap-3">
           <Shield className="w-5 h-5 text-amber-400" />
           <div>
-            <h1 className="text-lg font-semibold text-white">Commercial Security</h1>
+            <h1
+                className="text-lg font-semibold text-white"
+                title="Licensing, SSO, RBAC and the append-only audit trail for commercial deployments."
+            >
+                Commercial Security
+            </h1>
             <p className="text-xs text-zinc-500 mt-0.5">
               License validation, RBAC permissions, and audit logging
             </p>
@@ -154,7 +159,12 @@ export default function CommercialPage() {
         <div className="bg-zinc-900/50 border border-zinc-800 rounded-lg p-4">
           <div className="flex items-center gap-2 mb-3">
             <Key className="w-4 h-4 text-amber-400" />
-            <h2 className="text-sm font-medium text-white">License Status</h2>
+            <h2
+                className="text-sm font-medium text-white"
+                title="Ed25519-signed license validation state — expiry, seat count and entitlements."
+            >
+                License Status
+            </h2>
           </div>
           {license ? (
             <div className="space-y-2 text-sm">
@@ -210,7 +220,12 @@ export default function CommercialPage() {
         <div className="bg-zinc-900/50 border border-zinc-800 rounded-lg p-4 space-y-3">
           <div className="flex items-center gap-2">
             <Shield className="w-4 h-4 text-emerald-400" />
-            <h2 className="text-sm font-medium text-white">SSO Authentication Settings</h2>
+            <h2
+                className="text-sm font-medium text-white"
+                title="Single sign-on configuration: provider, domain allow-list and enforced-SSO toggle."
+            >
+                SSO Authentication Settings
+            </h2>
           </div>
 
           <div className="space-y-2">
@@ -263,7 +278,12 @@ export default function CommercialPage() {
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-blue-400" />
-            <h2 className="text-sm font-medium text-white">RBAC Roles & Permissions Configurator</h2>
+            <h2
+                className="text-sm font-medium text-white"
+                title="Role/permission matrix editor — what each role may read, run and administer."
+            >
+                RBAC Roles & Permissions Configurator
+            </h2>
           </div>
           <button
             onClick={saveRoles}
@@ -320,7 +340,12 @@ export default function CommercialPage() {
       <div className="bg-zinc-900/50 border border-zinc-800 rounded-lg p-4">
         <div className="flex items-center gap-2 mb-3">
           <FileText className="w-4 h-4 text-purple-400" />
-          <h2 className="text-sm font-medium text-white">System Security Audit Log (Last 20 Actions)</h2>
+          <h2
+            className="text-sm font-medium text-white"
+            title="Last 20 audited actions — append-only, oldest entries roll off this view (full log on the audit page)."
+          >
+            System Security Audit Log (Last 20 Actions)
+          </h2>
         </div>
         {auditLogs.length === 0 ? (
           <div className="text-zinc-600 text-sm italic">

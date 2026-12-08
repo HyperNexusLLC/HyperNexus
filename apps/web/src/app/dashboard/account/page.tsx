@@ -58,13 +58,23 @@ export default function AccountPage() {
 	return (
 		<div className="max-w-4xl mx-auto space-y-8">
 			<div>
-				<h1 className="text-3xl font-bold text-white">Account</h1>
+				<h1
+					className="text-3xl font-bold text-white"
+					title="Identity, usage and billing — live from the kernel (/api/go). An unreachable backend leaves fields at their honest defaults, never fabricated."
+				>
+					Account
+				</h1>
 				<p className="text-gray-400 mt-2">Manage your account, usage, and billing.</p>
 			</div>
 
 			{/* Account Info */}
 			<div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
-				<h2 className="text-xl font-semibold text-white mb-4">Account Info</h2>
+					<h2
+						className="text-xl font-semibold text-white mb-4"
+						title="Profile and organization details as the control plane knows them. 'Local mode' means no cloud session is attached."
+					>
+						Account Info
+					</h2>
 				<div className="grid grid-cols-2 gap-4">
 					<div>
 						<div className="text-gray-500 text-sm">Email</div>
@@ -87,7 +97,12 @@ export default function AccountPage() {
 
 			{/* Usage Stats */}
 			<div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
-				<h2 className="text-xl font-semibold text-white mb-4">Usage</h2>
+					<h2
+						className="text-xl font-semibold text-white mb-4"
+						title="Live kernel resource counters: stored memories, versioned IDs, scratchpad keys and process uptime."
+					>
+						Usage
+					</h2>
 				<div className="grid grid-cols-2 md:grid-cols-4 gap-4">
 					<div className="bg-gray-800 rounded-lg p-4 text-center">
 						<div className="text-3xl font-bold text-blue-400">{usage?.memoryCount ?? 0}</div>
@@ -110,7 +125,12 @@ export default function AccountPage() {
 
 			{/* Billing */}
 			<div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
-				<h2 className="text-xl font-semibold text-white mb-4">Billing</h2>
+					<h2
+						className="text-xl font-semibold text-white mb-4"
+						title="Plan and invoicing. Canonical pricing: $1.99/team 14-day trial → $5/seat/mo (docs/PRICING.md)."
+					>
+						Billing
+					</h2>
 				{billing ? (
 					<div className="grid grid-cols-2 gap-4">
 						<div>

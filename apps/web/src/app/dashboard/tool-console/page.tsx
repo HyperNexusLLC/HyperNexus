@@ -184,7 +184,10 @@ export default function ToolConsolePage() {
 				<div className="flex items-center gap-3">
 					<Terminal className="w-5 h-5 text-emerald-400" />
 					<div>
-						<h1 className="text-lg font-semibold text-white">
+						<h1
+							className="text-lg font-semibold text-white"
+							title="Run any native Go tool against the live kernel and inspect the raw request/response payload. The canonical surface for verifying tool contracts."
+						>
 							Tool Execution Console
 						</h1>
 						<p className="text-xs text-zinc-500 mt-0.5">

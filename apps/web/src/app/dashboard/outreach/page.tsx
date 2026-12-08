@@ -92,7 +92,10 @@ export default function OutreachDashboard() {
 
 	return (
 		<div style={{ maxWidth: 1400, margin: "0 auto", padding: "2rem" }}>
-			<h1 style={{ fontSize: "2rem", marginBottom: "0.5rem" }}>
+			<h1
+				style={{ fontSize: "2rem", marginBottom: "0.5rem" }}
+				title="Outreach pipeline tracker for 100+ AI companies: contacts, statuses and category breakdowns."
+			>
 				Acquisition Outreach
 			</h1>
 			<p style={{ color: "#a1a1aa", marginBottom: "2rem" }}>
@@ -147,7 +150,12 @@ export default function OutreachDashboard() {
 						marginBottom: "2rem",
 					}}
 				>
-					<h2 style={{ marginBottom: "1rem" }}>By Category</h2>
+					<h2
+						style={{ marginBottom: "1rem" }}
+						title="Companies grouped by sector — each card links into the contact list below."
+					>
+						By Category
+					</h2>
 					<div
 						style={{
 							display: "grid",
@@ -222,7 +230,10 @@ export default function OutreachDashboard() {
 			<section
 				style={{ background: "#18181b", borderRadius: 12, padding: "1.5rem" }}
 			>
-				<h2 style={{ marginBottom: "1rem" }}>
+				<h2
+					style={{ marginBottom: "1rem" }}
+					title="The contact table after category/status/search filters — the count tracks the filtered set."
+				>
 					Contacts ({filteredContacts.length})
 				</h2>
 				<div style={{ overflowX: "auto" }}>

@@ -68,7 +68,10 @@ export default function ContextDashboard() {
             {/* Header */}
             <div className="flex items-start justify-between">
                 <div>
-                    <h1 className="text-3xl font-bold tracking-tight text-white flex items-center gap-3">
+                    <h1
+                        className="text-3xl font-bold tracking-tight text-white flex items-center gap-3"
+                        title="Curate the file set injected into the agent context prompt. Each entry is a repo-relative path; the assembled prompt below is exactly what active sessions receive."
+                    >
                         <Layers className="h-8 w-8 text-sky-500" />
                         Context Manager
                     </h1>
@@ -96,7 +99,10 @@ export default function ContextDashboard() {
                 {/* Left: File List */}
                 <div className="space-y-4">
                     <div className="flex items-center justify-between">
-                        <h2 className="text-sm font-bold text-zinc-400 uppercase tracking-widest flex items-center gap-2">
+                        <h2
+                            className="text-sm font-bold text-zinc-400 uppercase tracking-widest flex items-center gap-2"
+                            title="Files currently in the context set — add by path above, remove per-row or clear all."
+                        >
                             <FileText className="h-4 w-4" />
                             Context Files
                             {contextFiles.length > 0 && (
@@ -191,7 +197,10 @@ export default function ContextDashboard() {
                 {/* Right: Assembled Prompt */}
                 <div className="space-y-4">
                     <div className="flex items-center justify-between">
-                        <h2 className="text-sm font-bold text-zinc-400 uppercase tracking-widest flex items-center gap-2">
+                        <h2
+                            className="text-sm font-bold text-zinc-400 uppercase tracking-widest flex items-center gap-2"
+                            title="The exact prompt text assembled from the file list — copy it to see what an AI session receives verbatim."
+                        >
                             <Code2 className="h-4 w-4" />
                             Assembled Context Prompt
                         </h2>

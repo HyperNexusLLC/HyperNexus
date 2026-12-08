@@ -8,12 +8,22 @@ export default function ArchitecturePage() {
 
     return (
         <div className="p-6">
-            <h1 className="text-2xl font-bold mb-6">Project Architecture & Submodules</h1>
+            <h1
+                className="text-2xl font-bold mb-6"
+                title="Live structural map of the monorepo: layout, tracked submodules (from .gitmodules), code-intelligence graph and test health."
+            >
+                Project Architecture & Submodules
+            </h1>
 
             <div className="space-y-6">
                 {/* Project Structure */}
                 <div className="p-6 border rounded-lg bg-zinc-900 border-zinc-700">
-                    <h2 className="text-xl font-semibold mb-4 text-emerald-400">Directory Structure</h2>
+                    <h2
+                        className="text-xl font-semibold mb-4 text-emerald-400"
+                        title="Where things live: apps/web (Next.js dashboard), packages/core (agentic framework), go/ (kernel), addons/ (harness bridges)."
+                    >
+                        Directory Structure
+                    </h2>
                     <pre className="text-sm font-mono text-zinc-300 overflow-x-auto whitespace-pre">
                         {`
 /apps
@@ -35,7 +45,12 @@ export default function ArchitecturePage() {
 
                 {/* Submodules List from Git */}
                 <div className="p-6 border rounded-lg bg-zinc-900 border-zinc-700">
-                    <h2 className="text-xl font-semibold mb-4 text-blue-400">Integrated Submodules (Live)</h2>
+                    <h2
+                        className="text-xl font-semibold mb-4 text-blue-400"
+                        title="Tracked git submodules, their remote URLs and liveness — read live from .gitmodules via the kernel."
+                    >
+                        Integrated Submodules (Live)
+                    </h2>
                     <div className="overflow-x-auto">
                         <table className="min-w-full text-left text-sm">
                             <thead className="bg-zinc-800 text-zinc-400">
@@ -66,14 +81,24 @@ export default function ArchitecturePage() {
                 </div>
                 {/* Dependency Graph */}
                 <div className="p-6 border rounded-lg bg-zinc-900 border-zinc-700">
-                    <h2 className="text-xl font-semibold mb-4 text-purple-400">Deep Code Intelligence Graph</h2>
+                    <h2
+                        className="text-xl font-semibold mb-4 text-purple-400"
+                        title="Cross-file symbol/call graph from the code-intelligence backend. Cold cache degrades to an outline — see the panel state."
+                    >
+                        Deep Code Intelligence Graph
+                    </h2>
 
                     <GraphVisualizer />
                 </div>
 
                 {/* Auto-Test Health */}
                 <div className="p-6 border rounded-lg bg-zinc-900 border-zinc-700">
-                    <h2 className="text-xl font-semibold mb-4 text-rose-400">Auto-Test Health</h2>
+                    <h2
+                        className="text-xl font-semibold mb-4 text-rose-400"
+                        title="Automated test-suite health: suites, pass/fail counts and recent runs."
+                    >
+                        Auto-Test Health
+                    </h2>
                     <AutoTestWidget />
                 </div>
             </div>

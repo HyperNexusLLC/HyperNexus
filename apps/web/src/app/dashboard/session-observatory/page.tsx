@@ -14,7 +14,10 @@ export default function SessionObservatoryPage() {
 	return (
 		<main className="mx-auto max-w-5xl space-y-6 p-6">
 			<div>
-				<h1 className="text-2xl font-semibold text-slate-100">
+				<h1
+					className="text-2xl font-semibold text-slate-100"
+					title="Fleet-wide session watch: local supervisor, session-bus and federation peers unified. Remote stop is a REQUEST (202) — never faked as done."
+				>
 					Session Observatory
 				</h1>
 				<p className="text-sm text-slate-400">

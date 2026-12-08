@@ -138,7 +138,10 @@ export default function MemoryAnalyticsPage() {
 				<div className="flex items-center gap-3">
 					<Brain className="w-5 h-5 text-purple-400" />
 					<div>
-						<h1 className="text-lg font-semibold text-white">
+						<h1
+							className="text-lg font-semibold text-white"
+							title="Vault statistics across tiers: L2 working/long-term, L3 cold archive, L4 limbo. storeRows/vaultRows are on-disk truth; cache rows are separate."
+						>
 							Memory Analytics
 						</h1>
 						<p className="text-xs text-zinc-500 mt-0.5">
@@ -211,7 +214,10 @@ export default function MemoryAnalyticsPage() {
 				<div className="bg-zinc-900/50 border border-zinc-800 rounded-lg p-4">
 					<div className="flex items-center gap-2 mb-3">
 						<Flame className="w-4 h-4 text-orange-400" />
-						<h2 className="text-sm font-medium text-white">
+						<h2
+							className="text-sm font-medium text-white"
+							title="How hot memories are: heat scores rise with recall hits and decay with age."
+						>
 							Heat Score Distribution
 						</h2>
 					</div>
@@ -253,7 +259,10 @@ export default function MemoryAnalyticsPage() {
 				<div className="bg-zinc-900/50 border border-zinc-800 rounded-lg p-4">
 					<div className="flex items-center gap-2 mb-3">
 						<BarChart3 className="w-4 h-4 text-cyan-400" />
-						<h2 className="text-sm font-medium text-white">
+						<h2
+							className="text-sm font-medium text-white"
+							title="Facts, decisions, patterns, gotchas, observations and system echoes — the curated vault vs harvested turns."
+						>
 							Memory Kind Breakdown
 						</h2>
 					</div>
@@ -291,7 +300,10 @@ export default function MemoryAnalyticsPage() {
 			<div className="bg-zinc-900/50 border border-zinc-800 rounded-lg p-4">
 				<div className="flex items-center gap-2 mb-4">
 					<Activity className="w-4 h-4 text-emerald-400" />
-					<h2 className="text-sm font-medium text-white">
+					<h2
+						className="text-sm font-medium text-white"
+						title="How records flow: ingest → embed (384-dim MiniLM) → L2 vault → archive → limbo, with the counts at each stage."
+					>
 						Memory Lifecycle Pipeline
 					</h2>
 				</div>
@@ -331,7 +343,12 @@ export default function MemoryAnalyticsPage() {
 			<div className="bg-zinc-900/50 border border-zinc-800 rounded-lg p-4">
 				<div className="flex items-center gap-2 mb-3">
 					<Clock className="w-4 h-4 text-amber-400" />
-					<h2 className="text-sm font-medium text-white">Session Activity</h2>
+					<h2
+						className="text-sm font-medium text-white"
+						title="Reads/writes per interval — spikes here explain search latency and embed-queue pressure."
+					>
+						Session Activity
+					</h2>
 				</div>
 				<div className="grid gap-2 md:grid-cols-4">
 					{data?.recentActivity.map((item) => (
