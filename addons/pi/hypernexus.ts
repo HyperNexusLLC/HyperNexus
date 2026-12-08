@@ -5,6 +5,20 @@ import { Type } from "typebox";
 
 const TN_BASE = "http://127.0.0.1:7778";
 
+// Session identity for kernel-side attribution (trace-arm fix, 2026-12-08):
+// every kernel request carries X-HyperNexus-Session so tool-call observations
+// auto-attribute to this session's causal chain. The kernel's
+// sessionIDFromRequest() reads exactly this header (then payload.sessionId);
+// empty stays empty — the kernel honestly reports "unattributed" rather than
+// inventing an identity.
+let tnSessionId = "";
+function tnSessionHeaders(init?: HeadersInit): HeadersInit {
+	if (!tnSessionId) return init;
+	const h = new Headers(init);
+	h.set("X-HyperNexus-Session", tnSessionId);
+	return h;
+}
+
 /**
  * Nexus Pi extension v4
  *
@@ -61,7 +75,11 @@ function tnFetchWithTimeout(
 	} catch {
 		s = signal;
 	}
-	return fetch(`${TN_BASE}${path}`, { ...init, signal: s });
+	return fetch(`${TN_BASE}${path}`, {
+		...init,
+		headers: tnSessionHeaders(init?.headers),
+		signal: s,
+	});
 }
 async function tnFetch(
 	path: string,
@@ -285,6 +303,7 @@ export default function (pi: ExtensionAPI) {
 		try {
 			const shortId =
 				(sessionFile ?? "session").split(/[\\/]/).pop() ?? "session";
+			tnSessionId = shortId;
 			pi.setSessionName(`TN • ${shortId}`);
 		} catch {
 			/* skip */
