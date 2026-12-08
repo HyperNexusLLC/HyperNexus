@@ -1,3 +1,4 @@
+- [ ] **Write-side memory ingest redundancy (2026-12-08)**: one fact lands as 2-3 physical vault rows (explicit `mem-add-*` plain + turn-harvester `mem-*` envelope + `.memdb` re-import tagged). Search now collapses them (shared `MemoryContentKey`, commit `0eab817dd6`), but storage accumulates and any NEW consumer that queries the vault directly will see duplicates. Structural fix = write-side idempotency (content-key unique index, or harvester skip-window for content just written). Deliberately deferred: touches ingest semantics for every writer. Related: substring-match ranking scores stale keyword hits above relevant fresh memories (same class as AngelAgent `searchFacts` keyword leg) - fold both into one scoring/ingest review.
 # TODO — HyperNexus
 
 > **Last Updated:** 2026-12-06
