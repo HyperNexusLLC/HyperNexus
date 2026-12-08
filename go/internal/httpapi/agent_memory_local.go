@@ -687,9 +687,14 @@ func (s *Server) localAddAgentMemoryEntry(content, memoryType, namespace string,
 		return localAgentMemoryRecord{}, err
 	}
 
-	// Coalesce repeated hook/observation/telemetry records in-place so automated
-	// lifecycle observers never bloat memories.json with duplicate entries.
-	if isHookOrTelemetryMetadata(metadata) {
+	// Coalesce repeated records in-place so identical content NEVER bloats
+	// memories.json. This used to run only for hook/telemetry metadata, which
+	// left ordinary facts/add writes piling a fresh copy per call (e2e audit
+	// 2026-12-08 F1: 5 identical store records from one POST's retries).
+	// Identity is (type, namespace, content) — the same content-addressed
+	// contract as MEMORY_PORTABILITY.md and deriveMemID: same content IS the
+	// same memory; repeats bump the merged record instead of forking it.
+	{
 		for i := len(records) - 1; i >= 0; i-- {
 			if records[i].Type == normType && records[i].Namespace == normNamespace && strings.TrimSpace(records[i].Content) == content {
 				mergeDuplicateAgentMemoryRecord(&records[i], metadata, 1, nowStr)
