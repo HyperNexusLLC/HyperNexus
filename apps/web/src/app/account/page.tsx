@@ -44,9 +44,20 @@ export default function AccountPage() {
 				window.location.replace("/login");
 				return;
 			}
-			if (!userRes.ok) throw new Error("Account lookup failed");
+			if (!userRes.ok) {
+				throw new Error("Account lookup failed");
+			}
 
-			const { user: account } = await userRes.json() as { user: User };
+			const meBody = await userRes.json() as { ok?: boolean; authenticated?: boolean; user?: User | null };
+			// No-session now answers 200 {authenticated:false,user:null} — a STATE,
+			// not an error (see api/auth/me: 401 is reserved for present-but-invalid
+			// tokens). Signed-out visitors go to /login exactly as before, minus the
+			// browser-level "Failed to load resource: 401" console noise.
+			if (!meBody?.user) {
+				window.location.replace("/login");
+				return;
+			}
+			const account = meBody.user;
 			setUser(account);
 			if (account.apiKey) {
 				const licenseRes = await fetch("/api/license/validate", {
@@ -61,7 +72,9 @@ export default function AccountPage() {
 			}
 
 			const subRes = await fetch("/api/subscription");
-			if (!subRes.ok) throw new Error("Subscription lookup failed");
+			if (!subRes.ok) {
+				throw new Error("Subscription lookup failed");
+			}
 			const subData = await subRes.json();
 			setSubscription(subData.subscription);
 		} catch {
@@ -167,21 +180,21 @@ export default function AccountPage() {
 				<h2 style={{ marginBottom: "1rem" }}>Profile</h2>
 				<div style={{ display: "grid", gap: "0.75rem" }}>
 					<div>
-						<label style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
+						<span style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
 							Email
-						</label>
+						</span>
 						<p>{user?.email}</p>
 					</div>
 					<div>
-						<label style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
+						<span style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
 							Name
-						</label>
+						</span>
 						<p>{user?.name || "Not set"}</p>
 					</div>
 					<div>
-						<label style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
+						<span style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
 							API Key
-						</label>
+						</span>
 						<div
 							style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}
 						>
@@ -226,9 +239,9 @@ export default function AccountPage() {
 				{license ? (
 					<div style={{ display: "grid", gap: "0.75rem" }}>
 						<div>
-							<label style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
+							<span style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
 								License Key
-							</label>
+							</span>
 							<code
 								style={{
 									display: "block",
@@ -248,15 +261,15 @@ export default function AccountPage() {
 							}}
 						>
 							<div>
-								<label style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
+								<span style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
 									Type
-								</label>
+								</span>
 								<p style={{ textTransform: "capitalize" }}>{license.type}</p>
 							</div>
 							<div>
-								<label style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
+								<span style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
 									Status
-								</label>
+								</span>
 								<p
 									style={{
 										color: license.status === "active" ? "#22c55e" : "#ef4444",
@@ -266,17 +279,17 @@ export default function AccountPage() {
 								</p>
 							</div>
 							<div>
-								<label style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
+								<span style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
 									Seats
-								</label>
+								</span>
 								<p>
 									{license.usedSeats} / {license.maxSeats}
 								</p>
 							</div>
 							<div>
-								<label style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
+								<span style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
 									Expires
-								</label>
+								</span>
 								<p>
 									{license.expiresAt
 										? new Date(license.expiresAt).toLocaleDateString()
@@ -310,17 +323,17 @@ export default function AccountPage() {
 							}}
 						>
 							<div>
-								<label style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
+								<span style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
 									Plan
-								</label>
+								</span>
 								<p style={{ textTransform: "capitalize" }}>
 									{subscription.planId}
 								</p>
 							</div>
 							<div>
-								<label style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
+								<span style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
 									Status
-								</label>
+								</span>
 								<p
 									style={{
 										color:
@@ -331,17 +344,17 @@ export default function AccountPage() {
 								</p>
 							</div>
 							<div>
-								<label style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
+								<span style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
 									Next Billing
-								</label>
+								</span>
 								<p>
 									{new Date(subscription.currentPeriodEnd).toLocaleDateString()}
 								</p>
 							</div>
 							<div>
-								<label style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
+								<span style={{ color: "#a1a1aa", fontSize: "0.875rem" }}>
 									Auto-Renew
-								</label>
+								</span>
 								<p>
 									{subscription.cancelAtPeriodEnd ? "No (canceling)" : "Yes"}
 								</p>
