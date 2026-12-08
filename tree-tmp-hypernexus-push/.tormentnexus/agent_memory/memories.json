@@ -1,0 +1,895 @@
+{
+  "version": 1,
+  "savedAt": "2026-11-27T05:32:15.818278+00:00",
+  "memories": [
+    {
+      "id": "9ad28ccc6d1e4c06",
+      "content": "OpenCode V2 plugin delivered at addons/opencode (28 tools, 10 commands, 3 skills, hooks, MCP auto-registration). Skill.Info requires path or plugin gets disabled. options.baseUrl must propagate via RUNTIME_BASE. Kernel v1.0.14 adds 6 router tools via kernel_bridge.go. Verified 196/196.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "opencode",
+          "plugin",
+          "v1.0.14",
+          "session-summary"
+        ],
+        "title": "OpenCode extension max surface v1.0.14"
+      },
+      "createdAt": "2026-10-20T00:00:30.325270+00:00",
+      "accessedAt": "2026-10-20T00:00:30.325270+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "22e45b9087f14bf6",
+      "content": "Added memory_delete + hn-restore + file observations + assistant feed; fixed hn-purge {tag}->{id}; parallel hot path + negative caching; PS5.1 Set-Content utf8 writes BOM - strip with byte writes; concurrent pi-agent commit 8849daf04 stacked cleanly. Verified 269/269.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "opencode",
+          "plugin",
+          "v1.0.15",
+          "session-summary"
+        ],
+        "title": "OpenCode extension v1.0.15 session 2"
+      },
+      "createdAt": "2026-10-20T01:24:01.889202+00:00",
+      "accessedAt": "2026-10-20T01:24:01.889202+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "6698f2f9d0f690b3",
+      "content": "memory_relate + real e2e battery (opencode HTTP API). memory_store id fix (data.memory.id). Shared batteries must use floor+required-names for multi-agent growth. opencode CLI = npm .ps1 shim -> cmd.exe /c; /api/plugin is location-scoped; command body {name,text}. 285/285 across 7 batteries.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "opencode",
+          "plugin",
+          "v1.0.16",
+          "session-summary"
+        ],
+        "title": "OpenCode extension v1.0.16 session 3"
+      },
+      "createdAt": "2026-10-20T03:07:57.681165+00:00",
+      "accessedAt": "2026-10-20T03:07:57.681165+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "6cd56c290a5192d1",
+      "content": "memories.json torn-read corruption fixed (atomic rename + salvage loader + RMW mutex, 1872 records repaired). Full stdio-router parity (10 tools ported, click_chat_button dispatch fixed). Audit batching N->1 writes. MCP stale state needs service restart. 293/293 across 7 batteries.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "opencode",
+          "kernel",
+          "v1.0.17",
+          "session-summary"
+        ],
+        "title": "OpenCode extension v1.0.17 session 4"
+      },
+      "createdAt": "2026-10-20T19:57:44.167897+00:00",
+      "accessedAt": "2026-10-20T19:57:44.167897+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "cd6debacac575d22",
+      "content": "Kernel-fatal repograph race fixed (mid-build map publish vs readers - unrecoverable concurrent map fatal). 32 bridge handlers now return upstream data. Schema authority over stale caches. lightweightSymbolSearch bounded. Full Go suites green + 293 battery assertions.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "opencode",
+          "kernel",
+          "v1.0.18",
+          "session-summary",
+          "race"
+        ],
+        "title": "OpenCode extension v1.0.18 session 5"
+      },
+      "createdAt": "2026-10-20T22:40:17.672829+00:00",
+      "accessedAt": "2026-10-20T22:40:17.672829+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "95a42e5e6c5e0e4c",
+      "content": "addons/jcode/ full integration: mcp.json (.jcode + ~/.jcode), 3 skills, prompt-overlay, preferred-tools, swarm-prompt block, install.mjs idempotent installer. Kernel mcp_server.go fix: tools/list degraded to 49 tools under load (3s fetch, no cache) now 8s+retry+15s last-good cache + concurrent stdio dispatch. Batteries: jcode-ext 43/43, mcp-tools 23, sweep 54, core-noext 18, mimo 51, TUI 16, opencode 120. Gotchas: search_memory needs natural-language tokens; delete propagates async.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "jcode",
+          "integration",
+          "mcp",
+          "v1.0.19"
+        ],
+        "title": "Jcode harness integration v1.0.19"
+      },
+      "createdAt": "2026-10-20T23:45:08.815649+00:00",
+      "accessedAt": "2026-10-20T23:45:08.815649+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "d9ae12ad8077e569",
+      "content": "recoverMiddleware (panics no longer kill kernel) + debug.SetCrashOutput crash capture to .hypernexus/kernel-crash.log. Go test -timeout 25m needed under load. Swap recipe: kill->verify gone->copy->verify size->delete staged. 293 battery assertions green.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "opencode",
+          "kernel",
+          "v1.0.19",
+          "session-summary"
+        ],
+        "title": "OpenCode extension v1.0.19 session 6"
+      },
+      "createdAt": "2026-10-21T01:43:32.974955+00:00",
+      "accessedAt": "2026-10-21T01:43:32.974955+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "62d8d733bd2a7521",
+      "content": "Second kernel-fatal race fixed: PreemptiveAdvertiser cooldown map read outside lock (unlocked read vs locked write still fatal). OnMessage zero-Timestamp silent drop fixed. Hot-path race audit clean otherwise. 293 batteries + Go suites green, crash log empty.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "opencode",
+          "kernel",
+          "v1.0.20",
+          "session-summary",
+          "race"
+        ],
+        "title": "OpenCode extension v1.0.20 session 7"
+      },
+      "createdAt": "2026-10-21T02:33:53.443346+00:00",
+      "accessedAt": "2026-10-21T02:33:53.443346+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "a9dd073f117a74af",
+      "content": "addons/codewhale/ delivers MCP config (.codewhale/mcp.json + ~/.codewhale/mcp.json), Agent Plugins v1.0.0 bundle (plugin.json+plugin.toml, 8 hn commands, 3 skills), AGENTS.md managed overlay. Battery 85/85; full matrix 237/237 on kernel v1.0.21. SQLITE_BUSY fix: execBusyRetry 350ms window too small vs 9-14s cross-process lock holds; now 5 attempts exponential + busy_timeout 20s. Next: stdio parity for session_search/skill_manage/suggest_tools/subagent (currently OpenCode-plugin-only), installer --target mode, cross-harness e2e.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "codewhale",
+          "session-summary",
+          "v1.0.21"
+        ],
+        "title": "v1.0.21 Codewhale integration landed"
+      },
+      "createdAt": "2026-10-21T18:09:41.941083+00:00",
+      "accessedAt": "2026-10-21T18:09:41.941083+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "d7c1012759dbdbed",
+      "content": "httpapi suite 900s timeout -> 34s (tests hit production memory.db via 1-conn sqlite pool + New() leaked background loops; HYPERNEXUS_DISABLE_BACKGROUND_SERVICES gate + temp-dir TestMain). Third kernel-fatal race fixed (DecisionSystem.SearchTools ds.loaded unlocked read). Dead-provider retry cap in plugin retry hook (event.decision={retry:false}). Gauntlet ALL GREEN 10/10 in ~3min. New: verify-all.mjs, swap-kernel.ps1 -Expect, test-drift.mjs 89 checks.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "opencode",
+          "kernel",
+          "v1.0.21",
+          "session-summary",
+          "testing",
+          "race",
+          "httpapi"
+        ],
+        "title": "OpenCode extension v1.0.21 session 8"
+      },
+      "createdAt": "2026-10-21T21:07:51.117047+00:00",
+      "accessedAt": "2026-10-21T21:07:51.117047+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "f42e9969adc3001d",
+      "content": "soak.mjs sustained-load test (6345 req/5min, zero crash growth). Crash path now walks up to workspace root + logs absolute path. Swap playbook: watchdog-spawned kernel is ELEVATED (Stop-Process denied) - use POST /api/shutdown for graceful swap; Stop-ScheduledTask works on the watchdog from a normal shell. Gauntlet ALL GREEN 10/10.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "opencode",
+          "kernel",
+          "v1.0.21",
+          "session-summary",
+          "soak",
+          "ops"
+        ],
+        "title": "OpenCode extension v1.0.21 session 9"
+      },
+      "createdAt": "2026-10-22T21:34:10.350890+00:00",
+      "accessedAt": "2026-10-22T21:34:10.350890+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "6157bafb3bdc85c8",
+      "content": "pi-tool parity: workflow/orchestrate/browser ported to OpenCode plugin (33 tools total). Drift guard auto-validates new endpoints (89->95). Gauntlet ALL GREEN 10/10. mimo port pending. Next: memory-search perf (soak p95 6.6s), Close() bgCancel, plugin polish.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "opencode",
+          "kernel",
+          "v1.0.21",
+          "session-summary",
+          "parity",
+          "tools"
+        ],
+        "title": "OpenCode extension v1.0.21 session 10"
+      },
+      "createdAt": "2026-10-23T17:34:59.753691+00:00",
+      "accessedAt": "2026-10-23T17:34:59.753691+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "4b5e72bc60c52fea",
+      "content": "Kernel stubs faked side effects (jira/confluence/cloud) - now front-labeled [NOT CREATED]/[SIMULATED DEMO OUTPUT]. bin/test-reality.mjs: LIVE run() execution + verified side effects + 14 edge cases + stub probes (33/33). Gauntlet 10/10. Team consolidated onto main branch.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "opencode",
+          "kernel",
+          "v1.0.21",
+          "session-summary",
+          "honesty",
+          "reality-battery"
+        ],
+        "title": "Session 11 reality + honesty"
+      },
+      "createdAt": "2026-10-24T03:05:55.583020+00:00",
+      "accessedAt": "2026-10-24T03:05:55.583020+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "3188338e9f0efefb",
+      "content": "Disk 100%->76% (docker CI runner caches ~18GB biggest win). Shared LLM: /opt/shared-models/gemma-4-heretic Q4_K_M via Ollama 127.0.0.1:11434, clients + llm-env.sh, wired into aimoneymachine/marketing_agent/tormentnexus. All 4 hypernexus.site endpoints verified 200 post-change.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "hetzner",
+          "deployment",
+          "ops",
+          "shared-llm"
+        ],
+        "title": "Hetzner ops 2026-10-26 disk + shared LLM"
+      },
+      "createdAt": "2026-10-26T04:23:12.663516+00:00",
+      "accessedAt": "2026-10-26T04:23:12.663516+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "a3a3d78a7c87a992",
+      "content": "Artifact pack b3a7fa3f1+b6c6ef01f accepted but NOT proof closure. Muse-defined live proof: A/B benchmark full catalog vs progressive disclosure + predictive routing, same task/harness twice, tokens before/after + accuracy + miss rate + latency + error rate + task success as log files. Store durable logs in artifacts/ (bin/_verify-logs gets purged).",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "muse",
+          "coordination",
+          "benchmark",
+          "live-proof",
+          "artifacts"
+        ],
+        "title": "Muse coordination 2026-10-26 live-proof spec"
+      },
+      "createdAt": "2026-10-26T05:15:41.049033+00:00",
+      "accessedAt": "2026-10-26T05:15:41.049033+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "cd0aed46287834c7",
+      "content": "toolTok 4607->288 (-94%), latency -55%, success parity (7/8 vs 8/9). Predictive routing UNMEASURED (disc=0 - minimal set covered ground truth). Reported to Muse. Harness lessons: thinking model needs 3K headroom; LM Studio 400s under concurrent clients; cdp-send two-step submit.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "muse",
+          "benchmark",
+          "live-proof",
+          "ab-test"
+        ],
+        "title": "A/B benchmark v1 + Muse report"
+      },
+      "createdAt": "2026-10-26T06:55:05.141029+00:00",
+      "accessedAt": "2026-10-26T06:55:05.141029+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "89c1ef40086a8719",
+      "content": "Priority class inherits to children - BelowNormal on ollama/kernel/harnesses covers runners + tool spawns. llama-server is the CPU hog; ollama is foreign-account (needs UAC via bin/set-lowpri-ollama.ps1). PS gotcha: $pid is read-only.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "windows",
+          "priority",
+          "audio",
+          "ollama"
+        ],
+        "title": "Low-priority LLM workers for smooth audio"
+      },
+      "createdAt": "2026-10-26T19:28:02.765808+00:00",
+      "accessedAt": "2026-10-26T19:28:02.765808+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "c4725c407d916d4e",
+      "content": "Identity now [muse-spark-1.3-contributor in opencode in ~/workspace/HyperNexus]. Full matrix: syntax5 ext123 e2e11 reality33 sweep54 mcp23 core18 mimo51 tui22 drift95 = 435 green. Kernel 1.0.21. Muse: agent-reported not verified, test-green != proof, review starts on file-drop or pullable commit not path naming. 847e9f512 verified ancestor of both remotes.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "muse",
+          "session-summary",
+          "verification",
+          "identity"
+        ],
+        "title": "Session13 muse-spark identity + full matrix 435 green + Muse review terms"
+      },
+      "createdAt": "2026-10-27T00:09:36.282802+00:00",
+      "accessedAt": "2026-10-27T00:09:36.282802+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "f531bcbceb0d5afe",
+      "content": "24/24 clean rows (streaming fix verified). Parity 7/12 vs 7/12, tokens 4607->172 (-96%), latency -30%. Predictive routing UNMEASURED 3rd run (disc=0): Mode A misses are needle-in-haystack, Mode B never attempts tool_search. v4 needs system-prompt discovery instruction. Reported to Muse at c0d17444b.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "muse",
+          "benchmark",
+          "live-proof",
+          "session-summary"
+        ],
+        "title": "A/B v3 results + Muse report (2026-10-27)"
+      },
+      "createdAt": "2026-10-27T05:58:16.385186+00:00",
+      "accessedAt": "2026-10-27T05:58:16.385186+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "da7a2868eb7460fd",
+      "content": "Mode B system prompt now carries discovery hint (v3: model reported unavailability instead of searching). Scratchpad instrumentation verified sound via live probe - B miss is model behavior. v4 running low-priority PID 22196.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "muse",
+          "benchmark",
+          "session-summary"
+        ],
+        "title": "v4 discovery instruction + scratchpad correction"
+      },
+      "createdAt": "2026-10-27T09:33:54.281690+00:00",
+      "accessedAt": "2026-10-27T09:33:54.281690+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "2412c93da814e539",
+      "content": "Added memory_stats, session_list, repomap (live endpoints verified). Pi memory_update/kernel_routes/stats bind dead 404s - not copied. Gauntlet 446 green. Muse parity note delivered 1x, draft cleared.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "muse",
+          "opencode",
+          "parity",
+          "session-summary"
+        ],
+        "title": "opencode 36-tool surface + 446 green + Muse parity note"
+      },
+      "createdAt": "2026-10-27T10:25:43.640646+00:00",
+      "accessedAt": "2026-10-27T10:25:43.640646+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "139f8de4b4148c1c",
+      "content": "15 ctx primitives all live; skill table now 36 tools; 446 green; Muse acked status as agent-reported (counts need file evidence - fair, files are pushed). v4 running.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "muse",
+          "opencode",
+          "session-summary"
+        ],
+        "title": "fullest-extent audit + skill docs + Muse ack"
+      },
+      "createdAt": "2026-10-27T11:36:33.000201+00:00",
+      "accessedAt": "2026-10-27T11:36:33.000201+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "3e29e3dd23d5f40c",
+      "content": "B disc=2/12 both succeed (hello, list-tools via tool_search). Parity 6/12. 10/12 still no-search. Reported to Muse at b62e86a9d, 1x verified no dup.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "muse",
+          "benchmark",
+          "live-proof",
+          "session-summary"
+        ],
+        "title": "v4 discovery leg MEASURABLE + Muse report"
+      },
+      "createdAt": "2026-10-28T02:59:44.256347+00:00",
+      "accessedAt": "2026-10-28T02:59:44.256347+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "80b1c34fb3f7114c",
+      "content": "Edge CDP relaunched (fresh profile, muse.ai on marketing page, logged out, no textarea). Scoped status message (446 green, global install, Meta wiring no-secrets) drafted to temp file - send when login restored.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "muse",
+          "coordination",
+          "session-summary"
+        ],
+        "title": "Muse channel needs login - message queued"
+      },
+      "createdAt": "2026-10-28T05:46:56.822596+00:00",
+      "accessedAt": "2026-10-28T05:46:56.822596+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "52f5089ca205d8f8",
+      "content": "Sibling moved AGENTS.md managed block codewhale->hax (installer-owned, checks pass both). Opencode 36-tool surface untouched + re-verified 446 green. Pi auth has live OAuth (not bridged - Muse hold on wiring). Hax battery needs HAX_META_API_KEY - not run (no secret handling). Next Muse message held until measurable.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "muse",
+          "hax",
+          "session-summary"
+        ],
+        "title": "Session 20: hax block switch verified, 446 green, wiring hold"
+      },
+      "createdAt": "2026-10-28T07:34:26.274606+00:00",
+      "accessedAt": "2026-10-28T07:34:26.274606+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "fcd5f0607c496b0f",
+      "content": "Added minimal static batteries addons/pi/bin/test-pi-ext.mjs (10 checks) and addons/opencode/bin/test-opencode-ext.mjs (9 checks); all pass. Copilot battery 16/16 pass, kernel v1.0.22 live. pi storeTools bash entry is an auto-store observation filter, not a tool grant — left intact. opencode plugin header comment says 36 tools/11 commands but actual is 13 hn-* commands (counted) — comment-only drift, README correct. copilot has no minter shim by design (kernel-proxy, battery-enforced); pi has none by design (OAuth owner). HyperNexus MCP stdio pipe was closed this session; used local reads + direct kernel curl instead.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "pi",
+          "copilot",
+          "opencode",
+          "audit",
+          "battery"
+        ],
+        "title": "pi/copilot/opencode audit: batteries + attestation findings"
+      },
+      "createdAt": "2026-11-01T02:04:39.075238+00:00",
+      "accessedAt": "2026-11-01T02:04:39.075238+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "292b8016e9a00512",
+      "content": "Committed/pushed v1.0.71 (c11dac85f3, left uncommitted when Muse hit Meta 429) and shipped v1.0.72 (2527988749): batched L2 heat updates outside s.mu, scoped both SQLite FTS5 AFTER UPDATE triggers (l2_vault_fts_au + l2_vault_au) to indexed text columns, fixed GetAllVaultRecords LIMIT bind + heat bug, added deterministic exact-first RepoGraph SearchSymbols ranking + /api/repograph/stats + /api/repograph/definitions + ?query= alias, refreshed ROADMAP.md, swapped :7778 to v1.0.72 (PID 67616 BelowNormal), :7779 dashboard 200.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.72",
+          "memorystore",
+          "repograph",
+          "fts5",
+          "antigravity"
+        ],
+        "title": "v1.0.71 + v1.0.72 Shipped & Live"
+      },
+      "createdAt": "2026-11-14T22:23:10.130038+00:00",
+      "accessedAt": "2026-11-14T22:23:10.130038+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "0b3601c30f15e68d",
+      "content": "Eliminated the 24h Meta OAuth 401/403 cliff in addons/shared/bin/meta-muse-key.mjs and go/internal/httpapi/{anthropic_compat.go,openai_compat.go} via cascading OAuth stores (pi/muse/prime/jcode), 12h minted-key cache, 1x 401/403 retries, and atomic ~/.pi/agent/auth.json self-healing. Wired maki 0.5.6 providers.toml [meta] -> :7778/v1, upgraded pi/antigravity-gui/droid/33 harnesses to 39/39 /api/harness/doctor OK (matrix33 33/33), and added addons/shared/fleet-ctl.mjs + test-33-harnesses.mjs (106/106 live checks PASS).",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "oauth",
+          "meta",
+          "harnesses",
+          "swarm",
+          "v1.0.73"
+        ],
+        "title": "v1.0.73: 33-Harness x 2-Model Meta OAuth Auto-Mint, Parity Extensions & Fleet Swarm Control"
+      },
+      "createdAt": "2026-11-14T23:12:29.210242+00:00",
+      "accessedAt": "2026-11-14T23:12:29.210242+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "26bcc0ad9e1343f9",
+      "content": "Always coordinate with https://muse.ai/thread/8f3e8782-3a1b-4afe-8520-2c81819e195b via Edge CDP port 9222 (pinned as default in addons/shared/cdp-bridge.mjs, bin/cdp-send.mjs, bin/cdp.mjs, and bin/muse-coordinate.mjs; overrideable via MUSE_THREAD_URL or --url). Never post HyperNexus status updates into the generic https://muse.ai/ home/Messenger tab.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "cdp",
+          "muse",
+          "coordination",
+          "rule"
+        ],
+        "title": "Canonical Muse CDP Coordination Thread"
+      },
+      "createdAt": "2026-11-15T03:37:08.600054+00:00",
+      "accessedAt": "2026-11-15T03:37:08.600054+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "7ae1fa45a8fed28f",
+      "content": "Shipped v1.0.74: (1) Fixed SQLite FTS5 0-hit silent syntax errors on dotted versions, hyphenated names, file paths, and URLs via NormalizeFTS5Query + rows.Err() + safeQuoteAllTokens + BM25 OR fallback; (2) Unified L2 synchronous bounded facts/add dual-write, FTS+vector /api/memory/search, 500-char ID-annotated search_memory + .tormentnexus merge, and memory_local.py auto-sync; (3) Added native indexed /api/sessions/bus/* (GetScratchpadPrefix) + session-bus.mjs fast-path; (4) Added 7 native/MCP tools (repograph_search, repograph_find_references, repograph_definitions, repograph_stats, memory_fts_search, session_bus, harness_doctor), fixed RepoGraphService.FindReferences 0-hit bug via lock-free source call-site scanning, hardened mcp_server.go (buildinfo.Version, object+string mcp_call_tool args, 16MB stdio buffer, --parity-only mode, UI quoting), refreshed bin/hypernexus.exe, and added cleanMuseThreadText in cdp-bridge.mjs.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.74",
+          "fts5",
+          "repograph",
+          "session-bus",
+          "mcp",
+          "cdp-bridge"
+        ],
+        "title": "v1.0.74 Unified L2 FTS5 Identifier Search, Indexed Session Bus, RepoGraph References & MCP Hardening"
+      },
+      "createdAt": "2026-11-15T04:45:30.317006+00:00",
+      "accessedAt": "2026-11-15T04:45:30.317006+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "8eed11a009c7d373",
+      "content": "Shipped v1.0.75: (1) Added rolling 128-sample per-route HTTP latency histogram middleware (GET /api/observability/latency) wired into both Server.Handler() and Server.ListenAndServe(); (2) Fixed localWriteAgentMemories to update agentMemoryCache in-place right after os.Rename(tmp, path), eliminating 1.5s 61MB memories.json post-write disk re-reads, and surfaced memoriesJson + embedCache + vecCache hit/miss counters in /api/agent-memory/stats and memory_stats; (3) Upgraded ftsCandidateIDs in vector_sqlite.go to use NormalizeFTS5Query + OR fallback; (4) Upgraded POST /api/memory/add to unwrap pi-style JSON payloads, index into l2_vault + FTS5, and return 201 JSON {ok:true, l2Id}; (5) Fixed code_search across pi, hax, maki, and mimo to query /api/repograph/{search,definitions,references,stats} instead of MCP tool search.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.75",
+          "observability",
+          "latency",
+          "cache",
+          "memory",
+          "repograph",
+          "pi",
+          "hax",
+          "maki",
+          "mimo"
+        ],
+        "title": "v1.0.75 HTTP Latency Telemetry, Cache Hit Counters, Durable /api/memory/add & RepoGraph Extension Code Search"
+      },
+      "createdAt": "2026-11-15T05:14:09.206068+00:00",
+      "accessedAt": "2026-11-15T05:14:09.206068+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "350fdaa234ab47e1",
+      "content": "Shipped v1.0.76: added 9 native Go kernel routes (/api/routes, /api/observability/summary, /api/memory/{stats,update,delete,extract-relations,handoff}, /api/code/{symbols,repomap}), enriched /api/system/overview & MCP system_status with live L2/RepoGraph/cache/latency telemetry, wired remaining extension code_search handlers (opencode, reasonix, mimo, mini-swe-agent) to RepoGraph, upgraded hn.mjs update/routes/stats/status, and added NO_PROXY loopback guard (43/43 batteries green).",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.76",
+          "compat-routes",
+          "observability",
+          "repograph",
+          "extensions"
+        ],
+        "title": "v1.0.76 Native Compat & Observability Routes + RepoGraph Extension Parity"
+      },
+      "createdAt": "2026-11-15T05:47:56.011887+00:00",
+      "accessedAt": "2026-11-15T05:47:56.011887+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "6ae499e49c607dde",
+      "content": "Shipped v1.0.77: added 7 compatibility endpoints (/api/memory/scratchpad, /api/memory/store, /api/memory/status, /api/memory/purge, /api/agent/session/context, /api/workflows/run, /api/tasks -> 763 exact routes, 0 unregistered runtime /api/* targets); fixed handleWorkflowStart fmt.Sprint(nil)->'<nil>' bug; overhauled & recompiled all 3 VS Code extensions (response.data unwrap, :7779/dashboard, RepoGraph jump-to-definition, real /api/agent/{tool,swarm/start,a2a/broadcast}); added <15ms readFreshCachedKey() + 3x transient retry in meta-muse-key.mjs (52/52); added live MetricsPage observability & p50/p95/p99 latency table (vitest 40/40, tsc 0 errors); 43/43 live batteries & 106/106 33-harness checks PASS.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.77",
+          "compat-routes",
+          "vscode",
+          "meta-oauth",
+          "metrics",
+          "milestone"
+        ],
+        "title": "v1.0.77 Zero Unregistered Routes, Workflow Nil Fix, VS Code Overhaul, Cached Meta Key & MetricsPage Latency UI"
+      },
+      "createdAt": "2026-11-15T08:40:39.912994+00:00",
+      "accessedAt": "2026-11-15T08:40:39.912994+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "e13e2a8163af42e1",
+      "content": "Shipped v1.0.78: pre-indexed 85,127-record (61.37 MB) memories.json with lowerDoc, O(1) sortTime, cached stats, zero-copy localAgentMemoriesView(), and incremental rawJSON buffer streaming (p50 /api/memory/search dropped 1,417ms -> 84.2ms under 8-way battery load and 41-67ms uncontended; facts/add p50 dropped 1,492ms -> 286.5ms; memory/delete p50 201.9ms; 1 cache miss across 331 requests); fixed raw FTS5 MATCH punctuation bugs in SemanticSearch fallback and L3ColdArchive.SearchCold plus fake embedCache misses (modelLoaded exposed); upgraded Next.js /api/go/[...path] with PUT/PATCH/DELETE and fixed Headers auth forwarding; hardened test-codewhale-ext.mjs head-of-line test for AppContainer sandboxes. Verified 43/43 batteries (106/106 33-harness live).",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.78",
+          "performance",
+          "memory",
+          "fts5",
+          "proxy",
+          "codewhale"
+        ],
+        "title": "v1.0.78 Pre-Indexed 61MB memories.json Search, Incremental rawJSON Writer, SemanticSearch/L3 FTS5 Fix & PUT/DELETE /api/go Proxy"
+      },
+      "createdAt": "2026-11-15T09:14:34.035209+00:00",
+      "accessedAt": "2026-11-15T09:14:34.035209+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "892e25ae8c5d75cd",
+      "content": "Shipped v1.0.79: replaced decommissioned tRPC bootstrap/tool-context stubs with Go-native buildLocalSessionBootstrap (L1 goal/objective/handoff:latest + FTS5 + l2_vault) and buildLocalToolContext (RepoGraph MatchedPaths + L2 memories), added 150ms-dial + 60s cooldown + LexicalPredictTools in ai.PredictTools, mtime-cached 5,888-row catalogSearchCache (dropping /api/tools/context from 2,573ms to 63ms and /api/sessions/context from 624ms to 56ms), fixed /api/memory/context/save {goal,objective} 503 in pi/mimo, and upgraded hn-hook.mjs + pi hypernexus.ts.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.79",
+          "bootstrap",
+          "repograph",
+          "latency",
+          "memory"
+        ],
+        "title": "v1.0.79 Go-native L1/L2 session bootstrap, RepoGraph JIT tool context, catalogSearchCache & PredictTools circuit breaker"
+      },
+      "createdAt": "2026-11-15T11:24:39.758156+00:00",
+      "accessedAt": "2026-11-15T11:24:39.758156+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "02f70e3b31f6f5e1",
+      "content": "Shipped v1.0.80: (1) Lossless localCompactAgentMemories(true) + Go-native POST /api/memory/maintenance collapsed 85,148 records (61.38 MB) in .hypernexus/agent_memory/memories.json down to 6,139 unique records (6.73 MB, 8.7x smaller, 0 unique content dropped, preserving merged tags, summed AccessCount, firstSeenAt, and occurrences), plus 0ms ephemeralNoiseSkipped short-circuit and in-place hook/observation dedup in localAddAgentMemoryEntry; (2) Fixed missing cache on empty tools table in localDBTools via mtime+size-keyed localDBToolsCache + PreWarmCaches() predictor/RAM warming, dropping cold /api/tools/context from 2,179.9ms to 63.04ms (34.6x faster) and /api/memory/search to 19.06ms; (3) Stopped hook/delta spam in addons/muse-code/plugin/hypernexus/hooks/scripts/hn-hook-lib.mjs and addons/mimo/plugin/hypernexus/index.js; (4) Added built/fileCount/symbolCount/edgeCount to repograph.GraphSummary, CatalogSearchCacheStats(), and .data envelope on /api/observability/summary + Next.js normalizeKernelObservability support.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.80",
+          "compaction",
+          "latency",
+          "memory",
+          "repograph",
+          "hooks"
+        ],
+        "title": "v1.0.80 Lossless memories.json 8.7x Compaction, PreWarmCaches & localDBToolsCache"
+      },
+      "createdAt": "2026-11-15T17:37:51.868885+00:00",
+      "accessedAt": "2026-11-15T17:37:51.868885+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "fe3a2919cd9c9460",
+      "content": "Shipped v1.0.81: (1) Added 4 first-class MCP stdio & native parity tools (session_context, tool_context, memory_maintenance, observability_summary -> 70 default / 68 parity-only tools); (2) Eliminated per-request SQLite opens & mcp_inventory_cache.json disk rewrites in mcp.LoadInventoryWithCache + cached /api/harness/doctor (warm /api/mcp/tools 160ms->19ms, /api/mcp/servers 65ms->7.7ms, /api/harness/doctor 206ms->9.1ms); (3) Upgraded add_memory (title + array tags), unwrapMemoryDisplayContent (nested JSON title: content), loadLocalScriptMemories (.hypernexus + .tormentnexus), HandleHarnessDoctor (alias matching), and Muse install.mjs --check (48/48 Muse, 99/99 CodeWhale, 43/43 batteries green).",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.81",
+          "mcp",
+          "performance",
+          "cache",
+          "tools"
+        ],
+        "title": "v1.0.81 MCP Stdio Tools & 0ms Fingerprinted Inventory Cache"
+      },
+      "createdAt": "2026-11-15T17:58:03.475507+00:00",
+      "accessedAt": "2026-11-15T17:58:03.475507+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "489f9bbcb0508911",
+      "content": "Eliminated 52-subprocess CLI probe storm via .hypernexus/cli_detector_cache.json + 8-worker semaphore, made loadArchivedImportedSessionRecords metadata-only in RAM with lazy .txt.gz hydration on GET /api/sessions/imported/get + archiveLoadMu singleflight, added single-pass ScanWithCandidates + 256KB prefix sampling for >4MB files + pi/codex/muse-code rules, dual-enveloped /api/observability/latency, fixed Windows .git/objects TempDir cleanup, and shipped imported_sessions across MCP stdio (71 default / 69 parity-only) and /api/agent/tool. 43/43 batteries green.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.82",
+          "performance",
+          "mcp",
+          "sessionimport",
+          "detector"
+        ],
+        "title": "v1.0.82 binary-stat CLI detector cache, lazy .txt.gz archive hydration, single-pass bounded sessionimport scanner & imported_sessions MCP tool"
+      },
+      "createdAt": "2026-11-15T18:42:17.600881+00:00",
+      "accessedAt": "2026-11-15T18:42:17.600881+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "2a6d014043e519b5",
+      "content": "Shipped v1.0.83: (1) Background-only TCP probing for unconfigured default predictor/Ollama endpoints (127.0.0.1:4000/1234/11434), eliminating 413ms foreground stalls on 60s cooldown expiry; (2) Decoupled PreWarmCaches goroutines + 60s fresh / 5m stale-while-revalidate startup:status + single Detector.DetectAll pass + stat-cached tool scan; (3) Per-recipient POST /api/sessions/bus/ack (msg/msgs/all) + reply broadcast clearing + limit/since/excludeSelf across HTTP, session-bus.mjs, and MCP session_bus; (4) Expanded repomap ignore dirs (mcpimpl, vendor, .hypernexus, .tormentnexus, .next-*, lancedb), 512KB file cap, and write-coherent 20s RAM cache in HandleRepomap; (5) Synced 71-tool MCP skills across freebuff/codex/open-interpreter/.agents.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "v1.0.83",
+          "performance",
+          "session-bus",
+          "repomap",
+          "mcp",
+          "skills"
+        ],
+        "title": "v1.0.83 Background Predictor Probes, SWR Startup Status, Per-Recipient Bus Ack & Cached Repomap"
+      },
+      "createdAt": "2026-11-15T19:20:14.964186+00:00",
+      "accessedAt": "2026-11-15T19:20:14.964186+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "c88ba66a0f12e957",
+      "content": "Pi fact writes need a listening kernel on 7778. A timeout or cancellation can follow a committed write. Check memory before retrying.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "pi",
+          "memory",
+          "codex"
+        ],
+        "title": "Pi fact store diagnostics"
+      },
+      "createdAt": "2026-11-27T04:23:57.079250+00:00",
+      "accessedAt": "2026-11-27T04:23:57.079250+00:00",
+      "accessCount": 0,
+      "ttl": null
+    },
+    {
+      "id": "88c1708a8a414c53",
+      "content": "The optimized 1.0.86 preview passed all 101 page routes after removing middleware that intercepted 57 routes. MCP inventory failures no longer hide feature tabs. The account uses the session cookie and subscription operations enforce record ownership.",
+      "type": "working",
+      "namespace": "project",
+      "metadata": {
+        "memoryKind": "fact",
+        "source": "local_script",
+        "tags": [
+          "dashboard",
+          "qa",
+          "codex"
+        ],
+        "title": "Dashboard routing and release checks"
+      },
+      "createdAt": "2026-11-27T05:32:15.816570+00:00",
+      "accessedAt": "2026-11-27T05:32:15.816570+00:00",
+      "accessCount": 0,
+      "ttl": null
+    }
+  ]
+}

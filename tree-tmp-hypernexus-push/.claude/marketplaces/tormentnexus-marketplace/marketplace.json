@@ -1,0 +1,20 @@
+{
+  "plugins": {
+    "hypernexus@hypernexus-marketplace": {
+      "source": {
+        "source": "local",
+        "path": "C:\\Users\\hyper\\workspace\\HyperNexus\\plugins\\hypernexus"
+      }
+    },
+    "hypernexus": {
+      "source": {
+        "source": "local",
+        "path": "C:\\Users\\hyper\\workspace\\HyperNexus\\plugins\\hypernexus"
+    "tormentnexus@tormentnexus-marketplace": {
+      "source": {
+        "source": "local",
+        "path": "C:\\Users\\hyper\\workspace\\tormentnexus\\.claude\\plugins\\cache\\tormentnexus"
+      }
+    }
+  }
+}
