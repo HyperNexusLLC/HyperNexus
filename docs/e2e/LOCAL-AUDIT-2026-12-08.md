@@ -51,3 +51,49 @@ the parallel internal-browser audit runs and its report lands here.
 - Production-surface sweep (`hypernexus.site`) — read-only route + console
   pass once confirmed as the intended target.
 - Re-dispatch Muse.ai immediately after login (the dispatch script is ready).
+
+---
+
+# Phase 3 — API probe (cloud interface & functions) — 2026-12-08
+
+Tool: `scripts/e2e-api-probe.cjs` — status/schema/latency capture, labeled
+`[QA-AUDIT-TEST]` writes with cleanup, billing guard (money routes read-only),
+empty/malformed validation states, 404 honesty. Corrected run: **16 calls —
+13 PASS / 3 WARN**.
+
+## Confirmed kernel findings (all reproduced twice)
+
+**F1 (P1) — `facts/add` duplicates writes 5×.** One POST `/api/memory/facts/add`
+created FIVE distinct store records (`fact-…` ids, identical title/content).
+Dedupe/idempotence missing in the write path. Cleanup had to delete all copies.
+
+**F2 (P2) — validation errors return 503.** Empty `facts/add` body and
+malformed `observations/record` payloads answer `503` ("missing memory
+content" / "missing observation content"). 503 = service unavailable; a client
+validation error must be 400/422. Probe expectation kept strict (WARN stays
+visible until the kernel is fixed).
+
+**F3 (P1) — deleted records remain FTS-searchable (zombie index).**
+`POST /api/memory/delete` reports `deletedCount:1, ok:true` per record and the
+authoritative store (`/api/memory/list`) drops to 0 rows — but
+`/api/memory/fts-search` still returns every deleted row indefinitely
+(10/10 zombies after a 2-wave cleanup + waits). Search-level data-integrity
+bug: a user who deletes a memory can still find it. Fix: invalidate the FTS
+(+ vector cache) projection inside the delete path.
+
+## Probe-side notes (not product bugs)
+
+- `GET /api/agent-memory/pickup` is POST-with-body (400 "invalid JSON body" on
+  GET; ideally 405). Config is not at `/api/config` or `/api/kernel/config`
+  (404 both) — exercised indirectly via `/api/billing/status`; exact route
+  name to be confirmed from the kernel router before the next probe version.
+- Slow calls: `/api/mcp/tools` 11.5s (tool-inventory aggregation),
+  `/api/billing/status` ~3.5s + `/api/agent-memory/stats` ~3.8s (config-read
+  path; above the documented ~3s), semantic `/api/memory/search` 2–12s
+  (cold-embed class; FTS fast path 48ms).
+
+## Cleanup status
+
+Authoritative store: clean (0 test rows). FTS index: 10 zombie rows from the
+deleted probes — left in place deliberately as F3 evidence; the kernel fix
+(invalidate-on-delete) is the remedy.

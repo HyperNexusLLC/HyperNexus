@@ -322,3 +322,22 @@ Verified the parked "slices 3–9 push" item is superseded; nothing is pending o
 - [ ] P2 (2026-12-08): ingest-side write idempotency REMAINS — the search-bridge/harvester ingest still writes 2-3 rows per fact (search dedupes display; storage accumulates). Structural fix per the search-duplicates entry: content-key unique index or harvester skip-window. This is the remaining half of the write-side idempotency TODO.
 - [x] RESOLVED (2026-12-08): the 15-minute "kernel write wedge" was NOT a deadlock — a post-boot WAL checkpoint storm (memory.db 341MB + 124MB WAL) made early writes time out while reads stayed fast; the vault kept accepting harvester writes throughout. Ops guidance: when writes hang but row timestamps keep advancing, check `memory.db-wal` size + last-row times BEFORE suspecting code. Also: forced kernel kills leave a stale lock file (boot log recovers it; boot ~8s). Ruled out along the way: SQL write locks (free), `execBusyRetry` (bounded + ctx-aware), opt-in ONNX conflict embed (HYPERNEXUS_MEMORY_DEDUP unset), `requireWriteAuth` (trivial), memoryManager type.
 - [ ] P2 (2026-12-08): memory-first pivot backlog (research started, paused by Tier-1 failure hunt): (a) portability — SPEC WRITTEN: see MEMORY_PORTABILITY.md (2026-12-08): content-addressed export/merge, hn-memory-export/1 NDJSON, 6 acceptance tests to write first — what moves between machines/repo clones; (b) UPSERT + EXISTS dedupe for the ingest side; (c) entities/relations layer (knowledge graph) — schema + commit path; (d) export/import format for the vault; (e) retrieval quality tuning (the ranking quirk: stale keyword-hits score above semantically relevant fresh memories); (f) security review of the memory stack (secrets/PII scanning of vault content, redaction policy).
+
+## 2026-12-08 — API probe findings (details: docs/e2e/LOCAL-AUDIT-2026-12-08.md)
+
+Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
+
+- **[P1] `facts/add` duplicates writes 5×** — one POST `/api/memory/facts/add`
+  created five distinct store records with identical content. Write path needs
+  idempotence/dedupe (or the bridge fan-out needs a single-writer fix).
+- **[P1] Deleted records remain FTS-searchable (zombie index)** —
+  `/api/memory/delete` succeeds and the store drops the rows, but
+  `/api/memory/fts-search` still returns them indefinitely (10/10 zombies after
+  two cleanup waves). Fix: invalidate the FTS + vector-cache projection inside
+  the delete path. 10 zombie rows intentionally left as evidence.
+- **[P2] Validation errors return 503** — empty `facts/add` and malformed
+  `observations/record` payloads answer 503 ("missing memory/observation
+  content") where 400/422 is the correct class.
+- **[P2] Latency tail** — `/api/mcp/tools` 11.5s (inventory aggregation);
+  `/api/billing/status` ~3.5s and `/api/agent-memory/stats` ~3.8s (config-read
+  path, above the documented ~3s).
