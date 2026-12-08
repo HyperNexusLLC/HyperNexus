@@ -57,6 +57,24 @@ function now() {
 	return new Date().toISOString();
 }
 
+// ─── Tags normalization ─────────────────────────────────────────────────────
+// Tags are heterogeneous across producers and eras: CSV strings (kernel
+// L2VaultRecord.Tags), arrays (envelope-era records), empty strings, or
+// absent (omitempty). Every consumer must normalize before .some/.join/
+// .includes — string tags used to crash readers with "is not a function".
+function asTagArray(v: unknown): string[] {
+	if (Array.isArray(v))
+		return v.filter(
+			(t: unknown): t is string => typeof t === "string" && t.trim() !== "",
+		);
+	if (typeof v === "string" && v.trim() !== "")
+		return v
+			.split(",")
+			.map((t) => t.trim())
+			.filter((t) => t !== "");
+	return [];
+}
+
 // ─── System prompt guidance ────────────────────────────────────────────
 const TN_SYSTEM_PROMPT = `
 ## TormentNexus Integration
@@ -200,7 +218,9 @@ export default function (pi: ExtensionAPI) {
 						.filter(
 							(m) =>
 								m.content?.toLowerCase().includes(q) ||
-								m.tags?.some((t: string) => t.toLowerCase().includes(q)),
+								asTagArray(m.tags).some((t: string) =>
+									t.toLowerCase().includes(q),
+								),
 						)
 						.slice(0, 5);
 					if (relevant.length > 0) {
@@ -277,13 +297,6 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	// ══════════════════════════════════════════════
-	// COMMERCIAL RBAC — TOOL CALL ENFORCEMENT
-	// ══════════════════════════════════════════════
-
-	pi.on("tool_call", async (event, ctx) => {
-		// Check dangerous operations against TN commercial RBAC
-		// Only check bash/shell commands, not file content (write/edit tools can contain any text)
-		if (event.toolName === "bash" || event.toolName === "shell") {
 	// ENTERPRISE RBAC — TOOL CALL ENFORCEMENT
 	// ══════════════════════════════════════════════
 
@@ -302,7 +315,6 @@ export default function (pi: ExtensionAPI) {
 		for (const pattern of dangerousPatterns) {
 			if (inputStr.includes(pattern.toLowerCase())) {
 				const res = await tnJson(
-					"/api/commercial/authorize",
 					"/api/enterprise/authorize",
 					{
 						method: "POST",
@@ -319,18 +331,12 @@ export default function (pi: ExtensionAPI) {
 				if (!allowed) {
 					return {
 						block: true,
-						reason: `Commercial policy blocks: ${pattern}. Use tn_memory_store for destructive operations.`,
 						reason: `Enterprise policy blocks: ${pattern}. Use tn_memory_store for destructive operations.`,
 					};
 				}
 			}
 		}
 
-
-		} // end bash-only RBAC guard
-
-		// Log tool execution to TN audit
-		await tnOk("/api/commercial/audit/log", {
 		// Log tool execution to TN audit
 		await tnOk("/api/enterprise/audit/log", {
 			method: "POST",
@@ -385,7 +391,6 @@ export default function (pi: ExtensionAPI) {
 	// ══════════════════════════════════════════════
 
 	pi.on("user_bash", async (event, ctx) => {
-		await tnOk("/api/commercial/audit/log", {
 		await tnOk("/api/enterprise/audit/log", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
@@ -593,7 +598,7 @@ export default function (pi: ExtensionAPI) {
 			body: JSON.stringify({
 				content: JSON.stringify({
 					content: data.content,
-					tags: data.tags ?? [],
+					tags: asTagArray(data.tags),
 					category: data.category ?? "general",
 					timestamp: now(),
 				}),
@@ -718,14 +723,54 @@ export default function (pi: ExtensionAPI) {
 				};
 			const memories: string[] = await res.json();
 			const limit = params.limit ?? 20;
+			// Records arrive heterogeneous: tags may be a CSV string (kernel
+			// L2VaultRecord.Tags), an array (older envelope records), empty
+			// string, or absent (omitempty). The old code did `p.tags ?? []`
+			// which passes strings/"" straight through, so m.tags.some() and
+			// m.tags.join() threw "is not a function" on any CSV-tagged record.
 			const parsed = memories
 				.map((m) => {
 					try {
 						const p = JSON.parse(m);
+						let content: string =
+							typeof p.content === "string" && p.content !== ""
+								? p.content
+								: m;
+						let category: string =
+							typeof p.category === "string" && p.category !== ""
+								? p.category
+								: "general";
+						const recordTags = asTagArray(p.tags);
+						// Legacy wrapper records (written before the 2026-12-08
+						// writer fix): content is itself a JSON envelope
+						// {content, tags, category, timestamp}. Unwrap one level so
+						// both old and new records render and filter identically.
+						let envelopeTags: string[] = [];
+						if (content.startsWith("{")) {
+							try {
+								const inner = JSON.parse(content);
+								if (
+									inner &&
+									typeof inner.content === "string" &&
+									inner.content !== ""
+								) {
+									envelopeTags = asTagArray(inner.tags);
+									if (
+										typeof inner.category === "string" &&
+										inner.category !== "" &&
+										category === "general"
+									)
+										category = inner.category;
+									content = inner.content;
+								}
+							} catch {
+								/* plain content that happens to start with "{" */
+							}
+						}
 						return {
-							content: p.content ?? m,
-							tags: p.tags ?? [],
-							category: p.category ?? "general",
+							content,
+							tags: [...new Set([...recordTags, ...envelopeTags])],
+							category,
 						};
 					} catch {
 						return { content: m, tags: [], category: "general" };
@@ -1419,7 +1464,8 @@ export default function (pi: ExtensionAPI) {
 					})
 					.filter(
 						(m: any) =>
-							m?.category === "plan" || m?.tags?.includes("system:plan"),
+							m?.category === "plan" ||
+							asTagArray(m?.tags).includes("system:plan"),
 					)
 					.slice(0, 10);
 
