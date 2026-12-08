@@ -23,10 +23,12 @@ function readStdin() {
 async function post(path, body) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), BUDGET_MS);
+  const headers = { "Content-Type": "application/json" };
+  if (hookSession) headers["X-HyperNexus-Session"] = hookSession;
   try {
     const res = await fetch(`${BASE}${path}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(body),
       signal: ctrl.signal,
     });
@@ -38,6 +40,8 @@ async function post(path, body) {
   }
 }
 
+let hookSession = "";
+
 async function main() {
   let input = {};
   try {
@@ -47,6 +51,7 @@ async function main() {
     input = {};
   }
   const sessionId = input.session_id || input.sessionId || "";
+  hookSession = String(sessionId).trim();
   const content =
     "Transcript compacting: active goal is in scratchpad key `goal`; " +
     "latest summary tagged session,summary holds the resume point." +

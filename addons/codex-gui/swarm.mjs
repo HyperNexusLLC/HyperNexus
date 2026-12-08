@@ -38,18 +38,28 @@ function usage() {
   ].join("\n");
 }
 function fail(msg) { process.stderr.write(`[swarm] FAIL: ${msg}\n`); process.exit(1); }
-function out(obj) { process.stdout.write(JSON.stringify(obj, null, 2) + "\n"); }
+function out(obj) { process.stdout.write(`${JSON.stringify(obj, null, 2)}\n`); }
 function opt(name) {
   const i = process.argv.indexOf(name);
   return i >= 0 && process.argv[i + 1] && !process.argv[i + 1].startsWith("--") ? process.argv[i + 1] : null;
 }
+// Session attribution (trace-arm contract): the swarm worker id is this
+// process's session identity — argv is static for the process, so capture once
+// and stamp every kernel call. Empty stays empty (manual/one-off runs report
+// "unattributed" honestly rather than inventing an identity).
+const hookSession = (opt("--worker") || "").trim();
+
 async function req(method, path, body) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), TIMEOUT);
+  // Explicit header build (not a conditional empty-object spread — the lint
+  // flags ...(cond ? {...} : {}) as a slop hazard).
+  const headers = { "Content-Type": "application/json" };
+  if (hookSession) headers["X-HyperNexus-Session"] = hookSession;
   try {
-    const r = await fetch(BASE + path, {
+    const r = await fetch(`${BASE}${path}`, {
       method, signal: ctrl.signal,
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await r.text();
@@ -62,7 +72,7 @@ async function req(method, path, body) {
 }
 function itemsOf(payload) {
   if (!payload || typeof payload !== "object") return [];
-  const d = payload.data !== undefined ? payload.data : payload;
+  const d = payload.data === undefined ? payload : payload.data;
   for (const k of ["results", "facts", "memories", "items", "data","hits"]) {
     if (Array.isArray(d?.[k])) return d[k];
   }
@@ -96,18 +106,18 @@ function normalizeFts(items) {
 }
 async function search(q, limit) {
   const simple = q.replace(/[^a-zA-Z0-9 _-]/g, " ").replace(/\s+/g, " ").trim();
-  const f = await req("GET", "/api/memory/fts-search?q=" + encodeURIComponent(simple) + "&limit=" + (limit || 50));
+  const f = await req("GET", `/api/memory/fts-search?q=${encodeURIComponent(simple)}&limit=${limit || 50}`);
   let ftsHits = [];
   if (f.status === 200) ftsHits = normalizeFts(itemsOf(f)).filter(function (x) { return isTask(x) || isReport(x); });
   let last = null;
   let semHits = [];
   for (let n = 0; n < 3; n++) {
-    const r = await req("GET", "/api/memory/search?q=" + encodeURIComponent(simple) + "&limit=" + (limit || 50));
+    const r = await req("GET", `/api/memory/search?q=${encodeURIComponent(simple)}&limit=${limit || 50}`);
     if (r.status === 200) { semHits = itemsOf(r); break; }
     last = r;
     await new Promise(function (s) { setTimeout(s, 2000 * (n + 1)); });
   }
-  if (!ftsHits.length && !semHits.length) fail("memory search failed after 3 tries (HTTP " + (last ? last.status : "n/a") + "): " + JSON.stringify(last ? last.data : null).slice(0, 200));
+  if (!ftsHits.length && !semHits.length) fail(`memory search failed after 3 tries (HTTP ${last ? last.status : "n/a"}): ${JSON.stringify(last ? last.data : null).slice(0, 200)}`);
   const seen = new Set();
   return ftsHits.concat(semHits).filter(function (x) { const k = taskIdOf(x) || JSON.stringify(x).slice(0, 120); if (seen.has(k)) return false; seen.add(k); return true; });
 }
@@ -125,19 +135,19 @@ async function storeFact(body, what) {
   if (title) {
     for (let n = 0; n < 3; n++) {
       await new Promise(function (s) { setTimeout(s, 15000); });
-      const v = await req("GET", "/api/memory/search?q=" + encodeURIComponent(title) + "&limit=5");
+      const v = await req("GET", `/api/memory/search?q=${encodeURIComponent(title)}&limit=5`);
       const items = itemsOf(v.data);
       if (items.some((f) => strOf(f, ["title", "name"]) === title)) return { status: 200, data: { verified: "landing" } };
     }
   }
-  fail(what + " store failed after 2 tries (HTTP " + last.status + "): " + JSON.stringify(last.data).slice(0, 200));
+  fail(`${what} store failed after 2 tries (HTTP ${last.status}): ${JSON.stringify(last.data).slice(0, 200)}`);
 }
 // Scratchpad mirror (session-bus transport pattern): SQLite-fast writes and
 // one-GET reads, so inbox/roster are immediately consistent even while the
 // facts search index lags on a saturated box. Facts remain the audit trail.
 async function scratchSet(key, obj) {
   const r = await req("POST", "/api/memory/scratchpad/set", { key, value: JSON.stringify(obj) });
-  if (r.status !== 200) fail("scratchpad set failed (HTTP " + r.status + "): " + JSON.stringify(r.data).slice(0, 200));
+  if (r.status !== 200) fail(`scratchpad set failed (HTTP ${r.status}): ${JSON.stringify(r.data).slice(0, 200)}`);
 }
 async function scratchMap() {
   const r = await req("GET", "/api/memory/scratchpad/get");
@@ -154,13 +164,13 @@ async function cmdAssign() {
   const goal = opt("--goal");
   if (!worker) fail("assign needs --worker <thread-id>");
   if (!goal) fail("assign needs --goal \"...\"");
-  const taskId = "sw-" + Date.now().toString(36);
+  const taskId = `sw-${Date.now().toString(36)}`;
   const content = [
     `worker: ${worker}`, `task: ${taskId}`, "status: assigned",
     `goal: ${goal}`, `files: ${opt("--files") || "(none)"}`,
     `criteria: ${opt("--criteria") || "report STATUS: DONE with changed files + verification"}`,
   ].join("\n");
-  await scratchSet("swarm:task:" + taskId, { task: taskId, worker, goal, files: opt("--files") || "(none)", criteria: opt("--criteria") || "", title: `[swarm-task] ${taskId} -> ${worker}`, content, ts: Date.now() });
+  await scratchSet(`swarm:task:${taskId}`, { task: taskId, worker, goal, files: opt("--files") || "(none)", criteria: opt("--criteria") || "", title: `[swarm-task] ${taskId} -> ${worker}`, content, ts: Date.now() });
   await storeFact({
     title: `[swarm-task] ${taskId} -> ${worker}`, content,
     tags: [...TAGS, "swarm-task"], category: "swarm-task",
@@ -213,7 +223,7 @@ async function cmdReport() {
     `worker: ${worker}`, `task: ${task}`, `status: ${status}`,
     `summary: ${opt("--summary") || "(none)"}`, `files: ${opt("--files") || "(none)"}`,
   ].join("\n");
-  await scratchSet("swarm:report:" + task, { task, worker, status, summary: opt("--summary") || "(none)", files: opt("--files") || "(none)", title: `[swarm-report] ${task} ${status}`, content, ts: Date.now() });
+  await scratchSet(`swarm:report:${task}`, { task, worker, status, summary: opt("--summary") || "(none)", files: opt("--files") || "(none)", title: `[swarm-report] ${task} ${status}`, content, ts: Date.now() });
   await storeFact({
     title: `[swarm-report] ${task} ${status}`, content,
     tags: [...TAGS, "swarm-report"], category: "swarm-report",
@@ -265,9 +275,9 @@ async function cmdWatch() {
   while (true) {
     const q = worker ? `[swarm-report] ${worker.slice(0, 8)}` : "[swarm-report]";
     const smap = await scratchMap();
-    const sraw = smap["swarm:report:" + task];
+    const sraw = smap[`swarm:report:${task}`];
     let srep = null;
-    if (sraw) { try { srep = typeof sraw === "string" ? JSON.parse(sraw) : sraw; } catch (e) { srep = null; } }
+    if (sraw) { try { srep = typeof sraw === "string" ? JSON.parse(sraw) : sraw; } catch { srep = null; } }
     if (srep && srep.task) {
       out({ ok: true, task, status: srep.status || "REPORTED", report: String(srep.content || srep.summary || "").slice(0, 500) });
       return;
@@ -280,7 +290,7 @@ async function cmdWatch() {
       return;
     }
     if (Date.now() >= deadline) {
-      process.stderr.write(`[swarm] TIMEOUT: no report for ${task} after ${timeoutMs}ms` + "\n");
+      process.stderr.write(`[swarm] TIMEOUT: no report for ${task} after ${timeoutMs}ms\n`);
       process.exit(2);
     }
     await new Promise(function (s) { setTimeout(s, pollMs); });
@@ -293,7 +303,7 @@ async function main() {
   if (cmd === "report") return cmdReport();
   if (cmd === "roster") return cmdRoster();
   if (cmd === "watch") return cmdWatch();
-  process.stderr.write(usage() + "\n");
+  process.stderr.write(`${usage()}\n`);
   process.exit(cmd === "--help" || cmd === "-h" ? 0 : 1);
 }
 main().catch((e) => fail(e.message || String(e)));

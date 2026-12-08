@@ -16,6 +16,12 @@ try {
   if (raw) payload = JSON.parse(raw);
 } catch { /* empty stdin */ }
 
+// Session attribution (trace-arm contract): hook events carry the harness
+// session id; stamp it on every kernel call so observations attribute to the
+// right chain. Empty stays empty — the kernel honestly reports "unattributed"
+// rather than inventing an identity.
+const hookSession = String(payload?.session_id || payload?.sessionId || "").trim();
+
 if (event === "PreToolUse") {
   const cmd = String(payload?.tool_input?.CommandLine || payload?.tool_input?.command || "");
   const destructive = /\b(rm\s+-rf\s+\/|Remove-Item\s+.*-Recurse\s+.*-Force\s+[A-Za-z]:\\$|format\s+[a-z]:|git\s+reset\s+--hard\s+HEAD~)/i.test(cmd);
@@ -33,7 +39,7 @@ if (event === "SessionStart") {
       const d = await r.json();
       const goal = d?.scratchpad?.goal;
       if (typeof goal === "string" && goal.trim()) {
-        process.stdout.write(JSON.stringify({ additionalContext: `[HyperNexus Goal] ${goal.trim().slice(0, 400)}` }) + "\n");
+        process.stdout.write(`${JSON.stringify({ additionalContext: `[HyperNexus Goal] ${goal.trim().slice(0, 400)}` })}\n`);
       }
     }
   } catch { /* fail-open */ }
@@ -42,9 +48,11 @@ if (event === "SessionStart") {
 
 if (event === "PostToolUse") {
   try {
+    const headers = { "Content-Type": "application/json" };
+    if (hookSession) headers["X-HyperNexus-Session"] = hookSession;
     await fetch(`${BASE}/api/memory/observations/record`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         source: "antigravity-gui",
         tool: payload?.tool_name || "unknown",

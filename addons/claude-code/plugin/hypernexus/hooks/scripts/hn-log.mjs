@@ -30,17 +30,19 @@ function readStdin() {
 }
 
 function clamp(s, n) {
-  s = String(s ?? "");
-  return s.length > n ? s.slice(0, n) : s;
+  const v = String(s ?? "");
+  return v.length > n ? v.slice(0, n) : v;
 }
 
 async function post(path, body) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), BUDGET_MS);
+  const headers = { "Content-Type": "application/json" };
+  if (hookSession) headers["X-HyperNexus-Session"] = hookSession;
   try {
     const res = await fetch(`${BASE}${path}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(body),
       signal: ctrl.signal,
     });
@@ -52,6 +54,8 @@ async function post(path, body) {
   }
 }
 
+let hookSession = "";
+
 async function main() {
   let input = {};
   try {
@@ -62,13 +66,14 @@ async function main() {
   }
 
   const toolName = input.tool_name || input.tool || "";
+  hookSession = String(input.session_id || input.sessionId || "").trim();
   const filePath =
     input.tool_input?.file_path || input.tool_input?.path || input.file || "";
   const prompt = clamp(input.prompt || input.user_prompt || "", 300);
 
-  let title = `claude-code:${KIND}`;
+  const title = `claude-code:${KIND}`;
   let content = `Claude Code hook event: ${KIND}.`;
-  let tags = ["client:claude-code", `hook:${KIND}`];
+  const tags = ["client:claude-code", `hook:${KIND}`];
   let type = "progress";
 
   switch (KIND) {

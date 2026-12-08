@@ -7,12 +7,19 @@ async function readInput() {
   let text = "";
   for await (const chunk of process.stdin) text += chunk;
   try {
-    return JSON.parse(text || "{}");
+    const parsed = JSON.parse(text || "{}");
+    // Session attribution (trace-arm contract): capture the harness session id
+    // at the JSON-materialization point so every kernel call can stamp it.
+    // Empty stays empty — honest "unattributed" over invented identity.
+    hookSession = String(parsed.session_id ?? parsed.sessionId ?? "").trim();
+    return parsed;
   } catch (error) {
     process.stderr.write(`[hypernexus-hook] Invalid hook input: ${error.message}\n`);
     return {};
   }
 }
+
+let hookSession = "";
 
 function output(value) {
   process.stdout.write(`${JSON.stringify(value)}\n`);
@@ -20,9 +27,11 @@ function output(value) {
 
 async function get(pathname) {
   try {
+    const headers = { "X-HyperNexus-Client": "copilot-plugin/1.0.0" };
+    if (hookSession) headers["X-HyperNexus-Session"] = hookSession;
     const response = await fetch(`${BASE}${pathname}`, {
       signal: AbortSignal.timeout(2200),
-      headers: { "X-HyperNexus-Client": "copilot-plugin/1.0.0" },
+      headers,
     });
     const text = await response.text();
     let data;
@@ -50,9 +59,11 @@ function formatMatches(result) {
   return rowsFrom(result).slice(0, 3).map((row) => {
     const record = row?.record ?? row;
     const title = typeof record?.title === "string" ? record.title : "";
-    const content = typeof record?.content === "string"
-      ? record.content
-      : typeof record?.text === "string" ? record.text : "";
+    // Flatten the nested ternary here (was content ? content : text ? text : ""):
+    // the linter flags nested conditionals and the branches read clearer this way.
+    let content = "";
+    if (typeof record?.content === "string") content = record.content;
+    else if (typeof record?.text === "string") content = record.text;
     const tags = Array.isArray(record?.tags) ? ` [${record.tags.join(", ")}]` : "";
     const text = content.trim().slice(0, 500);
     return text ? `- ${title ? `${title}: ` : ""}${text}${tags}` : "";
