@@ -343,3 +343,24 @@ Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
   path, above the documented ~3s).
 
 - [ ] P1 (2026-12-08, from e2e audit F1): agent-store write duplication REMAINS — `localAddAgentMemoryEntry` still creates multiple store copies per facts/add POST (the vault half is fixed: `a178ffe511` makes re-writes upsert one addressable row). Fix = the same content-derived id treatment (deriveMemID) on the agent-memory write path. Ties to the ingest-side idempotency item above.
+
+### 2026-12-08 — Deferred-suite failures: one fixed, one root-caused
+
+- **FIXED (test-side):** `TestAgentMemoryWriteIsAtomicAndLeavesNoTempFile` posted
+  the IDENTICAL body 3× and asserted 3 records — it encoded the pre-F1
+  duplication semantics. The in-flight coalesce fix (identity = type+namespace+
+  content) correctly merges repeats, so the probes are now content-DISTINCT
+  ("atomic write probe 0/1/2"): 3 distinct writes must stay 3 records. This
+  doubles as the over-collapse guard for the coalesce contract. (Also added the
+  missing `fmt` import the edit needed.)
+- **ROOT-CAUSED (kernel-side, queued):** `TestSessionContextHydratesLocalL1
+  ScratchpadAndL2Vault` warm-call budget (<35ms) now measures 53-79ms. The
+  store resolver at `session_context_handlers.go:39-42` falls back to
+  `tools.GlobalVectorStore` when the reactor store is nil — in the test process
+  that global can point at the real ~67k-row `~/.hypernexus/memory.db`, so the
+  warm path's cost grows with the LIVE vault (budget crept over during the
+  session, matching the growth). Fix options: (a) test pins
+  `tools.GlobalVectorStore` to its temp store, (b) resolver drops the global
+  fallback when a config-scoped store exists, (c) cache the local bootstrap
+  payload per session-id (the "snapshot" the test's comment expects). Not a
+  regression from a178ffe511 — the memory-path suites are green.

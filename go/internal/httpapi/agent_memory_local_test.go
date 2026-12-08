@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -96,7 +97,13 @@ func TestAgentMemoryWriteIsAtomicAndLeavesNoTempFile(t *testing.T) {
 
 	for i := 0; i < 3; i++ {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/api/memory/facts/add", strings.NewReader(`{"content":"atomic write probe","tags":["test"]}`))
+		// Distinct content per write: the F1 coalesce contract (identity =
+		// type+namespace+content) must merge REPEATS of the same content but
+		// never collapse genuinely distinct records — this doubles as the
+		// over-collapse guard while keeping this test's real subject (atomic
+		// write, no stray .tmp) intact.
+		body := fmt.Sprintf(`{"content":"atomic write probe %d","tags":["test"]}`, i)
+		req := httptest.NewRequest(http.MethodPost, "/api/memory/facts/add", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		server.Handler().ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
