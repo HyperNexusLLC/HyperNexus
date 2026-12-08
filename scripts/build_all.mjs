@@ -169,6 +169,39 @@ function clearStaleNextBuildLock(appRelativeDir) {
   printStep(`Removed stale Next.js lock at ${path.relative(repoRoot, lockPath)}.`);
 }
 
+function pruneStaleNextTypeIncludes(appRelativeDir) {
+  // WHY: Next.js appends its distDir's generated-types globs to the app
+  // tsconfig's "include" on every build. When the dist dir is per-build
+  // (.next-build-locked-<ts> — the temp-dir build escape hatch), those entries
+  // outlive the directory and accumulate: apps/web/tsconfig.json had grown
+  // 63 dead entries by 2026-12-08. This prunes any ".next-build-locked-*/..."
+  // include line whose base directory no longer exists.
+  //
+  // Line-based on purpose: JSON parse/stringify would drop tsconfig comments
+  // and reformat the file (churn that has burned merges before). Entries come
+  // in pairs (types + dev/types) and both match the same base-dir test.
+  const appDir = path.join(repoRoot, ...appRelativeDir.split("/"));
+  const tsconfigPath = path.join(appDir, "tsconfig.json");
+  if (!existsSync(tsconfigPath)) {
+    return;
+  }
+
+  const originalLines = readFileSync(tsconfigPath, "utf8").split(/\r?\n/);
+  const keptLines = originalLines.filter((line) => {
+    const match = line.match(/"(\.next-build-locked-[^"/]+)\//);
+    if (!match) {
+      return true;
+    }
+    return existsSync(path.join(appDir, match[1]));
+  });
+
+  const removed = originalLines.length - keptLines.length;
+  if (removed > 0) {
+    writeFileSync(tsconfigPath, keptLines.join("\n"));
+    printStep(`Pruned ${removed} stale Next generated-types include(s) from ${path.relative(repoRoot, tsconfigPath)}.`);
+  }
+}
+
 function copyDirectory(sourceDir, targetDir) {
   rmSync(targetDir, { recursive: true, force: true });
   mkdirSync(path.dirname(targetDir), { recursive: true });
@@ -268,6 +301,10 @@ function runWorkspaceBuild() {
   if ((result.status ?? 1) !== 0) {
     fail("Workspace build failed", result);
   }
+
+  // Step: keep the app tsconfig free of dead per-build type includes (see
+  // pruneStaleNextTypeIncludes for the accumulation mechanism).
+  pruneStaleNextTypeIncludes("apps/web");
 }
 
 function runBrowserExtensionBuilds() {

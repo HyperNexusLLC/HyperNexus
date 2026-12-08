@@ -101,9 +101,13 @@ copy numbers from lane artifacts or this file's history.
   imports into `plans/view.tsx`). Mitigation: commit immediately after
   edits; merge gates must check duplicate IMPORTS, not just declarations.
 
-- [ ] **tsconfig/next-env churn** — Next appends `.next-build-locked-<ts>`
-  type-include entries per build; prune stale entries post-build (next to
-  the new step-5 in `build-dashboard.mjs`).
+- [x] RESOLVED (2026-12-08) — **tsconfig/next-env churn**: `pruneStaleNextTypeIncludes`
+  added to `scripts/build_all.mjs` (runs after the workspace build): removes
+  `.next-build-locked-*/…` include lines whose base dir no longer exists
+  (line-based to preserve tsconfig comments/formatting). Also applied
+  immediately: 59 dead include lines pruned from `apps/web/tsconfig.json`
+  (63 accumulated entries, the 4 stable `.next*` variant pairs kept).
+  Verified: `node --check` + `tsc --noEmit` clean after the prune.
 
 - [x] STALE (verified 2026-12-08, no action needed) — **zod undeclared**: the claimed
   `packages/ui` zod imports no longer exist (zero matches across its
