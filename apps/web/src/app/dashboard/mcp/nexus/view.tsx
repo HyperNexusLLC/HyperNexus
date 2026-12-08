@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { productBrand } from "@/lib/product-brand";
 
 interface TormentNexusServer {
     uuid: string;
@@ -111,10 +112,10 @@ export default function TormentNexusPage() {
             <div className="flex items-center justify-between">
                 <div>
                     <h1 className="text-2xl font-bold text-white">
-                        TormentNexus Management
+                        {productBrand.name} Management
                     </h1>
                     <p className="mt-1 text-sm text-gray-400">
-                        Manage MCP servers via the TormentNexus backend at port 12009
+                        Manage MCP servers via the {productBrand.name} backend at port 12009
                     </p>
                 </div>
                 <div className="flex items-center gap-3">
@@ -269,15 +270,15 @@ export default function TormentNexusPage() {
                 <div className="flex items-center justify-center py-12">
                     <div className="h-6 w-6 animate-spin rounded-full border-2 border-indigo-500 border-t-transparent" />
                     <span className="ml-3 text-sm text-gray-400">
-                        Loading TormentNexus servers...
+                        Loading {productBrand.name} servers...
                     </span>
                 </div>
             ) : servers.length === 0 ? (
                 <div className="rounded-xl border border-gray-700 bg-gray-800/30 p-8 text-center">
                     <p className="text-gray-400">
                         {status?.available
-                            ? "No MCP servers registered in TormentNexus yet. Click \"+ Add Server\" to register one."
-                            : "TormentNexus backend is offline. Start it at http://localhost:12009 to manage servers."}
+                            ? `No MCP servers registered in ${productBrand.name} yet. Click "+ Add Server" to register one.`
+                            : `${productBrand.name} backend is offline. Start it at http://localhost:12009 to manage servers.`}
                     </p>
                 </div>
             ) : (
@@ -322,7 +323,7 @@ export default function TormentNexusPage() {
                                     <button
                                         onClick={() => handleDeleteServer(server.uuid)}
                                         className="rounded-lg bg-red-600/20 px-2 py-1 text-[10px] font-medium text-red-300 hover:bg-red-600/40 transition-colors"
-                                        title="Remove this server from TormentNexus"
+                                        title={`Remove this server from ${productBrand.name}`}
                                     >
                                         Remove
                                     </button>
@@ -355,7 +356,7 @@ export default function TormentNexusPage() {
             {/* TormentNexus Info Footer */}
             <div className="rounded-xl border border-gray-700/50 bg-gray-800/30 p-4 text-xs text-gray-500">
                 <p>
-                    <strong className="text-gray-400">TormentNexus Backend:</strong>{" "}
+                    <strong className="text-gray-400">{productBrand.name} Backend:</strong>{" "}
                     {status?.url ?? "http://localhost:12009"} •{" "}
                     <strong className="text-gray-400">Integration:</strong> HTTP Bridge
                     via TormentNexusBridgeService •{" "}
