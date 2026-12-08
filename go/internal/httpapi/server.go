@@ -5060,6 +5060,14 @@ func (s *Server) handleMemoryAddFact(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
 		return
 	}
+	// Validation is a CLIENT error (400), never a service outage (503) — e2e
+	// audit 2026-12-08 F2: an empty facts/add body answered 503 "missing memory
+	// content". Checked before the upstream call so bad input never costs a
+	// bridge round-trip either.
+	if strings.TrimSpace(stringValue(payload["content"])) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "missing memory content"})
+		return
+	}
 	var result any
 	upstreamBase, err := s.callUpstreamJSON(r.Context(), "memory.addFact", payload, &result)
 	if err == nil {
@@ -5100,8 +5108,21 @@ func (s *Server) handleMemoryAddFact(w http.ResponseWriter, r *http.Request) {
 			if title != "" && !strings.Contains(content, title) {
 				vaultContent = title + "\n" + content
 			}
+			// The vault copy must be ADDRESSABLE from the id the client knows —
+			// the local record id. The old time-minted `fact-<unixnano>` id was
+			// unreachable by POST /api/memory/delete (whose fact-+trim scheme is
+			// the alias path's mint, compat_routes.go), so 'deleted' facts stayed
+			// searchable forever (e2e audit 2026-12-08 F3's true root cause) and
+			// every retry/repeat piled an orphan row (F1's vault half). Same mint
+			// as the /api/memory/store alias; ON CONFLICT upsert in Commit makes
+			// re-writes of the same local record idempotent.
+			vaultID := "fact-" + strings.TrimPrefix(stringValue(memory["id"]), "local-")
+			if vaultID == "fact-" {
+				// No local id surfaced — keep a unique mint rather than collide.
+				vaultID = fmt.Sprintf("fact-%d", time.Now().UnixNano())
+			}
 			rec := controlplane.L2VaultRecord{
-				ID:             fmt.Sprintf("fact-%d", time.Now().UnixNano()),
+				ID:             vaultID,
 				SessionID:      "local-add-fact",
 				Type:           controlplane.MemoryType("working"),
 				Kind:           "fact",
@@ -5171,6 +5192,12 @@ func (s *Server) handleMemoryRecordObservation(w http.ResponseWriter, r *http.Re
 		if existing, _ := payload["sessionId"].(string); strings.TrimSpace(existing) == "" {
 			payload["sessionId"] = sid
 		}
+	}
+	// Same contract as facts/add (audit 2026-12-08 F2): content or narrative
+	// must exist or the caller gets 400 — never 503 for their own bad input.
+	if strings.TrimSpace(stringValue(payload["content"])) == "" && strings.TrimSpace(stringValue(payload["narrative"])) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "missing observation content"})
+		return
 	}
 	var result any
 	upstreamBase, err := s.callUpstreamJSON(r.Context(), "memory.recordObservation", payload, &result)

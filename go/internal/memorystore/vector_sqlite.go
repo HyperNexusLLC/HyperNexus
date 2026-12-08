@@ -401,7 +401,13 @@ func (s *VectorStore) DeleteMemory(ctx context.Context, id string) error {
 		if _, e := s.db.ExecContext(c, `DELETE FROM l2_vault WHERE id = ?`, id); e != nil {
 			return e
 		}
-		_, e := s.db.ExecContext(c, `DELETE FROM l2_memory_fts WHERE memory_id = ?`, id)
+		if _, e := s.db.ExecContext(c, `DELETE FROM l2_memory_fts WHERE memory_id = ?`, id); e != nil {
+			return e
+		}
+		// Search reads l2_vault_fts (a DIFFERENT projection than l2_memory_fts)
+		// — without this the deleted row stays matchable forever. e2e audit
+		// 2026-12-08 F3: 10/10 deleted probes survived fts-search as zombies.
+		_, e := s.db.ExecContext(c, `DELETE FROM l2_vault_fts WHERE id = ?`, id)
 		return e
 	}); err != nil {
 		return err
