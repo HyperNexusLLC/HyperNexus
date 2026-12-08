@@ -158,10 +158,11 @@ function DashboardHomeClientContent() {
 		mcpStatusQuery.data !== null &&
 		!mcpStatusQuery.error;
 
-	// Use TN Kernel data when tRPC is unreachable (feeds isBootstrapping below).
-	// NOTE (2026-12-07 audit): the Go-sidecar fallback *display* never got wired —
-	// a merge dropped the consumer that fed goData into the view, so today the
-	// polling only drives the bootstrapping state. Tracked in TODO.md.
+	// Use TN Kernel data when tRPC is unreachable. The tRPC → Go → defaults
+	// chain in the memos below is complete and live; what a merge lost was the
+	// visible INDICATOR that the data is fallback-sourced — restored as the
+	// banner in the return below (2026-12-07 audit follow-up).
+	const fallbackMode = !trpcReachable && goData.connected;
 	const isBootstrapping = !trpcReachable && !goData.connected;
 
 	const refreshDashboard = async () => {
@@ -421,6 +422,16 @@ function DashboardHomeClientContent() {
 	return (
 		<div className="flex flex-col min-h-screen bg-black text-zinc-100">
 			<div className="flex-1 p-4 md:p-6 min-h-0 overflow-auto">
+				{fallbackMode && (
+					<div
+						className="mb-4 rounded-lg border border-amber-600/40 bg-amber-600/10 px-3 py-2 text-xs text-amber-300"
+						title="tRPC (the primary data plane) is unreachable, so panels below serve data polled from the Go kernel REST API. Reduced coverage and freshness compared to the tRPC path."
+						data-testid="fallback-source-banner"
+					>
+						⚠ Fallback data source active: tRPC unreachable — values below
+						come from the Go kernel REST API and may be less fresh.
+					</div>
+				)}
 				{renderActiveTab()}
 			</div>
 		</div>
