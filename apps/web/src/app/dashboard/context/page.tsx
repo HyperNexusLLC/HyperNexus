@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from 'react';
+import { productBrand } from '@/lib/product-brand';
 import { Card, CardContent, CardHeader, CardTitle, Button, Badge, ScrollArea } from "@hypernexus/ui";
 import { Layers, Plus, Trash2, Loader2, RefreshCw, FileText, Code2, Copy, Check } from "lucide-react";
 import { trpc } from '@/utils/trpc';
@@ -76,7 +77,7 @@ export default function ContextDashboard() {
                         Context Manager
                     </h1>
                     <p className="text-zinc-500 mt-2">
-                        Manage the set of files that are injected into the TormentNexus context prompt for active AI sessions.
+                        Manage the set of files that are injected into the {productBrand.name} context prompt for active AI sessions.
                     </p>
                 </div>
                 <Button

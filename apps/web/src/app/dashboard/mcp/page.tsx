@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 
 import Link from "next/link";
 import type { ComponentType, FormEvent } from "react";
+import { productBrand } from "@/lib/product-brand";
 import {
 	Button,
 	Card,
@@ -567,7 +568,7 @@ function AddServerForm({ onDone }: { onDone: () => void }): React.JSX.Element {
 						Add downstream MCP server
 					</CardTitle>
 					<p className="text-sm text-zinc-500 mt-1">
-						Register another MCP endpoint under TormentNexus’s aggregated
+						Register another MCP endpoint under {productBrand.name}’s aggregated
 						router.
 					</p>
 				</div>
@@ -759,7 +760,7 @@ function AddServerForm({ onDone }: { onDone: () => void }): React.JSX.Element {
 						<Button
 							type="submit"
 							disabled={createMutation.isPending}
-							title="Register this downstream MCP server in TormentNexus"
+							title={`Register this downstream MCP server in ${productBrand.name}`}
 							aria-label="Add downstream MCP server"
 							className="bg-blue-600 hover:bg-blue-500 text-white"
 						>
@@ -880,7 +881,7 @@ function BulkImportForm({
 						Bulk import MCP config
 					</CardTitle>
 					<p className="text-sm text-zinc-500 mt-1">
-						Import existing client configs and fold them into TormentNexus’s
+						Import existing client configs and fold them into {productBrand.name}’s
 						router.
 					</p>
 				</div>
@@ -992,7 +993,7 @@ function BulkImportForm({
 						<Button
 							type="submit"
 							disabled={importMutation.isPending || Boolean(preview?.error)}
-							title="Import all valid server definitions from this config into TormentNexus"
+							title={`Import all valid server definitions from this config into ${productBrand.name}`}
 							aria-label="Import MCP server configuration"
 							className="bg-purple-600 hover:bg-purple-500 text-white"
 						>
@@ -1129,7 +1130,7 @@ export function MCPDashboardOverview(): React.JSX.Element {
 			typeof window === "undefined"
 				? true
 				: window.confirm(
-						`Delete MCP server '${serverName}'? This removes the server from TormentNexus configuration.`,
+						`Delete MCP server '${serverName}'? This removes the server from ${productBrand.name} configuration.`,
 					);
 		if (!confirmed) {
 			return;
@@ -1341,7 +1342,7 @@ export function MCPDashboardOverview(): React.JSX.Element {
 						MCP Router Control Plane
 					</h1>
 					<p className="text-zinc-500 mt-2 max-w-3xl">
-						TormentNexus should read like the ultimate MCP aggregator/router
+						{productBrand.name} should read like the ultimate MCP aggregator/router
 						first: one operator surface, many downstream servers, semantic
 						search and grouping, lifecycle control, traffic visibility, and
 						client config sync.
@@ -1478,7 +1479,7 @@ export function MCPDashboardOverview(): React.JSX.Element {
 								<Server className="h-4 w-4 text-blue-400" /> Aggregation
 							</div>
 							<p className="mt-2 text-sm text-zinc-500">
-								One TormentNexus endpoint should make many downstream MCP
+								One {productBrand.name} endpoint should make many downstream MCP
 								servers feel like a coherent control plane, not a pile of loose
 								wires.
 							</p>
@@ -1683,7 +1684,7 @@ export function MCPDashboardOverview(): React.JSX.Element {
 											Local compat fallback is active for{" "}
 											{discoverySummary.localCompatCount} managed server
 											{discoverySummary.localCompatCount === 1 ? "" : "s"}, so
-											TormentNexus is surfacing config-backed records with
+											{productBrand.name} is surfacing config-backed records with
 											stable local IDs and action links while live core
 											telemetry is unavailable.
 										</span>
@@ -1862,7 +1863,7 @@ export function MCPDashboardOverview(): React.JSX.Element {
 														Ready cache looks stale
 													</div>
 													<p className="mt-1 text-rose-100/90">
-														This server is marked ready, but TormentNexus has
+														This server is marked ready, but {productBrand.name} has
 														zero cached tools for it. That usually means an
 														older discovery failure got cached as success. Run a
 														binary refresh to repair it.
@@ -1879,7 +1880,7 @@ export function MCPDashboardOverview(): React.JSX.Element {
 														</div>
 														<p className="mt-1 text-xs text-zinc-400">
 															{isLocalCompatServer
-																? "This server is being surfaced through local compat fallback, so these controls act on the TormentNexus-managed local config record while upstream core telemetry is unavailable."
+																? `This server is being surfaced through local compat fallback, so these controls act on the ${productBrand.name}-managed local config record while upstream core telemetry is unavailable.`
 																: "Keep the operator controls anchored on every server card so inspection, edits, cache warm-up, health tests, and logs stay one click away."}
 														</p>
 													</div>
@@ -2158,7 +2159,7 @@ export function MCPDashboardOverview(): React.JSX.Element {
 																	)
 																}
 																disabled={deleteServerMutation.isPending}
-																title={`Delete ${server.name} from TormentNexus configuration`}
+																title={`Delete ${server.name} from ${productBrand.name} configuration`}
 																aria-label={`Delete ${server.name}`}
 																className="border-red-500/30 text-red-200 hover:bg-red-500/10"
 															>
@@ -2292,7 +2293,7 @@ const MCP_TABS = [
 	{ id: "system", label: "System Status" },
 	{ id: "tool-sets", label: "Tool Sets" },
 	{ id: "tools", label: "Tools Registry" },
-	{ id: "tormentnexus", label: "TormentNexus Core" },
+	{ id: "tormentnexus", label: `${productBrand.name} Core` },
 ] as const;
 
 export default function MCPDashboard(): React.JSX.Element {
