@@ -40,6 +40,14 @@ const TN_TIMEOUT_MS = 2500;
 // /api/memory/search can take 6s+ when Ollama is slow, so these use a much
 // tighter budget and simply return no context rather than block.
 const TN_FAST_TIMEOUT_MS = 400;
+// Explicit memory tool calls (agent-invoked) legitimately take 2-6s+ while the
+// kernel runs FTS + MiniLM embeddings (measured 2.1-3.3s healthy on 2026-12-07,
+// with 6s+ warm/cold variance). The 2.5s default was cutting off healthy calls
+// mid-flight and the retry-once still expired before the kernel answered - the
+// flaky "HTTP 0 ... Retry" failures this shim kept surfacing. Memory routes get
+// 8s per attempt (worst case 2x8s via tnFetch's GET retry); hot-path hooks keep
+// the 400ms budget above so turns never stall on them.
+const TN_MEM_TIMEOUT_MS = 8000;
 function tnFetchWithTimeout(
 	path: string,
 	timeoutMs: number,
@@ -59,9 +67,10 @@ async function tnFetch(
 	path: string,
 	init?: RequestInit,
 	signal?: AbortSignal,
+	timeoutMs: number = TN_TIMEOUT_MS,
 ): Promise<Response> {
 	try {
-		return await tnFetchWithTimeout(path, TN_TIMEOUT_MS, init, signal);
+		return await tnFetchWithTimeout(path, timeoutMs, init, signal);
 	} catch {
 		// Retry-once for idempotent GETs on transport failure (2026-12-07:
 		// cold-start queries timed out at the 8s budget while the kernel loaded
@@ -71,7 +80,7 @@ async function tnFetch(
 		const method = (init?.method ?? 'GET').toUpperCase();
 		if (method === 'GET' && !signal?.aborted) {
 			try {
-				return await tnFetchWithTimeout(path, TN_TIMEOUT_MS, init, signal);
+				return await tnFetchWithTimeout(path, timeoutMs, init, signal);
 			} catch {
 				// fall through to the graceful fallback below
 			}
@@ -933,6 +942,7 @@ export default function (pi: ExtensionAPI) {
 					`/api/memory/search?query=${encodeURIComponent(params.query)}`,
 					{},
 					signal,
+					TN_MEM_TIMEOUT_MS,
 				);
 				if (!res.ok)
 					return {
@@ -995,7 +1005,7 @@ export default function (pi: ExtensionAPI) {
 					structuredContent: { count: parsed.length, memories: parsed },
 				};
 			}
-			const res = await tnFetch("/api/memory/list", {}, signal);
+			const res = await tnFetch("/api/memory/list", {}, signal, TN_MEM_TIMEOUT_MS);
 			if (!res.ok)
 				return {
 					content: [
