@@ -78,6 +78,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
   if (!tab?.webSocketDebuggerUrl) {
     console.log("SWEEP-FAIL: could not create audit tab");
+    // exitCode + return rather than process.exit: keeps the async IIFE's
+    // natural end (no bare expression statements, lint-clean flow).
     process.exitCode = 1;
     return;
   }
