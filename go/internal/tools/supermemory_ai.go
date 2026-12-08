@@ -203,16 +203,21 @@ func HandleAddMemory(ctx context.Context, args map[string]interface{}) (ToolResp
 		sessionID = "manual"
 	}
 
-	wrapped := map[string]interface{}{
-		"content":   content,
-		"tags":      parseTags(tags),
-		"category":  category,
-		"timestamp": time.Now().UTC().Format(time.RFC3339),
-	}
+	// FIXED (2026-12-08): this used to JSON-marshal {content,tags,category,
+	// timestamp} INTO the Content field, storing every memory as a JSON blob
+	// of its own wrapper — inconsistent with the HTTP path (memory_handlers.go)
+	// which stores content PLAIN. The record fields below already carry the
+	// category/tags/timestamp, so the wrapper was pure corruption: search
+	// consumers printed raw JSON and the pi-side reader crashed on the
+	// resulting record shapes. Match the HTTP path's contract exactly.
 	if strings.TrimSpace(title) != "" {
-		wrapped["title"] = strings.TrimSpace(title)
+		titleTag := "title=" + strings.TrimSpace(title)
+		if strings.TrimSpace(tags) == "" {
+			tags = titleTag
+		} else {
+			tags = tags + "," + titleTag
+		}
 	}
-	wrappedJSON, _ := json.Marshal(wrapped)
 
 	record := controlplane.L2VaultRecord{
 		ID:             fmt.Sprintf("mem-%s-%d", strings.ReplaceAll(category, " ", "_"), time.Now().UnixNano()),
@@ -221,7 +226,7 @@ func HandleAddMemory(ctx context.Context, args map[string]interface{}) (ToolResp
 		Kind:           "fact",
 		Category:       category,
 		Tags:           tags,
-		Content:        string(wrappedJSON),
+		Content:        content,
 		Importance:     importance,
 		HeatScore:      50.0,
 		LastAccessedAt: time.Now(),
@@ -502,19 +507,4 @@ func HandleMemoryStats(ctx context.Context, args map[string]interface{}) (ToolRe
 		"L2 Vault: %d | FTS indexed: %d | Scratchpad keys: %d | Spaced repetition: %d | VecCache: loaded=%v rows=%d hits=%v misses=%v | EmbedCache: hits=%d misses=%d",
 		vaultCount, ftsCount, scratchCount, srCount, vcLoaded, vcRows, vcTel["hits"], vcTel["misses"], embHits, embMisses,
 	))
-}
-
-func parseTags(tagsStr string) []string {
-	if tagsStr == "" {
-		return nil
-	}
-	parts := strings.Split(tagsStr, ",")
-	result := make([]string, 0, len(parts))
-	for _, p := range parts {
-		t := strings.TrimSpace(p)
-		if t != "" {
-			result = append(result, t)
-		}
-	}
-	return result
 }
