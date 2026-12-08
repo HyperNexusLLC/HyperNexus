@@ -341,3 +341,5 @@ Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
 - **[P2] Latency tail** — `/api/mcp/tools` 11.5s (inventory aggregation);
   `/api/billing/status` ~3.5s and `/api/agent-memory/stats` ~3.8s (config-read
   path, above the documented ~3s).
+
+- [ ] P1 (2026-12-08, from e2e audit F1): agent-store write duplication REMAINS — `localAddAgentMemoryEntry` still creates multiple store copies per facts/add POST (the vault half is fixed: `a178ffe511` makes re-writes upsert one addressable row). Fix = the same content-derived id treatment (deriveMemID) on the agent-memory write path. Ties to the ingest-side idempotency item above.
