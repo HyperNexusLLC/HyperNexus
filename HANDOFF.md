@@ -3054,3 +3054,30 @@ before declaring content unique.
   normal; shims are correct). Machine-level npx resolution quirk — use the
   direct entry or `pnpm exec vitest`.
 - better-sqlite3 rebuilt for Node 24 (`pnpm rebuild better-sqlite3`).
+
+## 2026-12-08 — Branch + stash reconciliation (executive protocol STEP 2, triaged)
+
+**Branches (8 local) — all triaged, none need merging:**
+- 0 ahead / 49-745 behind (fully merged lineage, nothing to preserve):
+  `hn2old-merge`, `local/hn2old-merge-20261205`, `merge/muse-wonder-dashboard`,
+  `merge/sync-sub3a-services`.
+- 16-17 ahead / 49-74 behind — but the "ahead" SHAs are rewritten-era
+  duplicates of work ALREADY in main, and their content deltas vs merge-base
+  are (a) ~9,411 files of Edge-cdp browser-profile cache junk that main
+  deliberately untracked, and (b) SUPERSEDED TormentNexus brand drift
+  (e.g. feat/mimo-plugin-max-surface's nexus-status.test.ts renames
+  `getHyperNexusStatusSummary` -> `getTormentNexusStatusSummary` — regressive).
+  clean-main's own tip commit states it: "branch holds no unique work".
+  Verdict: FULLY REDUNDANT -> left unmerged per the protocol's retention
+  exception; branches kept (nondestructive), no forward merge.
+
+**Stashes (4) — content verified landed or runtime-only, all kept:**
+- `stash@{0}` (filter-branch-prep churn): its 33-line HANDOFF entry is ALREADY
+  in main's HANDOFF.md (verified: "Merge-drift wave closed" + store-shadowing
+  entry present); remainder = a2a_traffic log + .memdb runtime churn.
+- `stash@{1}` (pre-ff-merge working state 2026-12-05, 80 files/104k lines):
+  the pre-rewrite working tree snapshot — superseded by the rewritten-main
+  restoration that is current main.
+- `stash@{2}` (7-line traffic log), `stash@{3}` (hypernexus.db binary churn):
+  runtime artifacts, no code.
+No stashes dropped (nondestructive policy); nothing ported (all landed).
