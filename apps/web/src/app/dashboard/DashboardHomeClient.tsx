@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, Suspense } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { trpc } from "../../utils/trpc";
 import {
 	DashboardHomeView,
@@ -15,11 +15,8 @@ import {
 	type DashboardTrafficSummary,
 } from "./dashboard-home-view";
 import { useTNKernelDashboard } from "../../hooks/useTNKernelData";
-import { useGoSidecarDashboard } from "../../hooks/useGoSidecarData";
 import { BrowserToolWidget } from "../../components/BrowserToolWidget";
 import { VibeCheckWidget } from "../../components/VibeCheckWidget";
-
-import { motion, AnimatePresence } from "framer-motion";
 
 // Consolidated all dashboard views directly into dashboard-home-view.tsx
 
@@ -36,14 +33,19 @@ const SESSION_STATUS_PRIORITY: Record<
 	stopped: 0,
 };
 
-const TABS = [
-	{ id: "console", label: "Mission Control" },
-	{ id: "mcp", label: "MCP & Tool Registry" },
-	{ id: "memory", label: "Memory & GraphRAG" },
-	{ id: "workflows", label: "Swarm & Workflows" },
-	{ id: "settings", label: "Settings & Commercial" },
-	{ id: "settings", label: "Settings & Enterprise" },
-] as const;
+// 2026-12-07 audit: the tab system (TABS bar + handleTabChange) died in a
+// merge while its vestiges survived — activeTab was still read and passed to
+// a view that ignores it, and 8 legacy subpages redirect to ?tab= values that
+// resolved to nothing. Contract now honest and minimal: a ?tab= value scrolls
+// to the live home section it names. The in-page sidebar is the one real
+// navigation surface; resurrecting a second tab bar would be duplicate IA.
+const TAB_ANCHORS: Record<string, string> = {
+	console: "mission-control",
+	mcp: "mcp-registry",
+	memory: "memory-graphrag",
+	workflows: "workflow-orchestration",
+	settings: "governance-billing",
+};
 
 export function sortSessions(sessions: DashboardSessionSummary[]) {
 	if (!Array.isArray(sessions)) return [];
@@ -76,13 +78,17 @@ export function DashboardHomeClient() {
 }
 
 function DashboardHomeClientContent() {
-	const router = useRouter();
 	const searchParams = useSearchParams();
 	const activeTab = searchParams.get("tab") || "console";
 
-	const handleTabChange = (tabId: string) => {
-		router.replace(`/dashboard?tab=${tabId}`);
-	};
+	// Resolve ?tab= to the matching home anchor. Unknown values (legacy eras)
+	// fall through silently to the top of the page.
+	useEffect(() => {
+		const anchorId = TAB_ANCHORS[activeTab];
+		if (!anchorId) return;
+		const el = document.getElementById(anchorId);
+		el?.scrollIntoView({ behavior: "smooth", block: "start" });
+	}, [activeTab]);
 
 	const utils = trpc.useUtils();
 	const toolsClient = trpc.tools as any;
@@ -152,10 +158,10 @@ function DashboardHomeClientContent() {
 		mcpStatusQuery.data !== null &&
 		!mcpStatusQuery.error;
 
-	// Use TN Kernel data when tRPC is unreachable
-	// Use Go sidecar data when tRPC is unreachable
-	const useGoFallback = !trpcReachable && goData.connected;
-
+	// Use TN Kernel data when tRPC is unreachable (feeds isBootstrapping below).
+	// NOTE (2026-12-07 audit): the Go-sidecar fallback *display* never got wired —
+	// a merge dropped the consumer that fed goData into the view, so today the
+	// polling only drives the bootstrapping state. Tracked in TODO.md.
 	const isBootstrapping = !trpcReachable && !goData.connected;
 
 	const refreshDashboard = async () => {
@@ -402,12 +408,10 @@ function DashboardHomeClientContent() {
 				}}
 				pendingSessionActionId={pendingSessionActionId}
 			>
-				{activeTab === "browser" && (
-					<>
-						<BrowserToolWidget />
-						<VibeCheckWidget />
-					</>
-				)}
+				{/* 2026-12-07 audit: this slot previously rendered BrowserToolWidget +
+				    VibeCheckWidget twice — once gated on activeTab==="browser" and once
+				    unconditionally (era splice). The unconditional pair is the live
+				    contract (widgets always visible); the gated duplicate removed. */}
 				<BrowserToolWidget />
 				<VibeCheckWidget />
 			</DashboardHomeView>

@@ -1,3 +1,27 @@
+# Session handoff — dashboard consolidation audit + deep-link resurrection (2026-12-07)
+
+## Done
+
+1. **Consolidation audit shipped** (`docs/qa/DASHBOARD_CONSOLIDATION_AUDIT_2026-12-07.md`): 87 dashboard routes = **16 real pages + 71 redirect stubs** (Milestone-7 redirect architecture). First draft of the audit called 74 routes "orphans" — the stub census corrected it. The real fragmentation was dead anchors + unmounted section files.
+2. **7 feature dashboards resurrected** (health, metrics, workflows, healer, audit, security, pulse views): their only mount was the never-mounted `dashboard-*-section.tsx` chain — 8 of 14 home sidebar anchors were dead. Mounted 4 providers in the live home view; `DashboardSystemRecoverySection`'s 6 state props were already owned by home (~L1422) — classic split-reunion.
+3. **7 stubs carried a double-`router.replace` splice** — the era-stale second call (`?tab=…`) overrode the correct anchor target at RUNTIME while `redirect-sweep.test.ts` pinned only the first (losing) match. Removed stale seconds.
+4. **`?tab=` contract made honest**: the tab system (TABS bar + handleTabChange) died in a merge; `activeTab` was passed to a 4,875-line view that ignores it. Now `TAB_ANCHORS` maps `?tab=→ live anchor` scroll. Dead code (duplicate `settings` TABS entry, unused motion/AnimatePresence/useGoSidecarDashboard, double widget render) removed.
+5. **Surface Directory** (`dashboard-surface-directory.tsx`): all 86 routes labeled/described/tooltipped, mounted on home; `dashboard-surface-directory.test.ts` pins both directions (entry→page and page→entry).
+6. **vitest config**: root config now excludes `.next-build-locked*/**` (stale standalone-build snapshots contain test COPIES with unresolvable `@/` aliases — 8 phantom failures).
+
+## Gotchas learned
+
+- **`router.replace` called twice in one useEffect = the second wins**. A redirect-sweep pin using `.match` (first match only) validated the LOSING call. Use `.matchAll` or enforce one target per stub.
+- **"Anchor exists in a source file" ≠ "anchor exists in the DOM"**. The redirect test searched sources that included unmounted files → false green while 9 deep links were broken. Pin against the live render chain only.
+- **A `.test.tsx` COPY inside a stale build snapshot fails with `Cannot find package '@/…'`** — that is a runner-config artifact of the snapshot, never a code failure.
+- **Audit a route census before calling routes "orphans"**: 71/87 were redirect stubs by design. `grep -c router.replace` + per-page target extraction separates stubs from real pages.
+
+## Next
+
+- Tooltip/label sweep on the 16 real pages; sessions hub (Phase 2); dead-duplicate section triage (Phase 3) — all in TODO.md.
+- Go-sidecar fallback display unwired (`useGoFallback` had no consumer) — P2 in TODO.
+- Owner-gated P0s unchanged (unauth console, SSE/Stripe rotation, billing 502, Hetzner timer, $200 founding call).
+
 # Session handoff — test-infra closure + gap classification (2026-12-07)
 
 ## Done

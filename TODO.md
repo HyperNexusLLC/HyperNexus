@@ -256,6 +256,18 @@ Verified the parked "slices 3–9 push" item is superseded; nothing is pending o
 - [x] /dashboard 401 verified (P0 containment confirmed via CDP audit)
 - [x] Section 2 branch/stash/submodule reconciliation (pi-addon fix superseded by main's FTS routing; stashes classified; lumbros.me bumped)
 - [ ] P2: suppress logged-out 401 console noise on /account + /dashboard/account
+
+## 2026-12-07 — Dashboard consolidation audit (details: docs/qa/DASHBOARD_CONSOLIDATION_AUDIT_2026-12-07.md)
+
+- [x] RESOLVED (2026-12-07): 8 dead sidebar anchors / 7 unreachable feature dashboards (health, metrics, workflows, healer, audit, security, pulse views) — the `dashboard-*-section.tsx` files were factored out but never mounted. Mounted 4 providers in the live home view (SystemRecovery wired to the state home already owned ~L1422).
+- [x] RESOLVED (2026-12-07): double-`router.replace` splice in 7 stubs — the era-stale second call overrode the correct anchor target at runtime while `redirect-sweep.test.ts` pinned only the first (losing) match. Stale calls removed.
+- [x] RESOLVED (2026-12-07): vestigial tab system — `?tab=` deep links resolved to nothing (dead `TABS`/`handleTabChange`, `activeTab` ignored by the view). Now mapped to live home anchors via `TAB_ANCHORS` scroll; dead code + duplicate widget render removed.
+- [x] RESOLVED (2026-12-07): root vitest swept `.next-build-locked-*/standalone/**` build-snapshot test copies (8 phantom failures) — excluded in root `vitest.config.ts`.
+- [x] RESOLVED (2026-12-07): Surface Directory (`dashboard-surface-directory.tsx`) — all 86 routes labeled/described/tooltipped and mounted on home; drift-pinned both directions by `dashboard-surface-directory.test.ts`.
+- [ ] P2: Go-sidecar fallback display unwired — `useGoFallback` was computed but no consumer survives; the `useTNKernelDashboard` polling only feeds `isBootstrapping`. Either pass fallback data to `DashboardHomeView` when tRPC is down or drop the hooks and the claim.
+- [ ] P2: dead duplicate section files triage (nondestructive) — `dashboard-mission-control-header`, `dashboard-memory-section`, `dashboard-mcp-section`, `dashboard-research-workflows-section`, `dashboard-integrations-section` duplicate anchors that are live inline; keep as alternates or archive per file.
+- [ ] P3: tooltip/label sweep on the 16 real dashboard pages (audit Phase 4).
+- [ ] P3: sessions hub consolidation (audit Phase 2) — session-observatory/session-replay/sessions-import/events under one tabbed hub.
 - [ ] P2: cloud_index_b.html 300-line animate loop scope review before that variant ships
 - [ ] P2: reconcile unattributed deletion of hypernexus_ultimate_agent.mp4 in marketing_agent tree (left untouched)
 - [ ] Collect Muse.ai external-browser sweep report when it lands (task re-sent after "Delivery not confirmed")

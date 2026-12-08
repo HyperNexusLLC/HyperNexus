@@ -15,6 +15,15 @@ import ProviderAuthBillingMatrix from "./billing/view";
 import CommandDashboard from "./command/view";
 // High-value views consolidated into single-page dashboard
 import { CrossSessionBusPanel } from "./cross-session-bus-panel";
+// 2026-12-07 consolidation-audit resurrection: these four components were
+// factored out of the home view but never mounted (merge drift), orphaning
+// 7 sidebar anchors and the feature dashboards behind them. See
+// docs/qa/DASHBOARD_CONSOLIDATION_AUDIT_2026-12-07.md.
+import { DashboardWorkflowOrchestrationSection } from "./dashboard-workflow-orchestration-section";
+import { DashboardPromptsDeploymentsSection } from "./dashboard-prompts-deployments-section";
+import { DashboardSystemRecoverySection } from "./dashboard-system-recovery-section";
+import { DashboardConsolidatedSections } from "./dashboard-consolidated-sections";
+import { DashboardSurfaceDirectory } from "./dashboard-surface-directory";
 
 export interface DashboardStatusSummary {
 	initialized: boolean;
@@ -4488,6 +4497,29 @@ export function DashboardHomeView({
 							</details>
 						</div>
 					</div>
+					{/* ── Resurrected consolidated sections (2026-12-07 audit) ──
+					    Mounting the factored-out sections completes the unified page the
+					    sidebar already promises: #workflow-orchestration, #prompts-deployments,
+					    #system-recovery (props wired to the state this file already owns at
+					    ~L1422), and via DashboardConsolidatedSections: #health-metrics,
+					    #skills-workflows, #security-audit, #healer-cognition — plus the
+					    health/metrics/workflows/healer/audit/security/pulse views that were
+					    otherwise unreachable in the live UI. */}
+					<DashboardWorkflowOrchestrationSection />
+					<DashboardPromptsDeploymentsSection />
+					<DashboardSystemRecoverySection
+						runningDiagnostics={runningDiagnostics}
+						triggerDiagnostics={triggerDiagnostics}
+						diagnosticsResult={diagnosticsResult}
+						runningSchemaSync={runningSchemaSync}
+						triggerSchemaSync={triggerSchemaSync}
+						schemaSyncResult={schemaSyncResult}
+					/>
+					<DashboardConsolidatedSections />
+					{/* Surface directory: the index of every dashboard route (2026-12-07
+					    audit) — the 16 standalone pages have no other in-app link surface.
+					    Drift-pinned by dashboard-surface-directory.test.ts. */}
+					<DashboardSurfaceDirectory />
 					{/* Telemetry fallback children widgets */}
 					{children && (
 						<div className="mt-6 border-t border-slate-800 pt-6">

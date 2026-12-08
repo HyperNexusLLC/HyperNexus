@@ -20,6 +20,10 @@ export default defineConfig({
             '**/.next/**',
             '**/.next-dev/**',
             '**/.next-build/**',
+            // Stale standalone-build snapshots (`.next-build-locked-*`, left by
+            // interrupted temp-dir builds) contain COPIES of test files that
+            // fail on unresolvable @/ aliases — vitest must never sweep them.
+            '**/.next-build-locked*/**',
             '**/archive/**',
             '**/vendor/**',
         ],
