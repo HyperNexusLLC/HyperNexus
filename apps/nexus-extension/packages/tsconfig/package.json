@@ -1,6 +1,6 @@
 {
   "name": "@extension/tsconfig",
-  "version": "1.0.105",
+  "version": "1.0.107",
   "description": "chrome extension - tsconfig",
   "private": true,
   "sideEffects": false

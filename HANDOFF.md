@@ -2961,3 +2961,42 @@ Rule of thumb that fell out of this: `git stash show` on runtime-heavy
 worktrees is dominated by `.hypernexus/logs/*.jsonl` — diff per-path with
 `git diff stash@{N}^ stash@{N} -- <path>`, and normalize CRLF + brand rename
 before declaring content unique.
+
+## 2026-12-07 (late) — Billing honesty + config-read latency (v1.0.107, live-verified)
+
+- **P0-class honesty defect FIXED:** `buildLocalBillingStatusResponse`
+  (go/internal/httpapi/billing_handlers.go) fabricated a paid subscription when
+  config was absent — `"Commercial Cloud SaaS" / "ACTIVE (PAID)" / "$499.00 per
+  month" / "Visa ending in 4242"` + invented customer IDs — rendered on the
+  dashboard as real revenue state, contradicting consensus honesty rules AND
+  docs/PRICING.md ground truth ($5/seat/mo). Now: absent config = explicit
+  unknown, block carries `available:false` + `source:"local-preview-unverified"`.
+  Seeded fiction keys (`stripe.customerID=cus_toms6m`, `stripe.nextInvoice`)
+  cleared from the live config table. Contract pinned by new
+  `go/internal/httpapi/billing_honesty_test.go`.
+- **Latency root cause (was NOT the upstream retries alone):** every
+  `localConfigValue`/`localConfigList` call issued TWO WRITE statements per READ
+  (`PRAGMA journal_mode=WAL` + `CREATE TABLE IF NOT EXISTS`) before its SELECT —
+  config reads queued behind memory/tab-state write traffic on
+  `busy_timeout=5000`, stacking `/api/billing/status` to 10-30s (full curl
+  timeouts observed under concurrent calls). Fix: `ensureConfigSchema` one-time
+  init (per-DB-path map, NOT a global sync.Once — per-test DBs need their own
+  schema), reads are pure SELECTs (WAL readers never block behind writers).
+- **Upstream probe bound:** `callUpstreamJSON` wraps the whole upstream phase in
+  `context.WithTimeout(ctx, 4*time.Second)` before the honest local fallback.
+- **Live verification (v1.0.107, bin/hypernexus.exe 54,904,832 bytes):**
+  /api/billing/status 3.7s / 3.5s / 2.9s (was 13.5s → 19.9s → 30s TIMEOUT),
+  all 200; honesty fields confirmed; /health version 1.0.107.
+- **Release sequence used:** VERSION → `node scripts/sync-versions.mjs` (41
+  files + Go buildinfo — MANDATORY before go build or winresources.syso lies
+  about the commit hash) → `go build -o ../bin/hypernexus-new.exe ./cmd/nexus`
+  → `bin/swap-kernel.ps1` → `bin/restart-kernel.ps1` (swap does NOT relaunch).
+- **Muse.ai dispatch state:** QA-audit prompt dispatch to thread 8f3e8782
+  ("Chat — Bobbi") attempted; sidebar+composer succeeded (1077 chars);
+  send/verify RPCs timed out; thread SPA went blank mid-send. Delivery
+  UNCONFIRMED — do NOT re-dispatch blindly (duplicate risk). Recovery: probe for
+  marker `[QA-AUDIT-TEST task` when the thread renders again; re-dispatch once
+  only if absent and healthy.
+- **Still open:** /api/auth/me quiet-200 for no-session (browser-level 401
+  console noise on logged-out /account — the semantic split is designed:
+  no-token → 200 authenticated:false; invalid token → 401) — NOT yet implemented.

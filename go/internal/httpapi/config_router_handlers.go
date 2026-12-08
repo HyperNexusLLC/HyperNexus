@@ -8,10 +8,41 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 
 	_ "github.com/glebarez/go-sqlite"
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/database")
+
+// configSchemaDone tracks one-time config-table init per DB path (tests use
+// per-test DB files, so a single global Once would skip schema creation for
+// every test after the first).
+var (
+	configSchemaMu   sync.Mutex
+	configSchemaDone = map[string]bool{}
+)
+
+// ensureConfigSchema sets WAL and creates the config table exactly once per
+// DB path. Before 2026-12-07 every localConfig READ issued two WRITE
+// statements (PRAGMA journal_mode= + CREATE TABLE IF NOT EXISTS) before its
+// SELECT — so reads queued behind the kernel's memory/tab-state write traffic
+// on busy_timeout=5000, stacking /api/billing/status into 10-30s of latency.
+// Pure SELECTs under WAL never block behind writers.
+func ensureConfigSchema(path string) {
+	configSchemaMu.Lock()
+	defer configSchemaMu.Unlock()
+	if configSchemaDone[path] {
+		return
+	}
+	db, err := database.Open("sqlite", path)
+	if err != nil {
+		return // not marked done — retried on the next call
+	}
+	db.Exec("PRAGMA journal_mode=WAL")
+	db.Exec(`CREATE TABLE IF NOT EXISTS config (id TEXT PRIMARY KEY, value TEXT)`)
+	db.Close()
+	configSchemaDone[path] = true
+}
 
 func (s *Server) handleConfigList(w http.ResponseWriter, r *http.Request) {
 	var result any
@@ -413,15 +444,13 @@ func (s *Server) handleConfigScalarFallback(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) localConfigList() ([]map[string]any, error) {
+	ensureConfigSchema(s.localHyperNexusDBPath())
 	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
 	if err != nil {
 		return nil, err
 	}
-	db.Exec("PRAGMA journal_mode=WAL")
-	db.Exec("PRAGMA busy_timeout=5000")
+	db.Exec("PRAGMA busy_timeout=5000") // per-connection setting — no DB write
 	defer db.Close()
-
-	db.Exec(`CREATE TABLE IF NOT EXISTS config (id TEXT PRIMARY KEY, value TEXT)`)
 
 	rows, err := db.Query(`SELECT id, value FROM config ORDER BY id`)
 	if err != nil {
@@ -444,15 +473,14 @@ func (s *Server) localConfigList() ([]map[string]any, error) {
 }
 
 func (s *Server) localConfigValue(key string) (any, error) {
+	ensureConfigSchema(s.localHyperNexusDBPath())
 	db, err := database.Open("sqlite", s.localHyperNexusDBPath())
 	if err != nil {
 		return nil, err
 	}
-	db.Exec("PRAGMA journal_mode=WAL")
-	db.Exec("PRAGMA busy_timeout=5000")
+	db.Exec("PRAGMA busy_timeout=5000") // per-connection setting — no DB write
 	defer db.Close()
 
-	db.Exec(`CREATE TABLE IF NOT EXISTS config (id TEXT PRIMARY KEY, value TEXT)`)
 	row := db.QueryRow(`SELECT value FROM config WHERE id = ? LIMIT 1`, key)
 	var value string
 	if err := row.Scan(&value); err != nil {

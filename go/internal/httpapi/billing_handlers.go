@@ -485,41 +485,31 @@ func (s *Server) buildLocalBillingStatusResponse() map[string]any {
 		}
 	}
 
-	planVal, _ := s.localConfigValue("stripe.plan")
-	plan := "Commercial Cloud SaaS"
-	if planVal != nil && planVal.(string) != "" {
-		plan = planVal.(string)
+	// Honesty fix (2026-12-07): this preview previously FABRICATED a paid
+	// subscription as its default ("Commercial Cloud SaaS", "ACTIVE (PAID)",
+	// "$499.00 / month", "Visa ending in 4242", invented customer IDs) whenever
+	// local config was absent. That violates the consensus honesty rule —
+	// defaults are honest emptiness, never invented revenue state — and
+	// contradicted ground-truth pricing (docs/PRICING.md: $5/seat/mo). Absent
+	// config now reports explicit UNKNOWN; operator-declared config values flow
+	// through unchanged but are always labeled unverified (this preview cannot
+	// confirm real Stripe state).
+	str := func(v any, _ error) string {
+		if v == nil {
+			return ""
+		}
+		s, _ := v.(string)
+		return s
 	}
-
-	statusVal, _ := s.localConfigValue("stripe.status")
-	status := "ACTIVE (PAID)"
-	if statusVal != nil && statusVal.(string) != "" {
-		status = statusVal.(string)
+	plan := str(s.localConfigValue("stripe.plan"))
+	status := str(s.localConfigValue("stripe.status"))
+	if status == "" {
+		status = "unknown (billing router unavailable)"
 	}
-
-	priceVal, _ := s.localConfigValue("stripe.price")
-	price := "$499.00 / month"
-	if priceVal != nil && priceVal.(string) != "" {
-		price = priceVal.(string)
-	}
-
-	invoiceVal, _ := s.localConfigValue("stripe.nextInvoice")
-	invoice := "July 25, 2026"
-	if invoiceVal != nil && invoiceVal.(string) != "" {
-		invoice = invoiceVal.(string)
-	}
-
-	sourceVal, _ := s.localConfigValue("stripe.paymentSource")
-	source := "Visa ending in 4242"
-	if sourceVal != nil && sourceVal.(string) != "" {
-		source = sourceVal.(string)
-	}
-
-	customerIDVal, _ := s.localConfigValue("stripe.customerID")
-	customerID := "cus_R8vB42tX910a"
-	if customerIDVal != nil && customerIDVal.(string) != "" {
-		customerID = customerIDVal.(string)
-	}
+	price := str(s.localConfigValue("stripe.price"))
+	invoice := str(s.localConfigValue("stripe.nextInvoice"))
+	source := str(s.localConfigValue("stripe.paymentSource"))
+	customerID := str(s.localConfigValue("stripe.customerID"))
 
 	breakdown := []map[string]any{{"provider": "No Usage Yet", "cost": 0, "requests": 0}}
 	return map[string]any{
@@ -530,6 +520,8 @@ func (s *Server) buildLocalBillingStatusResponse() map[string]any {
 			"breakdown":    breakdown,
 		},
 		"stripe": map[string]any{
+			"available":     false,
+			"source":        "local-preview-unverified",
 			"plan":          plan,
 			"status":        status,
 			"price":         price,

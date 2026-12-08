@@ -518,6 +518,14 @@ func (s *Server) handleSessionContext(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) callUpstreamJSON(ctx context.Context, procedure string, payload any, target any) (string, error) {
+	// Latency bound (2026-12-07): with several dead sidecar candidates the
+	// per-attempt 2s client timeout stacks (POST+GET per base) into 13.5s before
+	// the local fallback fires — the "spinner forever" bug on /api/billing/status
+	// and friends. Every caller of this helper is a fallback-capable read, so a
+	// 4s budget for the whole upstream phase (then honest local fallback) is the
+	// right trade: worst-case added latency 4s instead of 13.5s+.
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
 	result, err := interop.CallTRPCProcedure(ctx, s.cfg.MainLockPath(), procedure, payload)
 	if err != nil {
 		return "", err

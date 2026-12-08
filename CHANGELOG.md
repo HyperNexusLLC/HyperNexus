@@ -5,6 +5,36 @@ All notable changes to HyperNexus will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.107] - 2026-12-07
+
+### Fixed
+
+- **Billing preview honesty (P0-class UI honesty defect).** The kernel's local
+  billing fallback (`buildLocalBillingStatusResponse`) FABRICATED a paid
+  subscription whenever config was absent: `"Commercial Cloud SaaS" /
+  "ACTIVE (PAID)" / "$499.00 / month" / "Visa ending in 4242"` and invented
+  customer IDs — rendered on the dashboard as real revenue state, contradicting
+  both the consensus honesty rule and ground-truth pricing (docs/PRICING.md:
+  $5/seat/mo). Absent config now reports explicit UNKNOWN; the block carries
+  `available: false` + `source: "local-preview-unverified"`; seeded fiction keys
+  (`stripe.customerID`, `stripe.nextInvoice`) were cleared from the live config
+  table. Pinned by `billing_honesty_test.go`.
+
+- **Config-read latency ("spinner forever" root cause).** `localConfigValue` /
+  `localConfigList` issued two WRITE statements per READ
+  (`PRAGMA journal_mode=WAL` + `CREATE TABLE IF NOT EXISTS`) before their SELECT,
+  so every config read queued behind the kernel's memory/tab-state write traffic
+  on `busy_timeout=5000` — stacking `/api/billing/status` into 10-30s (measured
+  30s request timeouts under concurrent load). Schema init is now one-time
+  (`ensureConfigSchema`, per-DB-path so per-test DBs still initialize); reads
+  are pure SELECTs that under WAL never block behind writers. Live on v1.0.107:
+  3.7s / 3.5s / 2.9s, all 200 (was 13.5s → 19.9s → 30s timeout).
+
+- **Upstream probe bound.** `callUpstreamJSON` now caps the entire upstream
+  phase at 4s (`context.WithTimeout`) before the honest local fallback —
+  dead-sidecar candidates previously stacked their per-attempt 2s timeouts into
+  13.5s+ before falling back.
+
 ## [1.0.103] - 2026-12-07
 
 ### Fixed
