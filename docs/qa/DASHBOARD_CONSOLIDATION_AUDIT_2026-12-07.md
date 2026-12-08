@@ -114,9 +114,11 @@ in-app link surface.
   keep as alternates or archive; decision per file.
 - **Phase 4 — tooltip & label sweep** on the 16 real pages (pattern:
   `title=` on headings + wrappers, established in the section files).
-- **Go-sidecar fallback display** (found via lint): `useGoFallback` was
-  computed but no consumer — the fallback display died in a merge; the
-  polling now only feeds `isBootstrapping`. Tracked in TODO.md.
+- **Fallback-source indicator** (found via lint): `useGoFallback` was computed
+  but had no consumer — the tRPC → Go → defaults chain itself WORKS in the
+  DashboardHomeClient memos; what's missing is a visible banner telling the
+  operator the data is Go-sidecar-fallback-sourced. The second fallback hook
+  (`useGoSidecarDashboard`) was an era-drift duplicate and was removed.
 
 ## 6. Deliberately not done
 - No deletions (nondestructive policy); no home-view restructure beyond the
