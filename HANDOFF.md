@@ -64,12 +64,14 @@
 # Session handoff — cold-start hardening + re-index UI (2026-12-07, post-v1.0.103)
 
 ## Done this session
+
 1. **`VectorStore.Warm(ctx)`** added (`go/internal/memorystore/vector_sqlite.go`): pre-loads the in-memory vector matrix under the store mutex (`s.mu` per `ensureVecCacheLocked`'s contract). Called at boot in a background goroutine (`go/internal/httpapi/server.go`, nil-guarded — `NewVectorStore`'s error is swallowed upstream). Fixes the cold-start timeout class (`HTTP 0 ... Retry`) where the first semantic query paid the 39k-row lazy load + model warm-up past the addon's 8s budget.
 2. **Honest telemetry**: `VecCacheTelemetry()` now emits `storeRows` (`vec_l2_vault`) + `vaultRows` (`l2_vault`) alongside `rows` (matrix); unknown = `-1`. Flows automatically to all three stats surfaces (agent_memory_local, compat_routes, system_overview).
 3. **Re-index UI** (`apps/web/src/app/dashboard/metrics/`): embedder status chip (Loaded/Off + `embedError` tooltip), store/embedded/cached counts, "Re-index vectors" button → `POST /api/memory/re-embed` with busy state + result note. Normalizer carries `embedModelLoaded`/`embedError`/`vecStoreRows`/`vecVaultRows` (null = unknown). `tsc --noEmit` = 0 errors.
 4. **Test**: `go/internal/memorystore/vector_warm_test.go` — Warm idempotence + telemetry honesty + `Type` (memory_type) CHECK-constraint fixture. Full memorystore suite green (11.5s). `scripts/cdp-interactive-qa.cjs` (Phase-3 QA harness) committed here.
 
 ## Known state / caveats
+
 - **Kernel binary still 1.0.103**: the Warm/telemetry code is committed but NOT yet built into the running binary. Next session: `VERSION` → 1.0.104, `node scripts/sync-versions.mjs`, `node scripts/build-kernel.mjs --output bin/hypernexus-new.exe`, `bin/swap-kernel.ps1`, then **cold-start verify** (restart → immediate vector query must not timeout) + stats check (`storeRows`/`vaultRows` present).
 - **vitest broken for apps/web** (MODULE_NOT_FOUND — hoisted to root after lane churn). `tsc` + Go tests are the current verification for the web changes. See TODO P3.
 - **Addon retry** (TODO P3) still pending: `vector_search` single-attempt ~8s timeout.
@@ -77,6 +79,7 @@
 - Dashboard file layout shifted (mirrors/observatory views moved/renamed by concurrent lanes) — re-verify paths before editing web views.
 
 ## Resume recipe
+
 1. Build + swap 1.0.104 (above), verify cold-start vector query + `/api/memory/stats` honesty fields.
 2. Addon retry patch (`addons/pi/hypernexus.ts` + `~/.pi/agent/extensions/hypernexus.ts`).
 3. Recover vitest, run full suite + the metrics test.
@@ -179,15 +182,19 @@
 ## Docs sweep complete (143 files read incl. docs/ai/*, benchmark, master index)
 
 ### P0 finding — security exposure (owner action):
+
 - docs/API_KEY_ROTATION_CHECKLIST.md (2026-09-24): Hetzner /opt/tormentnexus/.env holds WEAK/EXPOSED creds — REDDIT_PASSWORD=`Temppass0!` (personal + bot), REDDIT_CLIENT_SECRET, long-lived NPM_ACCESS_TOKEN. Rotation checklist is written but NOT executed. Surface to Robert.
 
 ### P1 finding — pricing conflict RESOLVED by owner ground truth:
+
 - docs/PRICING.md (git 25050770ad, 2026-10-25) = FINALIZED, confirmed by Robert: $1.99 trial -> $5/seat/mo -> $200 founding upsell. The $500/seat re-finalization was a lane artifact. Superseded: docs/pricing-strategy.md ($50/seat/yr, Jul), MASTER_TRACKER ($9/mo, Aug). Remaining gates: Robert signs customer-facing quotes (guardrail #1) + FIX THE EXPIRED STRIPE KEY (Oct 9 check: buyers cannot pay — the one hard blocker to collecting money).
 
 ### Doc drift catalogued (docs-accuracy pass targets):
+
 - docs/VERSION.md was alpha.251 (fixed -> 1.0.89); CHANGELOG.md stops 2026-07-12 alpha.258; VERSION_LOCATIONS.md says 0.99.3; ROADMAP/TODO stale at alpha.252 (Jul 10); docs/HANDOFF.md is an old R20 session; GO_SIDECAR_API.md describes the INVERTED old architecture (Go as experimental sidecar to Node primary — opposite of today); PROJECT_STATE_AUDIT.md is EMPTY (0 lines).
 
 ### Other key intel absorbed:
+
 - LIVE_PROOF_BENCHMARK.md (v1.2 DRAFT): do NOT run until Ollama engine restored + Robert directs. 20 tasks in docs/benchmark/tasks.json, arms A/B, Muse+Robert review logs. Owner-gated.
 - ENGINEERING_MEMO.md = Robert acquisition memo: 92.7% token reduction (8,994 -> 660 tokens), ~$30K/yr savings @100K req/mo. Keep story numbers consistent.
 - SUBAGENT_PLAN.md: H1 census 2026-11-30 = 144 dashboard tRPC procedures, 66 supported / 78 unsupported. Scale note: do NOT fan out across all of it at once.
@@ -199,6 +206,7 @@
 # HANDOFF - Compact state snapshot (2026-12-01, v1.0.89) — /ocmpact
 
 ## Canonical state (verified 2026-12-01 19:5x)
+
 - Kernel v1.0.89 (:7778, healthy, BelowNormal priority), dashboard (:7779, 200, 102/102 smoke, self-healing + auto-deploying rebuilds via watchdog), tracer arm (:7781).
 - Proof surface LIVE: /dashboard/session-replay + GET /api/replay/{timeline,activation} (5,028 obs / 44 tools captured). Consensus track: Position A ("the recorder is the company") — proof over features, feature freeze standing.
 - Owner-gated queue (UNRESOLVED, do not self-serve): pricing conflict (Oct-25 terms vs $500/seat re-finalization — README has CONFLICTED banner), $1 Stripe test → Mercury payout, pilot list (Lum names + Dan Kennedy demo Fri Dec 4).
@@ -206,6 +214,7 @@
 - Workspace survey: fwber 22b1721 (8 dirty), realestatecrm f7d8b67 v0.67.44 (6 dirty, feature-freeze consensus same track), unitedbeats_site 588084a v1.8.0 (1 dirty), angelagent 045a8a0 v0.34.0 (6 dirty).
 
 ## In-flight this turn
+
 - Demo kit (scripts/demo-kit.cjs + guided-demo section on session-replay page) per the 14-day plan deliverable 2b.
 - muse.ai cross-model consensus fired for demo-kit critique (target muse, thread continues).
 
@@ -240,25 +249,31 @@
 - Formatting-only churn (biome) landed in addons/codex*/install.mjs, copilot plugin.json, shared manifest.json from a background formatter — deliberately left unstaged.
 
 # HANDOFF - tRPC compat 27→128/144 (2026-11-30, v1.0.88) [muse-wonder-1.0 in muse-code in C:\Users\hyper\workspace\HyperNexus on laptop]
+
 - Bridge compat expanded in three rounds (e2c546fbc9, 7d1c843d20, 5e2d6cd8ba): every dashboard-referenced tRPC procedure with a local REST equivalent now serves real data; live census 128/144. Remaining 11 genuine unsupported = live-LLM ops (agent.chat, director.chat, council.runSession, swarm.startSwarm, swarm transcripts/events, healer.subscribe, healer vault reads, suggestions resolve/clear) — supporting them means building a local agent-chat engine (owner design decision), not more mappings. Census probe: `$env:TEMP\trpc-census.mjs` (rerunnable).
 - Live route health after all swaps: 16,939 requests, named routes zero errors (5 errors in the OTHER catch-all = 404 probes). Package tests green except the documented full-suite latency flake.
 
 # HANDOFF - Workflow read routes fixed; zero-error kernel instance (2026-11-30, v1.0.88) [muse-wonder-1.0 in muse-code in C:\Users\hyper\workspace\HyperNexus on laptop]
+
 - Route-metric hunting found `/api/workflows/executions` at 5,568/5,568 errors (false "engine not initialized" 503; dashboard polls it every 2s). Fixed with real local fallbacks for executions/execution/history/graph via thread-safe `Workflow.Snapshot()` (884cb18939, deployed). Post-fix instance: **13,480 requests, 0 errors**, slowest p95 139ms (billing). Executions verified through the :7791 dashboard proxy (200, 4 executions).
 
 # HANDOFF - Full verification after connector series (2026-11-30, v1.0.88) [muse-wonder-1.0 in muse-code in C:\Users\hyper\workspace\HyperNexus on laptop]
+
 - Dashboard suite 160/160; Go `test ./...` 44 packages ok with ONE known flake: `TestPreindexedAgentMemorySearchAndIncrementalWrite` asserts wall-clock search <250ms and measures ~2s only under full-suite package parallelism. Proven load artifact three ways (clean-base worktree passes, main tree passes standalone at low CPU, fails only inside the parallel suite). Do not "fix" by raising the budget; if it ever fails standalone at low load, that is a real regression signal.
 - Connector series fully landed: kernel connector+federation (205102747f), extension (acb7b1729a), auto-relay (c9af9c6fe1), SSE push (8703189eb1), Ed25519 (265c61a3d6), native tools connector_sessions/federation_status (4fcd4f249a, 85 stdio tools). Sibling-lane uncommitted files in tree (`trpc_handler.go`, `v84_perf_test.go`, addons) are not this lane's — never stage them.
 
 # HANDOFF - Dashboard actually useful at :7791 (browser-verified) (2026-11-30, v1.0.88) [muse-wonder-1.0 in muse-code in C:\Users\hyper\workspace\HyperNexus on laptop]
+
 - Owner: "dashboard sucks, make it way better and actually useful" + tools/observation "actually doing what it was meant to do". Browser-verified via CDP 9222 on the sibling lane's **:7791** instance (v1.0.86-labeled build): home renders STREAM LIVE + kernel telemetry + real memory tiers (86,281 L2 records); consolidated MCP page renders all 9 tabs; Enclave console shows live vault data incl. the federation audit trail; Saved Scripts and Namespaces show honest empty states; Swarm renders. The :7779 bundle remains the stale v1.0.84 RECONNECTING one — **use http://127.0.0.1:7791/dashboard now**; the elevated :7779 rebuild is still the permanent fix.
 - Rebuilding apps/web currently fails EBUSY because the running :7791 instance serves from `.next-build\standalone` (locked). Do not kill :7791 to rebuild without coordinating — it is the only working dashboard. Rebuild procedure when wanted: stop :7791, `npm run build`, restart on 7791 (or fold into the owner's elevated :7779 rebuild).
 - Tools/observation re-verified live in the same pass: 16/16 battery (83 MCP tools, native calls, enclave, RepoGraph 2,500 files, supervisor, autonomy HIGH, research queue); recent observations show real tool-execution entries ("Executed MCP tool enclave_status via kernel (succeeded)"); tool-selection telemetry at 81 events.
 
 # HANDOFF - Federation auto-relay (connector v1.1) live (2026-11-30, v1.0.88) [muse-wonder-1.0 in muse-code in C:\Users\hyper\workspace\HyperNexus on laptop]
+
 - Bus send to `session@peer` now auto-relays through federation (deliverFederated shared helper); unknown suffixes stay local. Unit + live self-loop verified, probe peer/tenant cleaned up. Design doc rollout updated. Remaining v1.1: ChatGPT/Gemini/Grok adapters, SSE push (replaces 30s poll), Ed25519 keys.
 
 # HANDOFF - Session Connector + Federation built (2026-11-30, v1.0.88) [muse-wonder-1.0 in muse-code in C:\Users\hyper\workspace\HyperNexus on laptop]
+
 - Owner asked for a browser extension/connector design+build (muse.ai first; IronBeat/GrokBot/Dot/Duet later) plus secure cross-machine session messaging. Delivered: `docs/SESSION_CONNECTOR_DESIGN.md`, kernel `/api/connector/*` + `/api/federation/*` (handlers + tests, deployed), and `apps/web-connector-extension/` (MV3 load-unpacked; muse.ai adapter; popup pairing with enclave capability scope `connector` — middleware special-cases that scope for connector paths).
 - Federation trust: peer token = enclave capability (scope `federation`) on the receiver + same token as enclave secret (`federation` tenant, `peer:<name>`) on the sender; envelopes HMAC-SHA256 signed, 5-min window, `fed:seen:` dedupe, mirrored into local bus as `from@peer`. Live self-loop proof passed; probe peer/capability cleaned up (peers 0). Connector live round trip passed; poll is directed-only by design (broadcasts never execute).
 - To use for real: load the extension unpacked, issue a `connector`-scope capability in the Enclave console, paste into the popup, open a muse.ai thread. Cross-machine: repeat on the second kernel, exchange capability tokens via enclave secrets (never config files), register peers both ways.
@@ -346,6 +361,7 @@
 - Screenshots from the prior entry remain at `$env:TEMP\hn-dash-{desktop,mobile}.png`. Kernel `:7778` ok, `:7779` 200, watchdog `Running`.
 
 # HANDOFF - Deployed dashboard verified stale (v1.0.84 bundle) at kernel v1.0.88 (2026-11-16) [muse-wonder-1.0 in muse-cli in C:\Users\hyper\workspace\HyperNexus on laptop]
+
 - Sibling lanes shipped v1.0.85–1.0.88 (edition unification, MiniLM downloader, browser/MCP-traffic/healer REST, tRPC bridge search params); kernel live is 1.0.88 (uptime ~51h at check), GitLab main in sync. This lane's v1.0.84 work is in history and intact.
 - Browser-verified via CDP 9222: the served :7779 dashboard still labels itself **v1.0.84** and the open tab sits at "RECONNECTING / Loading dashboard..."; served chunks contain no `api/enclave` or `supervisor/state` code. So NONE of the rewired pages (enclave console, session control, research, code, consolidated MCP tabs) nor the 1.0.88 lane fixes are visible in the browser yet. The elevated rebuild is the single remaining deploy step; after it, re-run this CDP check (dashboard tab → /dashboard/mcp?tab=enclave should render the Enclave console).
 - RECONNECTING root cause (diagnosed, not fixable kernel-side): a FRESH tab also sticks at RECONNECTING with zero API calls made, while `/api/go/health`, `/api/go/api/mcp/status`, and `/api/startup/status` (ready:true) all answer 200 through the dashboard's own proxy. The stuck bundle predates the REST transport — its startup waits on the dead TS-core tRPC/stream path. No kernel change revives it; the rebuild is the fix.
@@ -1653,6 +1669,7 @@
 
 - Re-run
 ode addons/droid/bin/test-droid-ext.mjs after any kernel swap; if mint --check says session dead, /login meta in pi.
+
 - Do NOT push (per instructions: no push unless asked). Commit 541c28966 is local; marketplace/ copy is generated (reinstall to rebuild).
 
 # HANDOFF — hax harness integration + Meta OAuth (v1.0.21+unreleased)
@@ -2056,6 +2073,7 @@ Executive Protocol R22 completed. Cherry-picked useful new files from jules feat
 ```
 Stripe Checkout → Webhook (/api/v1/webhook/stripe) → TN Provison → Account Created → Dashboard
 ```
+
 1. OpenCode plugin battery: **115/115** (was 109; +memory lifecycle +file-observation kernel round-trip)
 2. MCP tools battery: **23/23** · 3. MCP sweep: **46/46** · 4. Core without extension: **18/18**
 3. MiMo extension battery: **51/51** · 6. MiMo TUI battery: **16/16**
@@ -2161,6 +2179,7 @@ node bin/test-core-noext.mjs      # 18 — kernel endpoints without any extensio
 3. Continue dashboard UI work per `plan.md` (tab→stacked layout)
 4. Rebuild TN kernel after new features to bump compiled version from 255→261
 **What was done:**
+
 - Installed HyperNexus MCP into MiMoCode (global `mimocode.jsonc` + skill at `~/.config/mimocode/skills/hypernexus/`) and MiMo Desktop (skill + 6 tools at `engine-config/`)
 - Removed all dead TypeScript bridge code from Go kernel (8 files). Go-local is now primary path. `HYPERNEXUS_TRPC_UPSTREAM` opt-in for external upstream.
 - Fixed 9 of 11 pre-existing test failures: links_backlog schema (`researched_at`, `raw_payload`), DB path mismatch (`catalog.db`â†’`hypernexus.db`), `goSidecar` naming, `/api/catalog/stats` route registration
@@ -2408,19 +2427,25 @@ Battery rerun in flight. Next commit is surgical on install.mjs swarm.mjs HANDOF
 # Merged from main
 
 # HANDOFF - Memory layer fixed (list bug, 63s stalls, echo ranking) + tRPC compat bugs (2026-12-05, v1.0.95)
+
 - **Memory list bug (wrapper-side):** hypernexus_memory_list parsed memories for its text output but returned hardcoded memories:[] in structuredContent. REST /api/memory/list was healthy all along. Fixed in addons/pi/hypernexus.ts + installed copy synced (~/.pi/agent/extensions/hypernexus.ts; PI RESTART loads it). addons/pi battery 12/12.
 - **63s memory write stalls ROOT-CAUSED + FIXED:** every embed request spawned a goroutine piling on localEmbedMu while each hugot RunPipeline used ALL CORES; harvested-turn write bursts starved the whole kernel (memory/add max 64.6s; even trivial memory/list avg 816ms). Fix (go/internal/memorystore/local_embed.go + vector_sqlite.go): bounded embed queue (64 prio + 256 bg, single worker; search queries never wait behind write backlogs), ONNX intra-op threads capped at 2 (HYPERNEXUS_EMBED_THREADS overrides), saturated writes degrade to simpleEmbed. LIVE: memory/add 12-80ms, memory/list 83ms.
 - **Curated-over-echoes search ranking:** harvested turns/tool-results (tags system:turn / system:tool_result) no longer crowd out curated facts/decisions in mixed searches. turnEchoRankPenalty 0.5x on all THREE ranking paths (vector scoring, FTS SQL ORDER BY, L1 substring sort - the L1 path caught by the regression test). Pure-echo queries still reach echoes. TestTurnEchoRankPenalty pins it; live-verified (echoes at positions 7-8 under curated results).
 - **tRPC compat bugs (queued during the sandbox outage, now fixed):** audit.query/audit.list silently dropped filters (handleAuditQuery reads query-string only -> tRPC callers got UNFILTERED results); mcp.getToolSchema was 405 on GET for every tRPC query client. Both forward input now (getCompatRoute) + handler accepts GET. Regression test TestGetCompatRouteForwardsSearchFilters; live-verified through /trpc/.
 - **Ops:** kernel rebuilt + swapped 3x via bin/swap-kernel.ps1 (clean each time) - v1.0.95 live + supervised. go test ./... 46/46 green after each change. Full session detail incl. the deltabox sandbox orphan incident + recovery: see L2 handoff notes (tags project:HyperNexus).
 - **Sync pending:** 26 commits local-only. Egress guard: the user must say the go-ahead phrase verbatim before any remote sync. Everything safe on disk.
+
 # HANDOFF - Release gate GREEN: lock-aware build pipeline (2026-12-04, v1.0.93)
+
 - **Build orchestrator (committed locally, sync pending):** apps/web/scripts/build-dashboard.mjs replaces the clean-build && next build && copy-static chain with a lock-aware pipeline: detects a LOCKED dist dir (a process holding .next-build/standalone/apps/web as CWD - the unkillable elevated wedged-dashboard) and routes around it (HN_DIST_DIR fresh build -> merge standalone back into the locked dir -> static copy + pnpm-sibling graft). npm run build now self-heals; verified end-to-end through the live lock. **RELEASE GATE: ALL CHECKS PASSED** (its build step was failing on EBUSY before).
 - **Supervisor hardening (committed locally, sync pending):** kernel-watchdog.ps1 Start-Dashboard now frees :7779 before restart (the wedge-recovery gap that caused the hours-long outage: fresh-but-wedged dashboards passed the age check, failed health, and every restart hit EADDRINUSE), and Write-Host is shadowed into .hypernexus/logs/kernel-watchdog.log (Start-Transcript fails silently in hidden WinPS 5.1). The log already proved itself: stale-build detection restarted an old dashboard in 2s. Gotchas: a param named Args is reserved; inline shell-escaped patch scripts strip backslashes - write patch files.
 - **State:** kernel 200, dashboard 200 (fresh build, v1.0.93 label), trace-arm restored on :7781 (POST /api/traces is its only route). Escaped-artifact scan of go/, apps/web/src, packages/ui/src: clean.
 - **Sync pending:** 5 commits local-only (supervisor fix, version bump, build orchestrator, this entry) - the session egress guard needs the user to say the go-ahead phrase verbatim before any remote sync. Everything safe on disk.
+
 # HANDOFF - Meta dual-model sweep (2026-12-04)
+
 ## Session DUAL (2026-12-04) - 33 harnesses x spark/wonder [muse-spark in opencode]
+
 - Batch B DONE (11 CLI harnesses, all spark+wonder PONG 200/stop via kernel proxy): 2 commits landed unpushed (`35958fe140` mini-swe-agent 403-policy fix — removed `Bash` from orchestrator frontmatter + P8 guard; `9aeedebd22` maki check-script dual-model accuracy). Rest verified clean, no change. Known flags: freebuff binary is TUI-only (proxy-level verify instead); droid battery 9 fails are pre-existing kernel memory-endpoint 500s (Meta sections pass) — kernel-memory owner item.
 - Batch A DONE (7 CLI: pi/copilot/opencode/codex-cli/codex/claude-code/muse-code/codewhale — all PONG 200 both models): 2 commits by worker (`f8e97285af` codex-cli; codex content inside `5dedda8547`), 2 committed by coordinator (`96acb61ef2` opencode-only after batch-C re-split, `ab453eb3e5` muse-code). Disclosures: real-home `~/.codex/config.toml` model pin overwritten to spark default during probing (Robert's prior pin unrecoverable — needs his eyes); real-home checks for codex/muse-code fail on user pins by design (temp-home proofs cover behavior).
 - Batch C DONE (15 GUI, all PONG 200 both models, batteries 10/10 hermetic + 13/13 live): 15 commits, one per harness, each verified to contain exactly its 10 harness files. Normalized spark-default/wonder-opt-in everywhere (`connection.json`, `install.mjs`, new `use-meta-model.ps1`, docs). Batch C also repaired the cross-sweep contamination (re-split `de3bf97b72`).
@@ -2428,48 +2453,68 @@ Battery rerun in flight. Next commit is surgical on install.mjs swarm.mjs HANDOF
 - Push (2026-12-04): **github/main current** through `0e159da6cc` (all 20 sweep commits + muse-code + consolidation). **gitlab/main BLOCKED at `83a5582563`**: remote rejects with LFS storage quota exceeded (+ missing LFS object `tormentnexus.db-wal` dd0993753a). Owner action required (free LFS storage / prune); no history rewrite attempted.
 - Batches A (7 CLI) + C (15 GUI) still out. Consolidate on completion: results table, version bump + sync, push, Memory update.
 - Coordination: Edge CDP :9222 down post-restart (no muse.ai tab) — using session bus instead (registered `muse-spark-opencode-dualmodel`, broadcast `bm-mx9d48or`, confirmed on bus).
+
 # HANDOFF - Protocol sync merges (2026-11-13) [protocol/sync-20261113]
+
 ## Session PS (2026-11-13) - executive protocol Steps 1-3 on integration branch
+
 - Step 1: git fetch --all --tags OK; submodules (3) pinned/clean; git config incident found and repaired (app config/ dir had replaced gitdir config file; app data preserved at .git/modules/HyperNexus/config-appdir-moved-20261113, git config rebuilt, submodule init re-run).
 - Step 2: gitlab/main merged 1a2b4b54c9 (5 conflicts: HANDOFF union, codex spark-or-wonder check, reasonix 1.0.49, dashboard nav union + lazy sections, anthropic gofmt). github/main (TormentNexus upstream) merged 77bfb511d7 (69 conflicts: docs union, VERSION/buildinfo 1.0.50, package.json by higher version, consolidated dashboard ours, Go kernel ours-coherent with module gitlab.com/HyperNexusLLC/HyperNexus, upstream enterprise pkg kept, duplicate shell_helpers dropped, tRPC test aligned 17778->7778). Kernel build: go build ./cmd/tormentnexus/... ./internal/... EXIT 0.
 - Step 3: VERSION 1.0.50 synced (VERSION + buildinfo); this HANDOFF + CHANGELOG entries; start.bat/start.sh kept HyperNexus (7778/7779, VERSION-driven).
 - NOT done: local main NOT advanced (594 uncommitted files in main checkout - snapshot decision is the owner call); full web build + kernel restart not run (live kernel 1.0.30 healthy, restart is a window op). Theirs-only full dashboard pages and TormentNexus Go variants remain reachable on github/main and in merge history.
 - Landing: after main checkout is snapshotted/committed by its owner, merge protocol/sync-20261113 into main (expected fast-forward-able after gitlab+github parents) and push.
+
 # HANDOFF - wonder everywhere (2026-11-09)
+
 ## Session OPS2 (2026-11-09) - kernel wonder support plus fleet flip plus live verify
+
 - Proved meta/muse-wonder-1.0-contributor HTTP 200 on subscription via direct upstream probe.
 - Patched kernel: wonder in /v1/models, empty-model defaults to wonder (anthropic_compat.go, openai_compat.go).
 - Flipped 9 spark-primary connection.json to wonder; all 15 GUI addons now wonder-primary, spark alt.
 - Built hypernexus.wonder.exe (37.7MB), swapped live; /v1/models advertises wonder; live kernel inference returned ok in 4s.
+
 ### Next: promote hypernexus.wonder.exe to hypernexus.exe at next window (old binary still on disk); elevated PIDs need Admin pass.
+
 ## Current State
+
 **What the next agent must know:**
+
 - Production Hetzner (`hypernexus.site`) is running v1.0.0-b1 â€” needs manual SSH deploy of `bin/hypernexus.exe` + `apps/web/.next-build/standalone/`
 - Remaining 2 test failures: `TestSessionContextEndpoint` (tool payload shape in `session_context_handlers.go`), `TestGitLogFallsBackLocally` (`localGitLog` runs in real repo instead of test temp dir â€” check `config.Default().WorkspaceRoot`)
 - `bridge.fallback` / `"upstream unavailable"` messages are gone as primary pattern
 - Dashboard build requires `pnpm` (not npm) due to workspace protocol
+
 ## 2026-09-22T16:27:07Z â€” Hetzner Production Deployment Complete (v1.0.3)
+
 **Deployed to production (hypernexus.site):**
+
 - Go kernel: /opt/tormentnexus/tormentnexus (systemd service created)
 - Dashboard: /opt/tormentnexus/apps/web/.next-build/standalone/apps/web
 - Both services active and verified externally
 - Kernel: 554 API routes, v1.0.0-b1 build
 - Dashboard: HTTP 200 on /dashboard
 **What the next agent must know:**
+
 - SSH access: `ssh hetzner` (config alias, host 5.161.250.43)
 - Services: `systemctl restart hypernexus-kernel hypernexus-dashboard`
 - Deploy: `./scripts/create-deploy-package.sh` then `./scripts/deploy-hetzner.sh hetzner`
 - GitHub CLI authenticated (robertpelloni) but repo is on GitLab
+
 ## Deployment Complete â€” 2026-09-22
+
 **Production (hypernexus.site) fully deployed:**
+
 - Go kernel: v1.0.0-b1, 554 API routes, systemd managed
 - Dashboard: built on-server (Linux), HTTP 200
 - Both services active, external access verified
 - SSH: `ssh hetzner` (5.161.250.43)
 **Key lesson:** Standalone Next.js builds are platform-specific. Always build on the target OS or use `pnpm install` on the server before starting.
+
 ## 2026-09-23T15:35:32Z — Session Complete (v1.0.3)
+
 **All tasks complete (22 tasks).**
 **What was done this session:**
+
 - GitLab CI pipeline disabled (was failing on decommissioned packages/core)
 - Branch protection off/on cycled for history scrub
 - Clean orphan commit force pushed to GitLab (5b4b98468) and GitHub (d496420e0)
@@ -2477,18 +2522,24 @@ Battery rerun in flight. Next commit is surgical on install.mjs swarm.mjs HANDOF
 - Stripe key management scripts committed
 - Marketing campaigns executed (Wed: Email + LinkedIn)
 **Production (hypernexus.site):**
+
 - Go kernel: active (23h uptime)
 - Dashboard: active (HTTP 200)
 - External: OK
 **What the next agent must know:**
+
 - Local main has full history with secrets in old commits (private)
 - Remote GitLab/GitHub have 1 clean commit each (no secrets)
 - 20 keys in server .env still need rotation (checklist in notes.md)
 - Weak Reddit passwords (Temppass0!) need changing
 - Marketing campaigns run via `python scripts/campaign_scheduler.py execute`
+
 ## 2026-09-22T18:30:00Z — MiMo Addons in Installers + Global Extensions (T24)
+
 # Handoff � Repository Synchronization (v1.0.0-alpha.254, 2026-11-12)
+
 ## What was done
+
 - Repaired a wiped git index (0 files staged vs 13,589 in HEAD; all files intact on disk) with `git reset`. No work lost.
 - Fetched all remotes/tags. Found `origin/main` force-rewritten: unrelated history (local alpha.253, Jul 2026, 2,975 unique commits vs remote v1.0.29, Nov 2026, 386 unique commits, no merge base).
 - Backed up pre-sync main at branch `backup/pre-sync-alpha253`.
@@ -2497,69 +2548,108 @@ Battery rerun in flight. Next commit is surgical on install.mjs swarm.mjs HANDOF
 - Initialized 3 submodules recursively (`lumbros.me`, `vendor/deepseek-harness`, `vendor/grok-build`); updated deepseek-harness to tracking tip `e8f7b93`. See `docs/SUBMODULES.md`.
 - Version bumped `1.0.0-alpha.253` -> `1.0.0-alpha.254`, synced across 36 package.json manifests (`scripts/sync-versions.mjs` needs `glob`; synced manually � run `pnpm install` then the script next time).
 - Kept the pre-existing `go/go.mod` change promoting `glebarez/go-sqlite` and `lib/pq` to direct deps.
+
 ## Left for next agent
+
 - `hypernexus.db` and `scripts/atlas.db` show as modified (live runtime DB drift, LFS-pointer mismatch). Deliberately NOT committed; files untouched on disk.
 - Remote-only code merged with `-X ours` was never compiled against local overlaps � run the full Go + web test suites before relying on remote-only features.
 - `VERSION.md` now holds only the version string; restore its history/checklist content from git history if wanted.
+
 ## 2026-11-12 codex wonder-check fix + CDP resync [muse-wonder-1.0-contributor in codex-gui in ~/workspace/HyperNexus]
+
 - addons/codex/install.mjs: check accepts spark/wonder, defaults+overlay wonder-primary. CHECK OK (was FAILED). Committed 35b59171f.
 - codex-gui: reinstall fixed hn-swarm drift, now install OK.
 - CDP: Muse C0C0 SENT, ChatGPT F27F SENT, old Gemini B93E gone, new 69E1 opened+SENT with wide timeouts. Kernel 1.0.30 PID 16988 single listener.
 - Next: you run git push gitlab main (2 ahead), watch 3 tabs for replies, promote wonder binary quiet-window, Admin priority rerun.
+
 # 2026-11-12 0230 CDP send2 root-caused + send3 built [muse-wonder-1.0 in codex-gui]
+
 - send2 IIFE bugs fixed: typeExpr needed closing paren, clickExpr missing close. Verified NO_COMPOSER on pixel-frame.
 - Runtime.evaluate AND DOM.getDocument both time out on Muse C0C0 + Gemini 69E1 tabs (renderers CPU-pegged, generating). send3 DOM+Input path built + verified on light tab. ChatGPT already synced.
 - Next: retry send3 after renderers settle; if still wedged reload Gemini convo URL app/88cb83d3ff2db78a; never blind-navigate Muse (no convo URL).
+
 # 2026-11-12 0300 CDP all-synced [muse-wonder-1.0 in codex-gui]
+
 - Gemini new tab 2875: sync TYPED(DIV)+CLICKED+SENT, readback shows Gemini adopted shared goal and is working. Old tab closed.
 - Muse new tab 1259 (chat restored server-side): sync TYPED(TEXTAREA)+CLICKED+SENT. Old poisoned tab closed.
 - ChatGPT: synced+replied (prior). Pattern: per-tab renderer wedging defeats Runtime+DOM+Debugger; Page domain still works; fix is fresh tab via PUT /json/new.
 - Next: read back Gemini+Muse replies, close extra tabs, commit HANDOFF only, user pushes gitlab.
+
 # 2026-11-12 1100 CDP resync alive [muse-wonder-1.0 in codex-gui] - Edge BelowNormal set, llama-server none running, cdp_coord_read OK GEMINI len 25474 plus Bobbi 6 tasks, CDP open
+
 # 2026-11-12 1130 CDP 3-tab verified [muse-wonder-1.0 in codex-gui] - Gemini 2875 gemini app 88cb83d3, ChatGPT 7761 Hard-Truths 919c convo, Bobbi 0525 muse.ai len19508, extra blank closed, Edge BelowNormal, read utf8 COORD_READ_DONE
+
 # 2026-11-12 1145 Muse verified live [muse-wonder-1.0 in codex-gui] - tab 0525 len 61148 fresh 11:40am Hank fee 500+500 gold-master active, no send to avoid interrupting user, Edge BelowNormal held, read via utf8 background log
+
 # 2026-11-12 1200 Muse re-verified [muse-wonder-1.0 in codex-gui] - tab 0525 len 57883 same gold-master no new replies, L2 fact stored local-fallback, Edge BelowNormal
+
 # 2026-11-12 1215 Muse still live [muse-wonder-1.0 in codex-gui] - tab 0525 len 54468 same gold-master no new replies, box saturated python startup slow, staying read-only
+
 # 2026-11-12 1230 Muse new activity [muse-wonder-1.0 in codex-gui] - tab 0525 len 54646, lane SYNC from marketing_agent arrived, Bobbi declined ACK pricing mismatch 1.99-vs-final, charge test pending, no send from here
+
 # 2026-11-12 1245 Muse lane reply [muse-wonder-1.0 in codex-gui] - tab 0525 len 53500, controller-reconnect lane arrived, Bobbi replied identity-last-next, gold-master steady, no send from here
+
 # 2026-11-12 1300 Muse steady [muse-wonder-1.0 in codex-gui] - tab 0525 len 53500 no new replies since lane-reply, gold-master steady, staying read-only
+
 # 2026-11-12 1315 Muse loop active [muse-wonder-1.0 in codex-gui] - tab 0525 len 21581, BOBPC v6 loop + spark loop-reply arrived, user Fill-as-is, Bobbi composing, no send from here
+
 # Handoff — Executive Protocol R18
+
 ## Completed
+
 ### CORS Preflight & Handshake Alignment
+
 - **SSE OPTIONS Preflight**: Added custom preflight OPTIONS handling to `/api/sse` inside `sse_handlers.go` returning HTTP 200/204 with appropriate access headers.
 - **Dynamic Origin Mirroring**: Updated `corsMiddleware` in `server.go` to dynamically mirror the origin if it matches a browser extension scheme (`chrome-extension://`, `moz-extension://`, or `extension://`), solving browser preflight blockages.
 - **Chrome Extension Compliant Versioning**: Implemented semantic version to dot-separated compliant tag conversion (`convertToChromeVersion`) inside extension packaging to comply with Chromium's strict 1-4 digit restriction.
 - **Icon Bundling**: Cloned placeholder assets to produce missing `icon-16.png` and `icon-34.png` inside the extension.
+
 ### Watchdog & Process Optimization
+
 - **Monitored Workers**: Streamlined `watchdog.py` by removing archived/obsolete scripts (`bobbybookmarks_sync.py` and `trends_analyzer.py`), eliminating file-not-found loop warnings.
 - **Git Version Control**: Force-tracked `watchdog.py` under Git so daemon settings sync across the swarm.
+
 ### Repository and Port Governance
+
 - **Submodule Initialization**: Initialized all modules recursively.
 - **Ports & Documentation Sync**: Updated `DEPLOY.md` to reflect active port allocations (7778 for Go sidecar, 7779 for Next.js dashboard).
+
 ### Advanced OS Deep Link Controls
+
 - **Go Sidecar Actions**: Implemented `focus`, `search-memory`, and `trigger-tool` deep link dispatchers in `protocol_handlers.go` emitting real-time event alerts to EventBus.
 - **Next.js Testing Links**: Wired custom HTML anchors into the dashboard `dashboard-home-view.tsx` enabling operators to debug the protocol scheme.
+
 ### Configurable Gossip P2P Encryption Key Override
+
 - **Go Sidecar Actions**: Added setup hook in `encryption.go` to monitor `TORMENTNEXUS_GOSSIP_SHARED_KEY` env var.
 - **Unit Testing**: Validated `internal/mesh` tests continue to run successfully.
+
 ### Multi-Tenant Container Topology
+
 - **Isolated Compose**: Updated `docker-compose.isolated.yml` and `tenant-provision.sh` to include the `sidecar-isolated` container spec, map local port allocations to Next.js dashboard port `7779`, and configure health checks to poll the `/dashboard` route.
 - **Cleanup Automation**: Configured `tenant-deprovision.sh` to cleanly tear down the isolated companion sidecar container (`tn-sidecar-${TENANT_ID}`).
+
 ### System Tray Menu & Log Window Close Refinements
+
 - **Log Event Filtering**: Ignored verbose `a2a` and heartbeat signals inside `systray_windows.go` to keep logs clear of spam.
 - **Log Menu Click Actions**: Removed disabled state (`MF_GRAYED`) from tray menu log entries and routed clicks to open the log window.
 - **Window Close Handling**: Added `WM_CLOSE` case routing in `logWndProc` callback to cleanly destroy window handles.
 - **Right-Click Constants**: Corrected `WM_RBUTTONUP` definition from `0x0208` (which is middle-button click) to the correct Win32 constant `0x0205`, enabling the menu to show up instantly on mouse right-clicks.
 - **Menu resource cleanup**: Called `DestroyMenu` to clean up resource handles on shortcut popup dismissal.
+
 ### Fleet-Wide Gossip Memory Ingestion Sync
+
 - **StateStore Accessor**: Added a public `GetStore()` getter to `gossip.go` exposing the Gossip protocol's state store interface.
 - **Ingestion Propagation**: Updated `handleMemoryAdd` inside `memory_handlers.go` to automatically fetch node ID, increment the local vector clock, construct a `gossip.StateEntry` and broadcast the new fact across mesh nodes.
 - **UDP Gossip Protocol Integration**: Enabled the UDP Gossip Protocol (`mesh.GossipProtocol`) in `server.go` to listen on `Port + 100` and sync peers dynamically, syncing memory updates across UDP.
+
 ### Swarm Generator Restoration & Encoding Fixes
+
 - **Root Script Recovery**: Restored `swarm_v7.py` to the workspace root.
 - **Windows UTF-8 Encoding**: Reconfigured stdout/stderr streams to UTF-8 inside `swarm_v7.py` to prevent Windows `charmap` crashes when processing unicode database schemas.
+
 ## Pending & Next Steps
+
 1. **SSO & RBAC Settings Console Integration**: Complete configuration binds for multi-tenant users on VM platforms.
 
 ## 2026-06-27 — Merge-seam repair wave 3 (commit 4579e0e2fd)
@@ -2575,18 +2665,22 @@ agent:
   test (evidence: expected values matched that test's trailing-slash-normalized
   setup exactly) and were returned there. GET/POST compat-bridge coverage is
   currently UNTESTED — reconstruct from the route's real contract when touched.
+
 - **Stale test eras**: `route.test.ts` had two pre-Go-native resolver
   expectations (upstream list without the :7778 kernel base). Updated to the
   current contract which the file's first test pins. Check test-era coherence
   before trusting any restored-from-parent test file.
+
 - **Push blocked twice over**: GitLab LFS quota (known) AND now
   `missing blob object 'a9c66d3a824e838d53d7d51d8eada78ca20ced73'` during
   push enumeration — local object-store gap. `git fsck` + fetch to recover.
+
 - **Gates at commit**: tsc clean; vitest 171 collected / 166 pass. Remaining 5
   failures: dashboard-home-view.test.tsx, DashboardHomeClient.test.tsx
   ('renders live dashboard panels from tRPC hook data'), redirect-sweep.test.ts
   ('workflows, audit, and health pages use REST, not unsupported tRPC') —
   assertion drift vs current views, triage next.
+
 - **Concurrent-lane race**: another repairer is active in the same worktree
   (fixed WidgetContainer/RemoteAccessCard key dupes mid-flight, restored the
   same IndexingStatus hook line causing a transient redeclare). Read files
@@ -2608,20 +2702,25 @@ Key transferable findings for the next agent:
    break when the normalized default object is truthy-but-disabled. The fix
    exists in dashboard-overview-model.ts (`find((s) => s?.enabled) ?? ...`).
    Always delegate to the model module's helpers instead of local copies.
+
 2. **Tab-gated data does not render in static HTML**: radix tabs only render
    the active panel. Tests pinning copy from an inactive tab must have that
    copy rendered directly on the surface (the credentials quick-links fix).
+
 3. **Duplicate-const splices are load-time SyntaxErrors in .mjs**: the
    dev_tabby_ready.mjs pairs (4300 vs 3001) killed the script at import.
    Port authority for core URLs = packages/ui/src/lib/endpoints.ts (4300).
+
 4. **Dead-code deletions chain**: removing dead computations orphans their
    argument props/imports (servers/providers/sessions/installSurfaceArtifacts
    became dead after the builder calls died). Re-run the unused scan after
    every removal wave.
+
 5. **Feature-vs-dead triage**: the kernel config.json editor's LOGIC was live
    but its UI died in the merge — resurrected rather than deleted. Check for
    orphaned handler/mutation clusters before deleting: the missing half may be
    the JSX.
+
 6. **Racing lane is active**: it committed e6629d9f41 (sweeping 3 of my 5
    files) and merged github/main mid-cycle. Expect split commits; verify with
    git show --stat before re-staging.
@@ -2644,16 +2743,19 @@ this is the transferable playbook for any future "missing object" push death:
    `git rev-list --objects --ignore-missing --stdin` dies hard on ANY missing
    blob in the push range — --ignore-missing does NOT tolerate missing tree
    children.
+
 2. **Heal-from-disk beats history rewrite**: most cache files still exist on
    disk with EXACTLY the tracked content. `git hash-object <file>` compared to
    the missing SHA, then `git hash-object -w` re-materializes the object.
    Healed 15 blobs this way (2 myself, 1 by a racing lane, 12 by a scripted
    loop that alternates rev-list-fails/collect-SHA/heal until clean).
+
 3. **Census before surgery**: enumerate the unpushed range's trees directly
    (`git rev-list github/main..main` -> per-commit `git ls-tree -r` ->
    `git cat-file --batch-check`) — tree listings parse fine even with missing
    blobs. This found exactly 2 TRULY lost blobs (Edge purged the CRX cache
    files).
+
 4. **Scoped rewrite for the unrecoverable tail**: `git filter-branch -f
    --index-filter 'git rm -rq --cached --ignore-unmatch
    .hypernexus/edge-cdp-profile' -- main ^github/main` rewrote ONLY the 25
@@ -2676,6 +2778,7 @@ filter-branch on `remote/main..main`; never rewrite shared history for this.
 ## 2026-12-06 — Dual-Agent E2E Audit + Silent Dashboard Breakage (v1.0.97–1.0.99)
 
 ### The big one: 103/103 routes were silently broken
+
 CDP QA sweep found EVERY route with console 404s while `curl /` returned 200 —
 the dashboard looked "up" to every shallow probe. Three stacked root causes:
 
@@ -2684,9 +2787,11 @@ the dashboard looked "up" to every shallow probe. Three stacked root causes:
    anti-pattern). The second start raced the canonical server for :7779; when
    canonical `server.js` was mid-merge (`MODULE_NOT_FOUND` in `_dash.err`,
    45KB of silent failures), a wrong-dir server won the port.
+
 2. Watchdog `Test-DashboardHealth` was HTTP-status-shallow. Now it parses one
    hashed `/_next/static` ref from the live HTML and requires it to load
    (double-probed 8s apart to tolerate build merge-back windows).
+
 3. The merged `server.js` has its build-time distDir BAKED IN
    (`./.next-build-locked-<id>`), serving `/_next/static` from
    `standalone/apps/web/<thatName>/static` — which the merge never populated
@@ -2701,6 +2806,7 @@ static root + reap stale embedded dirs). QA sweep: 103/103 → **2/103** (both
 honest 401s on protected endpoints). tsc 0 errors, vitest 171/171.
 
 ### Concurrent-lane hazards (documented pattern)
+
 A racing checkout reverted the watchdog edit within ~30s of landing (before
 the recycled task could load it); an earlier lane commit (`6198a349ef`)
 spliced duplicate imports into `plans/view.tsx` — its "0 duplicate decls"
@@ -2708,34 +2814,43 @@ gate missed duplicate IMPORTS. Rules: commit immediately after edits; merge
 gates must check duplicate imports too; expect file stomps during build waves.
 
 ### Dual-agent audit (Edge CDP :9222 + Muse.ai HyperNexus side chat)
+
 - Muse chat used: `muse.ai/thread/8f3e8782…` (HyperNexus side chat — NOT
   Main chat; verified context before posting via `agent-browser --cdp 9222`).
+
 - **P0 (Muse, external)**: `hypernexus.site/dashboard` is an unauthenticated
   ancient console (kernel v1.0.11 UI) exposing billing data + a live SSE
   token — treat the token as compromised and rotate. Relayed to Robert by
   Muse directly. Mitigation needs the SSH-blocked server or host-level auth.
+
 - Production funnel is dead end-to-end (trial/signup/checkout no-ops;
   `/auth/*` targets 404), `cloud.hypernexus.site` serves no dashboard,
   `demo.hypernexus.site` 502, and marketing copy contradicts itself across
   site/README/docs (pricing ×4, versions ×3, MCP counts ×3, entity names ×3).
   Full fix queue is in TODO.md (2026-12-06 section).
+
 - Muse honesty note: its browser has NO DevTools console/network capture and
   said so instead of faking it; the local CDP rig covered §§2–3 instead
   (finding only the two honest 401s locally).
+
 - Multi-model consensus (Gemini/ChatGPT via Muse) dispatched
   [CONSENSUS-2026-12-06]; response pending at handoff time.
 
 ### Also this session
+
 - `hyperporn/.memdb` (misplaced project memory, only copy) relocated to its
   home project `workspace/hyperporn/.memdb`.
+
 - `npx vitest` shim is broken box-wide (workspace `.pnpm` store moved); use
   `pnpm --filter @hypernexus/web exec vitest run` (canonical, 171/171 green).
+
 - GitLab remote still quota-blocked (101 LFS objects); GitHub is source of
   truth and up to date through `2e45d86471`.
 
 ## 2026-12-06 (cont.) — Consensus received, sanitization tail closed (v1.0.100)
 
 ### CONSENSUS-2026-12-06 — multi-model synthesis received and acted on
+
 Muse side chat `muse.ai/thread/8f3e8782…` (same thread as the audit). Three legs
 (Muse/ChatGPT/Gemini), verbatim texts + synthesis at
 `~/workspace/project-reviews/hypernexus-direction-2026-12-06/`. Unanimous:
@@ -2751,35 +2866,42 @@ alleged Nov 16 ruling with no primary message in the searchable record) — no
 pricing numbers changed anywhere pending Robert's ruling.
 
 ### Pricing-record resolution procedure (for whoever picks this up)
+
 If Robert confirms the Nov 16 variant, it's a clean copy swap: docs/PRICING.md
 header + funnel, site pricing/index/checkout copy, README, ROADMAP — all currently
 show the Oct 25 model verbatim. If he re-confirms the Oct 25 model, only the
 README's $50/seat/yr + $9-tier table need correcting. Do not mix the two.
 
 ### Repo sanitization tail CLOSED (v1.0.100)
+
 - The two `hn2old*` branches' dangling reference to lost blob `02e0053a` healed
   via scoped `filter-branch --index-filter` (cache dir dropped from their unique
   commits only). `git rev-list --objects --all | grep 02e0053a` now returns 0 —
   the lost blob is reachable from ZERO refs. Pre-rewrite backups deleted.
   Stale `refs/remotes/gitlab/HEAD` (all-zeros pointer) deleted.
+
 - Stray `fwber/.memdb` (misplaced project memory, only copy) relocated home to
   `workspace/fwber/.memdb` — second occurrence of the misdirected-cwd class.
+
 - `Start-Kernel` in the watchdog now redirects kernel stdout/stderr to
   `.hypernexus/logs/kernel-serve{,.err}.log` — it was DISCARDED, including the
   loud '[systray] UNAVAILABLE' observability line added in v1.0.90 for exactly
   this reason. Systray directive §5.2 was already fully verified 12-03
   (commit 6201397eff: menu surface audited, silent-failure + clean-exit bugs
   fixed, lifecycle test passed); today's redirect fix completes its visibility.
+
 - Task list: all directive tasks complete except the queued copy surgery +
   soak test; owner-gated items unchanged except pricing (now documented as a
   two-record conflict).
 
 ## Site-copy surgery batch 1 (2026-12-06, pi session) ✅
+
 - **PRICING CONFLICT RESOLVED by owner ground truth**: README epistemic note (2026-12-01) records `docs/PRICING.md` (25050770ad, Oct 25) as FINALIZED/confirmed by Robert; $500/$50/$9 figures are lane artifacts — "do not quote". The "Nov 16 ruling" is artifact-family. Copy unification now proceeds around the Oct-25 model. ONE owner call reserved: founding-team construct ($200 upsell; a consensus leg wanted it removed).
 - **Deployed source identified**: `marketing_agent/hypernexus_site/` (live-site title fingerprint; `apps/landing/public/` is TormentNexus-era). Cut-list batch 1 applied there: MCP-count claims "14,250+"→"thousands" (7 sites), "Sign Up Now!!!"→trial CTA, "$1.99 first month"→"14-day trial", footer Changelog→`/changelog.html`, changelog "v1.0.1 Latest"→"Unreleased"+published-version notice (v1.0.0). README: "102/102 smoke"→LOCAL-qualified, $50/seat/yr→$5/seat/mo. Marketing repo commit `2e141a91` (cherry-picked onto main — repo was detached).
 - **Finding**: `buyNow()` funnel code fails loudly (alert on dead endpoint) — the audited "silent no-op" buttons are the STALE LIVE DEPLOY, healed by re-deploy (SSH-blocked). Deferred to deploy-time: stale version/size strings in deployed build, blog-archive cut, `@tormentnexus` brand-drift (npm packages exist), `/compare`+`/checkout` residual harmonization, founding-construct copy (owner).
 
 ## Pull-based deploy kit (2026-12-06, pi session) ✅ sim-drill 3/3 GREEN
+
 - **Deliverable** (CONSENSUS-2026-12-06 Phase 1): `scripts/deploy/pull-deploy.sh` (server-side: flock, clean-tree refusal, ff-only, artifact snapshot, native build at Nice=10, 4-endpoint health gate ×8 probes, **auto-rollback with re-verify**; exit 5=recovered, 6=ROLLBACK FAILED), `scripts/deploy/rollback-drill.sh` (sim harness — synthetic clean fixture repo, per-scenario state; `--live` = owner-run live drill), `scripts/deploy/hypernexus-deploy.{service,timer}` (10m poll, Nice=10, journal), runbook `docs/ops/PULL_DEPLOY.md`.
 - **Sim drill verified on the workstation**: clean deploy→0, build failure→4, health failure+rollback→5. Two bugs found BY the drill and fixed: (1) health-failure injection persisted through the rollback re-verify (now fails exactly gate #2 = the post-restart gate); (2) gate-injection counter accumulated across scenarios (now per-scenario state). Also: `flock`/`nice` degrade loudly where absent; drill never mutates git/build/services.
 - **The one owner/server-gated step**: install on the box per `docs/ops/PULL_DEPLOY.md` (`--check` first; set `ARTIFACTS` from `systemctl cat hypernexus-kernel hypernexus-dashboard`; enable timer; run `--live` drill). Supersedes push-based `ci-deploy-hetzner.sh` as canonical (kept for emergencies while SSH is open).
@@ -2794,16 +2916,20 @@ backups. Disposition:
   RECOVERED — the "2026-06-27 (later) — Merge-drift wave closed" HANDOFF entry
   (6 transferable findings) — merged back at its chronological seam above.
   Rest = runtime churn (a2a_traffic.jsonl, .memdb touch, next-env/tsconfig).
+
 - **stash@{1}** (pre-ff-merge working state 2026-12-05, 80 files): bulk is the
   a2a_traffic runtime log (+103k lines) + brand-neutralization work already
   landed since. Superseded.
+
 - **stash@{5}** (ff-blockers): +51-line swarm.mjs scratchpad mirror +
   searchUntil polling — already landed in current swarm.mjs (scratchSet @138,
   POLL_MS @173). Superseded.
+
 - **stash@{6,7,8,10}**: `.memory/branches/main/log.md` snapshots — same
   historical turns as the current 93.5k-line log, pre-rebrand variants
   (tormentnexus→hypernexus path drift); stash@{8}'s server.go delta is pure
   gofmt cosmetics. Superseded.
+
 - **stash@{2,3,4,9}**: runtime state (traffic logs, caches, memories.json
   touches) + superseded auto-injected banner. No code progress.
 

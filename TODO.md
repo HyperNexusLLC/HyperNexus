@@ -19,13 +19,17 @@ copy numbers from lane artifacts or this file's history.
   subscription + card + Stripe customer ID), an OIDC client ID, local
   Windows paths, and **a live SSE token (treat as compromised — rotate)**.
   Mitigation needs the server (SSH block below) or a host-level auth rule.
+
 - [ ] **SSE token + credential rotation** — rotate the exposed token first,
   then the prior-deploy secrets (supersedes ordering of the old rotation item).
+
 - [ ] **Deploy unblock (SSH timeouts to Hetzner)** — every production fix
   below queues behind this. Last probed 2026-06-27; re-probe before deploys.
+
 - [ ] **Stripe key rotation → $1 charge → Mercury payout** — the live key is
   expired, so **all payments fail**. This is the single highest-value open
   item. (Billing code itself is verified: checkout session, webhook, price ID.)
+
 - [x] ~~**Pricing sign-off**~~ — **RESOLVED by owner ground truth (2026-12-06)**:
   `docs/PRICING.md` (git `25050770ad`, 2026-10-25, $1.99 trial → $5/mo →
   $200 founding upsell) is **FINALIZED and confirmed by Robert** per the
@@ -33,17 +37,22 @@ copy numbers from lane artifacts or this file's history.
   $9 figures are **lane artifacts, superseded — do not quote**. The
   consensus "remove founding-team construct" ask remains an **owner call**
   (PRICING.md includes it). Copy unification proceeds around Oct-25 only.
+
 - [ ] **Credential rotation** — secrets were exposed in prior deploys of
   hypernexus.site; rotate after the server is reachable again.
+
 - [ ] **Pilot outreach** — Lum's name list; Dan Kennedy demo path.
 - [ ] **Landing page redeploy** — blocked by SSH timeouts to Hetzner (port 22
   unreachable from this workstation as of 2026-06-27).
+
 - [ ] **GitLab storage quota** — `gitlab.com/robertpelloni/HyperNexus` rejects
   pushes ("would exceed the allocated storage"); needs admin quota raise or
   LFS pruning. GitHub's LFS transfer also drops (408/sideband). Local `main`
   is ahead until this clears; then `git push gitlab main && git push github main`.
+
 - [ ] **Demo-tenant auth path decision** — open vs gated (e2e demo surface
   depends on this).
+
 - [ ] **Twitter/X API credits** — 402 from developer.twitter.com blocks the
   auto-posting pipeline.
 
@@ -63,6 +72,7 @@ copy numbers from lane artifacts or this file's history.
   handful), brand-drift `@tormentnexus` npm snippets (packages exist;
   unify naming separately), founding-construct copy (owner call),
   `/compare` + `/checkout` residual claim harmonization.
+
 - [ ] **Consensus phased plan** (CONSENSUS-2026-12-06, full text in
   `~/workspace/project-reviews/hypernexus-direction-2026-12-06/`):
   Phase 0 = P0 containment (owner/server-gated); Phase 1 = production
@@ -70,6 +80,7 @@ copy numbers from lane artifacts or this file's history.
   diagnosis + pull-based deploy with rollback drill; Phase 2+ = money
   journey with a real $1 charge, scorecard reporting (ChatGPT's Dec-20
   frame).
+
 - [ ] **2026-12-06 dual-agent audit fix queue** (Muse.ai external sweep +
   local CDP sweep, full report in HANDOFF.md): dead money funnel end-to-end
   (trial/signup/checkout are silent no-ops or `Network error`; all five
@@ -84,30 +95,39 @@ copy numbers from lane artifacts or this file's history.
   permanently flips dark theme → light gradient across the whole site;
   archive posts render as raw HTML with mojibake; pricing calculator
   computes nothing (seats/Founding/toggle all inert).
+
 - [ ] **Concurrent-lane hazard** — a racing checkout reverted a just-made
   watchdog edit within ~30s (and an earlier lane commit spliced duplicate
   imports into `plans/view.tsx`). Mitigation: commit immediately after
   edits; merge gates must check duplicate IMPORTS, not just declarations.
+
 - [ ] **tsconfig/next-env churn** — Next appends `.next-build-locked-<ts>`
   type-include entries per build; prune stale entries post-build (next to
   the new step-5 in `build-dashboard.mjs`).
+
 - [ ] **zod undeclared** — `packages/ui` imports zod in 2 files without it
   in its manifest (resolves via hoisting today; declare it properly).
+
 - [ ] **15-minute soak test** — kernel :7778 + dashboard :7779 + trace-arm
   :7781 + supervisor log growth; designed during supervision hardening,
   never run to completion.
+
 - [ ] **opencode e2e `hn-store confirmation persisted` flake** — 10/11;
   classified LLM-latency flake (first token 138s on a saturated box), kernel
   side did persist. Re-run when the box is idle to confirm.
+
 - [ ] **hax battery** — `node bin/test-hax-ext.mjs` (70 checks) gated on
   `HAX_META_API_KEY`; needs the owner's secret flow to run.
+
 - [ ] **Reasonix battery reconciliation** — 67/58 pass/fail split across two
   runs; owner-interactive setup (real Reasonix install) needed to settle.
+
 - [ ] **Cross-project service restores** (from a stray PID sweep this
   session; needs real-terminal starts — detached spawns get reaped):
   `realestatecrm` LiveAudio `:8091` (`LIVE_AUDIO_PORT=8091 node
   scripts/live-audio-server.mjs`) and `bobsgameweb` Vite `:3000` + AI Proxy
   `:6066`.
+
 - [ ] **tRPC cut-list (15 procedures)** — deliberate non-demo surface
   (`council.runSession`, `agent.swarmEvents`, `healer.subscribe`,
   `policy.lockdown/unlock`, `prompts.*`, `getTaskStatus`, `indexingStatus`,
@@ -124,37 +144,50 @@ copy numbers from lane artifacts or this file's history.
   deep asset health with transient guard (51bbed6ded) + build step 5
   populating the embedded static root and reaping stale embedded dirs
   (2e45d86471). QA sweep 103/103 findings → **2/103** (both honest 401s).
+
 - [x] **`plans/view.tsx` import-splice excised** (348c93cce5) — tsc 0 errors,
   vitest 171/171 after fix.
+
 - [x] **Stray `hyperporn/.memdb` relocated** to its home project (it was the
   only copy of that memory).
+
 - [x] **`.memdb` contract fix** — kernel `memdb_note.go` append-restore
   (destructive truncate bug) + extension `project`/`category` passthrough;
   kernel 1.0.95 built via sanctioned generator and deployed.
+
 - [x] **CI YAML corruption repair** — `.github/workflows/ci.yml` held three
   glued workflows (duplicate `jobs:` key-shadowing dropped 8 of 9 jobs);
   split into `ci.yml` + `ci-main.yml`, lint-clean, `.gitattributes` eol=lf
   pin. Strict-parse verified.
+
 - [x] **VERSION build breaker** — 3-line `version.txt` crashed fresh builds;
   fixed inline + generator rewritten so `go build` can't re-lie via
   regenerated `winresources.syso`.
+
 - [x] **`hn2old-merge` → `main`** — 12-commit plumbing merge (memdb contract,
   harness-neutral skills) resolving `apphost.assemblyref.json` + lockfile
   siblings; all 9 local branches verified fully contained in `main`.
+
 - [x] **A2A kernel contract K1–K6** — signed Ed25519 envelope ingress,
   deliveredVia gates, hierarchical observation, mutual-fingerprint pairing,
   forward-only delivery, manifest validation. 19/19 tests, 7/7 conformance.
+
 - [x] **Session-replay proof surface** — `/api/replay/timeline` + `/activation`
   (TTFO), dashboard page, demo kit. Smoke 102/102.
+
 - [x] **Supervision hardening** — wedge-recovery (kill port owner before
   restart), persistent logging, trace-arm supervision, lock-aware build
   orchestrator, single-instance watchdog lock.
+
 - [x] **tRPC honesty sweep** — supported 128→154/174; unsupported fail loudly;
   client honest-unavailable pills (SwarmTranscript, PromptLibrary).
+
 - [x] **Harness GUI installs** — openchamber/juggler/paseo 13/13 batteries;
   Reasonix battery 6→13 checks.
+
 - [x] **Harness-neutrality sweeps** — 75-markdown pass + `.mimo` placeholder
   cleanup + memory-skill tool names.
+
 - [x] **`.hypernexus/` untrack** — runtime DBs/browser-profile artifacts
   removed from the tree; `*.err` gitignored (Windows lock breaks merges).
 
@@ -187,12 +220,14 @@ copy numbers from lane artifacts or this file's history.
 | Harness batteries green | 42/43 (hax secret-gated) | 43/43 | 43/43 |
 
 ## 2026-12-06 — Branch sweep findings (verification pass)
+
 - [x] **`origin/default-placeholder`** (1 commit `3dd36b7503` "docs: revise README (honest, current description)") — **superseded, correctly not merged**: its README is the *placeholder* text ("empty placeholder, no code") for the deleted `robertpelloni/HyperNexus` placeholder repo. Main's README (2026-12-01) is the real, current one. The commit is already preserved in `HyperNexus2old-slim`'s `origin/rescue/robertpelloni-readme-3dd36b75`. No action.
 - [ ] **`tmp/sync-chunk-*` series (the parked session-export-pool push queue)** — VERIFIED STATE (corrects the stale "chunks 1–2 shipped, 3–9 pending" note): three slices exist and **all three are already pushed to BOTH remotes** (`origin` GitHub + `gitlab/`):
   - `tmp/sync-chunk-1` — 1 commit (fresh root `18ceb16780 "first commit"`)
   - `tmp/sync-chunk-2` — 401 commits (tip `a53bec58c2 feat(core): add integration service for external connections`)
   - `tmp/sync-sub3a` — 402 commits (tip `ee0fa7ef96 feat(core): add rate limit service with multiple algorithms`), builds on chunk-2's tip
   The series is a **replayed-history slice chain** (no merge base with main — fresh roots, by design). Remaining queue work = slices 4–9 of the source history. **Blocker for resuming**: the source-history location (candidates: `HyperNexus2old-rewritten` `1a70efe75`, `HyperNexus2old-archive-20261205` bare) and the intended target ref need confirmation before creating/pushing more slices — do not push blind (GitLab quota still a known constraint; GitHub already carries `hn2old-merge`).
+
 - [x] **AngelAgent, unitedcore** — branch sweep clean (no remote branch with unique commits). **superdawmcp** — fully integrated earlier this session (`637a117`). **hermes-agent** — refreshed this session (`927169bc3bc`).
 - [ ] **Billing backend fragility (found 2026-12-06)** — production
   `/api/v1/billing/checkout` returns **502**: nginx (`deploy/nginx-hypernexus.conf`
@@ -206,7 +241,9 @@ copy numbers from lane artifacts or this file's history.
   backend alive + real charge (see docs/ops/MONEY_JOURNEY.md).
 
 ### Queue closure (2026-12-06, follow-up): `tmp/sync-chunk-*` — **OBSOLETE, no action needed**
+
 Verified the parked "slices 3–9 push" item is superseded; nothing is pending or lost:
+
 1. **The payload already landed**: `gh/hn2old-merge` on GitHub = `1a70efe75` ("fix: untrack LFS-tracked runtime databases") — exactly the `HyperNexus2old-rewritten` tip. The full rewritten history arrived via the slice ratchet.
 2. **The slices' content already landed**: `9729a5de87` "feat: recover 356 unique files from gitlab/tmp/sync-sub3a + track memory (Protocol #382)" is an **ancestor of main** — sub3a's unique files were recovered and merged. `chunk-1`/`chunk-2` are sub3a's ancestors, so no unique content remains in them.
 3. The `tmp/sync-chunk-*` refs (3 slices × 2 remotes) stay as pushed backup scaffolding — cheap refs, left in place deliberately.
@@ -214,6 +251,7 @@ Verified the parked "slices 3–9 push" item is superseded; nothing is pending o
 **Root cause of the stale queue belief**: the plan ("chunks 3–9") predates the ratchet + Protocol #382 recovery approach that replaced it; no one struck the plan after the newer approach succeeded. Struck now.
 
 ## 2026-12-07 — E2E audit pass (details: docs/qa/E2E_AUDIT_2026-12-06.md)
+
 - [x] Prod homepage getContext crash (#particle-canvas absent) — fixed + behaviorally verified (4 guards index.html, 4 same-class cloud_index_b.html)
 - [x] /dashboard 401 verified (P0 containment confirmed via CDP audit)
 - [x] Section 2 branch/stash/submodule reconciliation (pi-addon fix superseded by main's FTS routing; stashes classified; lumbros.me bumped)
@@ -234,5 +272,5 @@ Verified the parked "slices 3–9 push" item is superseded; nothing is pending o
 - [ ] P3 (2026-12-07): repair the pnpm store entry `workspace/.pnpm/vitest@4.1.0_*/node_modules/vitest/vitest.mjs` (missing — `npx vitest` = MODULE_NOT_FOUND). Workaround that works today: `node node_modules/vitest/vitest.mjs run <path>` from repo root. Real fix: `pnpm install` + `pnpm rebuild better-sqlite3` (Node 24 rule).
 - [ ] P3 (2026-12-07): 369 of 41,379 vault rows lack embeddings (`vaultRows - storeRows` gap now observable via stats). Sweep with `POST /api/memory/re-embed` (the new dashboard button) and investigate why those rows were skipped.
 
-- [x] RESOLVED (2026-12-07): the "hanging" full vitest suite was root-level runs sweeping archive/** + vendor/** third-party tests (missing private packages, 400s+). Added root `vitest.config.ts` excluding them; the authoritative suite runs `cd apps/web && node ../../node_modules/vitest/vitest.mjs run` → 171/171 green in 43s. Root runs lack apps/web's @/ aliases (runner-config artifact, not a code bug). Also: `pnpm rebuild better-sqlite3` was required (native bindings were missing — the documented Node-24 rule).
+- [x] RESOLVED (2026-12-07): the "hanging" full vitest suite was root-level runs sweeping `archive/**` + `vendor/**` third-party tests (missing private packages, 400s+). Added root `vitest.config.ts` excluding them; the authoritative suite runs `cd apps/web && node ../../node_modules/vitest/vitest.mjs run` → 171/171 green in 43s. Root runs lack apps/web's @/ aliases (runner-config artifact, not a code bug). Also: `pnpm rebuild better-sqlite3` was required (native bindings were missing — the documented Node-24 rule).
 - [x] RESOLVED (2026-12-07): residual no-vector rows classified — 30 of 33 have empty/NULL content (unembeddable by definition, correctly excluded by ReEmbedAll's `WHERE l.content != ''`); the rest is live vault churn. Not a code bug. (Query note: this SQLite build lacks LEFT(); use SUBSTR().)
