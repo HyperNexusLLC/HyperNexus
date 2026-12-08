@@ -221,14 +221,14 @@ Verified the parked "slices 3–9 push" item is superseded; nothing is pending o
 - [ ] P2: cloud_index_b.html 300-line animate loop scope review before that variant ships
 - [ ] P2: reconcile unattributed deletion of hypernexus_ultimate_agent.mp4 in marketing_agent tree (left untouched)
 - [ ] Collect Muse.ai external-browser sweep report when it lands (task re-sent after "Delivery not confirmed")
-- [ ] P2: pre-warm vector cache at kernel startup (or raise the addon vector_search timeout) — first semantic query after boot loads 39,855 rows and trips the addon's ~8s timeout ("HTTP 0 ... Retry"; retry succeeds)
-- [ ] P2: surface a "Re-index vectors" control in the dashboard memory panel — backend /api/memory/re-embed exists (server.go:1914) but has no UI (Section 5 wiring gap)
-- [ ] P2: stats honesty — vecCache.rows reads like store size but reports cache rows (store has 39,855 rows; cache shows 0) — rename or report both
+- [x] RESOLVED (2026-12-07, v1.0.104): pre-warm vector cache at kernel startup — boot `Warm()` pre-loads the matrix (verified live: 3.0s vs prior timeout) + addon GET-retry-once. Cold-start "HTTP 0 ... Retry" gone.
+- [x] RESOLVED (2026-12-07, e85d22724b): "Re-index vectors" control landed in the dashboard memory panel (wired to `POST /api/memory/re-embed`).
+- [x] RESOLVED (2026-12-07, e85d22724b): stats honesty — telemetry now reports `storeRows`/`vaultRows` (on-disk truth) alongside cache `rows`; -1 on error, never a fake zero.
 
 - [ ] P3 (2026-12-07): `vecCacheTTL=30s` re-loads the full vector matrix after any 30s idle window (~3.4s at 39k rows). Writes already keep the matrix coherent via `vecCacheRefresh`/`vecCacheDelete`, so the TTL could be raised or dropped — verify no external-writer assumption first.
 - [ ] P3 (2026-12-07): recover vitest for `apps/web` (hoisted to root; local `npx vitest` = MODULE_NOT_FOUND after lane churn). Re-run `metrics-page-normalizers.test.ts` + full suite once resolved.
 - [ ] P3 (2026-12-07): mechanical markdownlint style pass on TODO.md (MD022/MD032 blank-line nits flagged by the lint battery).
-- [ ] P3 (2026-12-07): addon `vector_search` still has an ~8s single-attempt timeout — add retry-once-on-transport-failure + honest error wording (`addons/pi/hypernexus.ts` + `~/.pi/agent/extensions/hypernexus.ts`).
+- [x] RESOLVED (2026-12-07, v1.0.104): addon `vector_search` retry-once-on-transport-failure + honest error wording landed (`addons/pi/hypernexus.ts` + `~/.pi/agent/extensions/hypernexus.ts`; GET-only, writes never retry).
 
 - [x] RESOLVED (2026-12-07, correction): `bin/swap-kernel.ps1` has a `-Start` switch that starts the kernel after the swap — the earlier "restart trap" note was wrong (call-site omitted the flag). Use `swap-kernel.ps1 -Start`. (`bin/restart-watchdog.ps1` still does not hold; `bin/restart-kernel.ps1` is the reliable standalone starter.)
 - [ ] P3 (2026-12-07): repair the pnpm store entry `workspace/.pnpm/vitest@4.1.0_*/node_modules/vitest/vitest.mjs` (missing — `npx vitest` = MODULE_NOT_FOUND). Workaround that works today: `node node_modules/vitest/vitest.mjs run <path>` from repo root. Real fix: `pnpm install` + `pnpm rebuild better-sqlite3` (Node 24 rule).

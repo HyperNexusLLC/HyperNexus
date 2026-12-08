@@ -1,34 +1,40 @@
 # Session handoff — test-infra closure + gap classification (2026-12-07)
 
 ## Done
+
 1. **"Hanging vitest suite" root-caused + closed**: root runs were sweeping `archive/**` + `vendor/**` third-party trees (missing private packages → 400s+). Added root `vitest.config.ts` with those excludes. Authoritative suite: `cd apps/web && node ../../node_modules/vitest/vitest.mjs run` → **171/171 green in 43s**.
 2. **`pnpm rebuild better-sqlite3` run** (native bindings were missing — the documented Node-24 rule). DB tooling (`node -e` with better-sqlite3) works again.
 3. **Residual no-vector rows classified**: 30 of 33 = empty/NULL-content rows (legitimately vector-less); remainder = churn. Closed as non-bug.
 
 ## Gotchas learned
+
 - vitest path filters match SUBSTRINGS: `vitest run apps/web` also picks up `vendor/deepseek-harness/apps/web`. Scope by cwd, not filter.
 - Root-level vitest lacks apps/web's `@/` aliases — `Cannot find package '@/lib/...'` from a root run is a runner-config artifact; the same import passes `tsc` and the app's own suite.
 - This SQLite build lacks `LEFT()` — use `SUBSTR()`.
 - better-sqlite3's `require()` succeeds even with missing native bindings (lazy load at `new Database()`).
 
 ## Next
+
 - Dashboard consolidation audit (directive Section 1) — the big remaining autonomous item.
 - Owner-gated P0s unchanged (unauth console, SSE/Stripe rotation, billing 502, Hetzner timer, $200 founding call).
 
 # Session handoff — v1.0.105: ReEmbedAll blind-spot fix (2026-12-07)
 
 ## Done
+
 1. **Found + fixed a real data-integrity bug**: `ReEmbedAll` scanned `FROM vec_l2_vault v JOIN l2_vault l` — rows that never got a vector row were invisible to the healing tool, and the write path (`UPDATE`) could not create them. Fixed to `l2_vault LEFT JOIN vec_l2_vault` + `INSERT OR REPLACE`. Verified live: `updated: 175, errors: 0`; the 371-row gap closed to ~11.
 2. **v1.0.105**: bumped, synced (41 manifests), built (size-identical by PE alignment — verify by binary grep or the health `version` field, not size), swapped with `-Start`, verified live.
 3. **Corrected my own wrong TODO note**: `swap-kernel.ps1 -Start` exists and works; the "restart trap" was a call-site flag omission. `restart-watchdog.ps1` still doesn't hold.
 
 ## Gotchas learned
+
 - Two builds can share a byte size (PE alignment absorbs small string changes) — verify binaries by content grep (`grep -c "<new string>" bin/...`) or the live `version` field, never by size alone.
 - A curl POST to `/api/memory/re-embed` can outlive the client: the handler keeps healing after curl's timeout, and the response body is lost. Give it 240s+ or check `stats.storeRows` trend instead of the body.
 - Full web vitest suite times out (>400s); use targeted runs (`node node_modules/vitest/vitest.mjs run <path>`).
 - Vault counts are a moving target (live archiver/retention churn) — measure gaps with back-to-back samples, not single reads.
 
 ## Next
+
 - Inspect the ~11 residual no-vector rows (query in TODO) to classify them.
 - Find the hanging test file blocking the full vitest suite.
 - Owner-gated P0s unchanged (unauth console, SSE/Stripe rotation, billing 502, Hetzner timer, $200 founding call).
@@ -36,6 +42,7 @@
 # Session handoff — v1.0.104 built, swapped, verified (2026-12-07)
 
 ## Done
+
 1. **v1.0.104 shipped**: VERSION + 41 manifests synced, kernel built (54,900,736 bytes), swapped via `bin/swap-kernel.ps1`, relaunched via `bin/restart-kernel.ps1`.
 2. **Cold-start fix VERIFIED live**: semantic query 3.0s with real results on a 14s-old boot (was: timeout > 8s, `HTTP 0 ... Retry`). Honesty fields live (`storeRows: 41010`, `vaultRows: 41379`, `embedError:""`, `modelLoaded:true`).
 3. **Addon retry-once (GET-only)** patched in `addons/pi/hypernexus.ts` + `~/.pi/agent/extensions/hypernexus.ts` (writes never retry; caller-abort never retries). Node type-strip syntax check clean.
@@ -43,11 +50,13 @@
 5. Gofmt deltas on `vector_sqlite.go`/`server.go` folded in.
 
 ## Gotchas learned (do not re-learn)
+
 - **`swap-kernel.ps1` does NOT restart the kernel** — it ends with processes gone. Always `restart-kernel.ps1` after. `restart-watchdog.ps1` prints a PID but doesn't hold.
 - **vitest invocation**: `node node_modules/vitest/vitest.mjs run <path>` from repo root. `npx vitest` = MODULE_NOT_FOUND (broken `workspace/.pnpm/vitest@4.1.0_*` store entry).
 - A `git diff` printing only the LF/CRLF warning with no hunks = line-endings-only delta (safe to commit; git normalizes).
 
 ## Next
+
 - Sweep the 369-row embedding gap via the new Re-index button / `POST /api/memory/re-embed`.
 - TODO P2s: swap-script restart chaining; pnpm store repair + full suite run.
 - Owner-gated P0s unchanged (unauth console, SSE/Stripe rotation, billing 502, Hetzner timer, $200 founding call).
