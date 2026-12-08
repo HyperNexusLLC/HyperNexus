@@ -1,19 +1,19 @@
 {
-  "updatedAtUnix": 1796687858,
+  "updatedAtUnix": 1796747556,
   "entries": {
     "amp-code|C:\\Users\\hyper\\AppData\\Roaming\\npm\\amp.cmd": {
       "path": "C:\\Users\\hyper\\AppData\\Roaming\\npm\\amp.cmd",
       "size": 174,
-      "modTimeUnixNano": 1796678746551948500,
+      "modTimeUnixNano": 1796736574007168500,
       "version": "This version of C:\\Users\\hyper\\AppData\\Roaming\\npm\\node_modules\\@sourcegraph\\amp\\node_modules\\@ampcode\\cli\\bin\\amp.exe is not compatible with the version of Windows you're running. Check your computer's system information and then contact the software publisher.",
-      "checkedAtUnix": 1796680406
+      "checkedAtUnix": 1796746696
     },
     "codemachine|C:\\Users\\hyper\\AppData\\Roaming\\npm\\codemachine.cmd": {
       "path": "C:\\Users\\hyper\\AppData\\Roaming\\npm\\codemachine.cmd",
       "size": 342,
       "modTimeUnixNano": 1770040874571273500,
       "version": "0.8.0",
-      "checkedAtUnix": 1796603790
+      "checkedAtUnix": 1796747541
     },
     "codex|C:\\Users\\hyper\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe": {
       "path": "C:\\Users\\hyper\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe",
@@ -27,7 +27,7 @@
       "size": 172,
       "modTimeUnixNano": 1796385286000000000,
       "version": "3.33.23",
-      "checkedAtUnix": 1796601926
+      "checkedAtUnix": 1796747541
     },
     "goose|C:\\Users\\hyper\\.local\\bin\\goose.exe": {
       "path": "C:\\Users\\hyper\\.local\\bin\\goose.exe",
@@ -45,10 +45,10 @@
     },
     "hypernexus|C:\\Users\\hyper\\AppData\\Local\\HyperNexus\\hypernexus.exe": {
       "path": "C:\\Users\\hyper\\AppData\\Local\\HyperNexus\\hypernexus.exe",
-      "size": 54811648,
-      "modTimeUnixNano": 1796343586363065400,
-      "version": "1.0.89",
-      "checkedAtUnix": 1796687846
+      "size": 54904832,
+      "modTimeUnixNano": 1796742122924445300,
+      "version": "1.0.108",
+      "checkedAtUnix": 1796746694
     },
     "node|C:\\Users\\hyper\\AppData\\Local\\node22\\node.exe": {
       "path": "C:\\Users\\hyper\\AppData\\Local\\node22\\node.exe",
