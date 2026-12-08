@@ -1,5 +1,12 @@
 import type { ReactNode } from "react";
 import CloudOrchestratorDashboardPage from "./cloud-orchestrator/view";
+// ⚠ DOUBLE-MOUNT HAZARD (2026-12-07 audit triage): this file renders
+// <DashboardConsolidatedSections />, which the live home view now mounts
+// DIRECTLY (dashboard-home-view.tsx, the 2026-12-07 resurrection). Mounting
+// this component anywhere would mount the 9 embedded dashboards a second
+// time. Kept as an alternate implementation of the integrations section
+// (its id="integrations" duplicates the live inline anchor); do NOT mount
+// without first removing the nested <DashboardConsolidatedSections /> here.
 import { DashboardConsolidatedSections } from "./dashboard-consolidated-sections";
 import ManualPage from "./manual/view";
 
