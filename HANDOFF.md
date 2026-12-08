@@ -3000,3 +3000,31 @@ before declaring content unique.
 - **Still open:** /api/auth/me quiet-200 for no-session (browser-level 401
   console noise on logged-out /account — the semantic split is designed:
   no-token → 200 authenticated:false; invalid token → 401) — NOT yet implemented.
+
+## 2026-12-08 — v1.0.108 vector-cache freshness + Muse audit dispatched
+
+- **ReEmbedAll matrix gap FIXED:** it wrote vec_l2_vault rows but never called
+  vecCacheRefresh — re-indexed vectors were invisible to semantic search until
+  the TTL reload. All in-band write paths now refresh per-row
+  (commit/storeEmbedding/ReEmbedAll), so vecCacheTTL (30s -> 5min) is only a
+  safety net for out-of-band DB changes. Live-verified: 2.1s warm, 2.1s after
+  35s idle (was: re-pays ~3.4s matrix load past the TTL).
+- **Kernel boot profile (recurring false alarm):** after swap+restart the
+  kernel takes ~60-90s to bind :7778. Probes in that window return empty/000 —
+  that is startup latency, not a crash. Check tasklist before concluding dead.
+- **auth/me quiet-200 shipped (66530722bb):** no-session answers 200
+  {authenticated:false,user:null}; invalid tokens keep 401. Kills the
+  browser-level "Failed to load resource: 401" console noise on anonymous
+  /account visits (browser network logging cannot be suppressed from JS).
+  account/page.tsx: 12 display-text <label>s -> <span>s (zero form controls on
+  the page — label-without-input is invalid semantics).
+- **Muse.ai cross-agent audit DISPATCHED + first report in** (thread
+  8f3e8782, "HyperNexus" side-chat pane — the dispatch script's design
+  target). Marker POSTED-VERIFIED. Report is a delta-vs-Dec-6 with real
+  findings; its PRICING interpretation CONFLICTS with docs/PRICING.md owner
+  ground truth ($1.99/team 14-day trial -> $5/seat/mo -> $200 founding is
+  canonical) — Muse calls $1.99 "the dead model" and cites a newer
+  "uniform-pricing + $1/14-day-trial" direction. DO NOT act on that claim
+  without owner confirmation; flag in status.
+- **Retained racing-lane fix (af27a0f3c7):** supermemory HandleAddMemory
+  wrapper-JSON corruption (content now stored plain per the HTTP contract).

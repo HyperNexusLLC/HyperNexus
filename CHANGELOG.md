@@ -5,6 +5,19 @@ All notable changes to HyperNexus will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.108] - 2026-12-08
+
+### Fixed
+
+- **Vector matrix idle-reload + re-index staleness.** ReEmbedAll wrote vectors
+  to SQLite but never refreshed the in-process matrix (re-indexed rows stayed
+  invisible to search until cache expiry) — now refreshes per-row via
+  vecCacheRefresh, the same contract the commit path honours. With all
+  in-band write paths refreshing per-row, vecCacheTTL is no longer a
+  correctness bound: raised 30s -> 5min as a safety net for out-of-band DB
+  changes. Verified live on v1.0.108: semantic search 2.1s warm and 2.1s after
+  35s idle (previously re-paid the ~3.4s matrix load past the TTL).
+
 ## [1.0.107] - 2026-12-07
 
 ### Fixed

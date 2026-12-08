@@ -603,7 +603,12 @@ type scored struct {
 	score  float64
 }
 
-const vecCacheTTL = 30 * time.Second
+// vecCacheTTL bounds cache staleness for writes that bypass the store API
+// (restores, external SQL). In-band writes keep the matrix current per-row via
+// vecCacheRefresh (commit, storeEmbedding, ReEmbedAll), so this is a safety
+// net — not a correctness bound — and can be long. The short 30s value made
+// idle queries re-pay the full ~3.4s matrix load after every quiet minute.
+const vecCacheTTL = 5 * time.Minute
 
 // ensureVecCacheLocked loads (or TTL-refreshes) the in-memory vector matrix.
 // Caller holds s.mu. A failed load leaves the previous matrix in place.
@@ -1845,6 +1850,11 @@ func (s *VectorStore) ReEmbedAll(ctx context.Context) (int, int, int) {
 			errs++
 		} else {
 			updated++
+			// Keep the in-process matrix current per-row — the same contract the
+			// commit path honours via vecCacheRefresh. Without this, re-indexed
+			// vectors stayed invisible to search until the next full cache reload
+			// (the pre-2026-12-07 behaviour).
+			s.vecCacheRefresh(ctx, t.ID)
 		}
 	}
 
