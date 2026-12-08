@@ -1,7 +1,37 @@
 # IDEAS.md — Creative Ideas & Pivots
-# TormentNexus Innovation & Refactoring Ideas
+## HyperNexus Innovation & Refactoring Ideas (commercial edition of TormentNexus)
 
 This document gathers innovative concepts, architectural pivots, and optimization ideas for future releases.
+
+## 2026-12-08 idea wave (from the v1.0.104→v1.0.108 era work)
+
+1. **Honesty layer as a product surface.** The v1.0.107 billing fix established a
+   hard rule: the system never renders invented state ("unknown" beats a fake
+   `$499/mo ACTIVE (PAID)`). Productize the pattern — every panel carries a
+   `source: live | preview-unverified | unknown` badge, and the UI sells trust:
+   "this dashboard never lies to you." Buyers of agent infrastructure are
+   buying exactly that guarantee.
+2. **Productize the cross-agent QA pipeline.** The Muse.ai CDP dispatch
+   (`scripts/cdp-muse-dispatch.cjs`) + dual-browser audit is a working
+   two-agent QA harness. Ship it as a `hn-qa` workflow: one dispatch, two
+   independent browser environments, a merged coverage matrix + prioritized
+   fix plan. Every SaaS team needs this and none have it.
+3. **Lockfile surgery as a tool.** The pnpm-lock repair recipe (tolerant
+   YAML parse → resolved-value re-emit → manifest-verified link fills →
+   reconcile) saved a corrupted workspace in minutes. Codify as
+   `scripts/repair-lockfile.mjs` with a `--check` mode for CI — racing-lane
+   merge corruption is a fleet-wide problem, not a one-off.
+4. **Deploy-time honesty sweep.** The fabricated-billing P1 (production still
+   serving the old fiction) shows the gap between "fixed in git" and "fixed
+   live." Add a `pull-deploy.sh` post-swap probe battery: hit N honesty
+   sentinel endpoints (billing/status, account/status, health version) and
+   fail the deploy if any returns the pre-fix signature. Deploys that can't
+   regress honesty.
+5. **The flight recorder, productized (consensus direction).** Cross-session
+   memory + trace + replay = the recorder. Aggressive pivot idea: sell the
+   recorder standalone (an appliance that attaches to any agent harness via
+   the addon pattern — pi/codex/freebuff/hax are all wired) before selling
+   the cloud platform. The recorder is the part with no competitor today.
 
 ## Nexus Mailroom — Zero-Exposure Key Vault (Managed Hub feature)
 
