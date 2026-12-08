@@ -5162,6 +5162,16 @@ func (s *Server) handleMemoryRecordObservation(w http.ResponseWriter, r *http.Re
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"})
 		return
 	}
+	// Session attribution contract (trace-arm): the X-HyperNexus-Session header
+	// applies to WRITE endpoints too, not just the tool-call dispatch — a caller
+	// that sends only the header must still get attributed. Explicit payload
+	// sessionId wins; the header only fills an absent/empty slot (the same
+	// merge localRecordObservationMemory applies internally).
+	if sid := sessionIDFromRequest(r, payload); sid != "" {
+		if existing, _ := payload["sessionId"].(string); strings.TrimSpace(existing) == "" {
+			payload["sessionId"] = sid
+		}
+	}
 	var result any
 	upstreamBase, err := s.callUpstreamJSON(r.Context(), "memory.recordObservation", payload, &result)
 	if err == nil {

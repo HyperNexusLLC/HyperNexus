@@ -14,8 +14,19 @@ export const FAST_MS = 3000;
 export async function readStdin() {
   let s = "";
   for await (const c of process.stdin) s += c;
-  try { return JSON.parse(s || "{}"); } catch { return {}; }
+  try {
+    const parsed = JSON.parse(s || "{}");
+    // Session attribution (trace-arm contract): hook events carry the harness
+    // session id (session_id per the hook-JSON convention). Capture it here —
+    // each hook is a fresh process that reads stdin exactly once — so kfetch
+    // and postLater can stamp every kernel call with it. Empty stays empty:
+    // the kernel honestly reports "unattributed" rather than inventing id.
+    hookSessionId = String(parsed.session_id ?? parsed.sessionId ?? "").trim();
+    return parsed;
+  } catch { return {}; }
 }
+
+export let hookSessionId = "";
 
 export async function kfetch(path, { method = "GET", body, timeout = FAST_MS } = {}) {
   const ctl = new AbortController();
@@ -23,7 +34,7 @@ export async function kfetch(path, { method = "GET", body, timeout = FAST_MS } =
   try {
     const r = await fetch(`${BASE}${path}`, {
       method, signal: ctl.signal,
-      headers: { "Content-Type": "application/json", "X-HyperNexus-Client": "droid-plugin/1.2.0" },
+      headers: { "Content-Type": "application/json", "X-HyperNexus-Client": "droid-plugin/1.2.0", ...(hookSessionId ? { "X-HyperNexus-Session": hookSessionId } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await r.text();
@@ -39,7 +50,7 @@ export function postLater(path, body) {
     const child = spawn(process.execPath, ["-e", `
       fetch(${JSON.stringify(BASE + path)}, {
         method: "POST",
-        headers: {"Content-Type":"application/json"},
+        headers: {"Content-Type":"application/json"${hookSessionId ? `, "X-HyperNexus-Session":${JSON.stringify(hookSessionId)}` : ""}},
         body: ${JSON.stringify(JSON.stringify(body))},
         signal: AbortSignal.timeout(3000),
       }).catch(()=>{});

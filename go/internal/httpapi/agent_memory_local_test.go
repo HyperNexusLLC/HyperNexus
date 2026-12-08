@@ -337,11 +337,14 @@ func TestLocalRecordObservationMemorySessionAttribution(t *testing.T) {
 	defer server.Close()
 	h := server.Handler()
 
-	post := func(body string) {
+	post := func(body string, sessionHeader ...string) {
 		t.Helper()
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/api/memory/observations/record", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
+		if len(sessionHeader) > 0 {
+			req.Header.Set("X-HyperNexus-Session", sessionHeader[0])
+		}
 		h.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("observation write failed (%d): %s", rec.Code, rec.Body.String())
@@ -351,6 +354,7 @@ func TestLocalRecordObservationMemorySessionAttribution(t *testing.T) {
 	post(`{"type":"discovery","title":"attribution probe","content":"Session-attributed observation.","toolName":"qa.probe","sessionId":"qa-session-42"}`)
 	post(`{"type":"discovery","title":"metadata passthrough","content":"Metadata-carried session.","toolName":"qa.probe","metadata":{"sessionId":"meta-session-7"}}`)
 	post(`{"type":"discovery","title":"empty sid no clobber","content":"Empty payload session.","toolName":"qa.probe","sessionId":"","metadata":{"sessionId":"kept-session-9"}}`)
+	post(`{"type":"discovery","title":"header fallback","content":"Header-carried session.","toolName":"qa.probe"}`, "header-session-3")
 
 	raw, err := os.ReadFile(filepath.Join(cfg.WorkspaceRoot, ".hypernexus", "agent_memory", "memories.json"))
 	if err != nil {
@@ -360,13 +364,14 @@ func TestLocalRecordObservationMemorySessionAttribution(t *testing.T) {
 	if err := json.Unmarshal(raw, &snap); err != nil {
 		t.Fatalf("unmarshal store: %v", err)
 	}
-	if len(snap.Memories) != 3 {
-		t.Fatalf("expected 3 observation records, got %d", len(snap.Memories))
+	if len(snap.Memories) != 4 {
+		t.Fatalf("expected 4 observation records, got %d", len(snap.Memories))
 	}
 	want := map[string]string{
 		"attribution probe":    "qa-session-42",
 		"metadata passthrough": "meta-session-7",
 		"empty sid no clobber": "kept-session-9",
+		"header fallback":      "header-session-3",
 	}
 	for _, m := range snap.Memories {
 		so, ok := m.Metadata["structuredObservation"].(map[string]any)
