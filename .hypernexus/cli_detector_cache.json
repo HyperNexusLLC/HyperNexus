@@ -1,12 +1,12 @@
 {
-  "updatedAtUnix": 1796747556,
+  "updatedAtUnix": 1796757022,
   "entries": {
     "amp-code|C:\\Users\\hyper\\AppData\\Roaming\\npm\\amp.cmd": {
       "path": "C:\\Users\\hyper\\AppData\\Roaming\\npm\\amp.cmd",
       "size": 174,
-      "modTimeUnixNano": 1796736574007168500,
+      "modTimeUnixNano": 1796751042379218700,
       "version": "This version of C:\\Users\\hyper\\AppData\\Roaming\\npm\\node_modules\\@sourcegraph\\amp\\node_modules\\@ampcode\\cli\\bin\\amp.exe is not compatible with the version of Windows you're running. Check your computer's system information and then contact the software publisher.",
-      "checkedAtUnix": 1796746696
+      "checkedAtUnix": 1796757013
     },
     "codemachine|C:\\Users\\hyper\\AppData\\Roaming\\npm\\codemachine.cmd": {
       "path": "C:\\Users\\hyper\\AppData\\Roaming\\npm\\codemachine.cmd",
