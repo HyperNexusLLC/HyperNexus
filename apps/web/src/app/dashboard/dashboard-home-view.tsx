@@ -1020,7 +1020,7 @@ export function buildDashboardAlerts(
 			title: "Startup is using local compat fallback",
 			detail:
 				startupSummary ||
-				"Live startup telemetry is unavailable, so TormentNexus is showing config-backed compatibility state instead of the full core startup contract.",
+				`Live startup telemetry is unavailable, so ${productBrand.name} is showing config-backed compatibility state instead of the full core startup contract.`,
 			href: "/dashboard/mcp/system",
 			hrefLabel: "Review startup status",
 		});
@@ -1445,7 +1445,7 @@ export function DashboardHomeView({
 	const triggerShutdown = async () => {
 		if (
 			!confirm(
-				"Are you sure you want to shut down the TormentNexus server environment, watchdog, and Next.js web application?",
+				`Are you sure you want to shut down the ${productBrand.name} server environment, watchdog, and Next.js web application?`,
 			)
 		)
 			return;
@@ -1878,7 +1878,7 @@ export function DashboardHomeView({
 								</h2>
 								<span
 									className="text-cyan-400 cursor-help text-xs"
-									title="Execute slash commands and inspect available command handlers registered with TormentNexus Core."
+									title={`Execute slash commands and inspect available command handlers registered with ${productBrand.name} Core.`}
 								>
 									💡
 								</span>
@@ -2001,7 +2001,7 @@ export function DashboardHomeView({
 											type="text"
 											value={sub}
 											onChange={(e) => setSub(e.target.value)}
-											placeholder="e.g. tormentnexus"
+											placeholder={`e.g. ${productBrand.slug}`}
 											className="w-full bg-zinc-950 border border-slate-800 rounded p-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-cyan-500 transition-colors"
 										/>
 									</div>
@@ -2297,7 +2297,7 @@ export function DashboardHomeView({
 								</span>
 							</div>
 							<p className="text-xs text-slate-400">
-								Ensures tormentnexus acts as a drop-in replacement by matching
+								Ensures {productBrand.name} acts as a drop-in replacement by matching
 								tool signatures for Claude Code, Cursor, Aider, and Copilot.
 							</p>
 
@@ -2855,7 +2855,7 @@ export function DashboardHomeView({
 							</div>
 							<p className="text-xs text-slate-400">
 								Below is the logical communication mesh of active agents
-								currently orchestrated by the TormentNexus kernel.
+								currently orchestrated by the {productBrand.name} kernel.
 							</p>
 							<div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
 								{[
@@ -3704,7 +3704,7 @@ export function DashboardHomeView({
 										</span>
 									</div>
 									<p className="text-xs text-slate-400">
-										Deploy TormentNexus as a multi-tenant SaaS platform. Spin up
+										Deploy {productBrand.name} as a multi-tenant SaaS platform. Spin up
 										isolated workspaces for commercial customers.
 									</p>
 									<a
@@ -4692,7 +4692,7 @@ export function getStartupBlockingReasonTitle(code: string): string {
 		case "memory_not_ready":
 			return "Memory manager is still initializing";
 		case "claude_mem_not_ready":
-			return "TormentNexus default sections are not ready";
+			return `${productBrand.name} default sections are not ready`;
 		case "browser_service_not_ready":
 			return "Browser service bridge is not ready";
 		case "extension_bridge_not_ready":
