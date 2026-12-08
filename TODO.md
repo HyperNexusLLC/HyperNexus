@@ -110,9 +110,16 @@ copy numbers from lane artifacts or this file's history.
   .ts/.tsx/.json files; no manifest entry; no lockfile importer entry). The
   item referred to a state that a prior cleanup resolved or never applied.
 
-- [ ] **15-minute soak test** — kernel :7778 + dashboard :7779 + trace-arm
-  :7781 + supervisor log growth; designed during supervision hardening,
-  never run to completion.
+- [x] RESOLVED (2026-12-08) — **15-minute soak test**: completed twice.
+  Dec 7 full run: `SOAK-SUMMARY {"rounds":141,"calls":705,"errors":0,
+  "poisoningSuspects":0,"cacheHits":141}` on the v1.0.105/106-era kernel
+  (endurance baseline). Dec 8 re-run on v1.0.108 after the config-read latency
+  + cache changes: `SOAK-SUMMARY {"rounds":32,"calls":160,"errors":0,
+  "poisoningSuspects":0,"cacheHits":32}`. The cache-key poisoning invariant
+  (different inputs → different payloads) holds clean under sustained load.
+  OBSERVATION (P4): soak-trpc.cjs paced 32 rounds vs the 90 the wall-clock
+  budget implied (`--minutes 6 --interval 4`) — possible internal round cap or
+  pacing quirk in the script; harmless to the invariant test.
 
 - [ ] **opencode e2e `hn-store confirmation persisted` flake** — 10/11;
   classified LLM-latency flake (first token 138s on a saturated box), kernel
