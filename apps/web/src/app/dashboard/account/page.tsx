@@ -24,9 +24,20 @@ export default function AccountPage() {
 	useEffect(() => {
 		async function load() {
 			try {
+				// Auth gate for /api/go/api/account/status ONLY (2026-12-08): it is the
+				// one kernel call here that 401s unauthenticated, and browsers log every
+				// failed resource load at console level — noise no JS can suppress.
+				// usage/metering and billing/status answer 200 without a session, so
+				// they keep firing and the page keeps its honest "Local mode" defaults
+				// when signed out (an unreachable backend leaves honest emptiness).
+				const authRes = await fetch("/api/auth/me");
+				const authBody = authRes.ok ? await authRes.json().catch(() => null) : null;
+				const signedIn = !!authBody?.user;
 				const [usageRes, acctRes, billRes] = await Promise.allSettled([
 					fetch("/api/go/api/usage/metering").then((r) => r.json()),
-					fetch("/api/go/api/account/status").then((r) => r.json()),
+					signedIn
+						? fetch("/api/go/api/account/status").then((r) => r.json())
+						: Promise.resolve(null),
 					fetch("/api/go/api/billing/status").then((r) => r.json()),
 				]);
 				if (usageRes.status === "fulfilled" && usageRes.value?.usage) {
