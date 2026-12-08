@@ -12,6 +12,9 @@
     "onStartupFinished"
   ],
   "main": "./extension.js",
+  "dependencies": {
+    "ws": "^8.21.0"
+  },
   "contributes": {
     "commands": [
       {

@@ -3028,3 +3028,29 @@ before declaring content unique.
   without owner confirmation; flag in status.
 - **Retained racing-lane fix (af27a0f3c7):** supermemory HandleAddMemory
   wrapper-JSON corruption (content now stored plain per the HTTP contract).
+
+## 2026-12-08 (late) — pnpm lockfile surgery + vscode ws dependency
+
+- **pnpm-lock.yaml was structurally corrupt** (racing-lane merge artifacts):
+  duplicate `apps/vscode:` importer keys, 3 verbatim-adjacent duplicate key
+  blocks, a mid-literal splice in packages/enterprise (orphaned `version:`
+  line + duplicate react/react-dom at 18.2.0 vs the workspace-majority 18.3.1),
+  and 5 null-valued splice-debris keys (2 importer deps + 3 snapshots).
+  `pnpm install` could not even parse it.
+- **Repair method (preserved for reuse):** backup to
+  `.hypernexus/backups/pnpm-lock.yaml.bak-20261208`, then tolerant parse with
+  `YAML.parseDocument(src, { uniqueKeys: false })` -> `YAML.stringify(doc.toJS())`
+  (emitting from the RESOLVED value drops duplicate keys — emitting from the
+  AST keeps them, a trap), hand-fill verified workspace-link entries against
+  manifests, drop null snapshots (derived data, pnpm regenerates), then plain
+  `pnpm install` to reconcile. Done in 1m28s.
+- **apps/vscode/package.json declared NO `ws`** while `src/extension.ts`
+  imports it — a real missing-dependency bug (worked only via hoisting luck).
+  Declared `"ws": "^8.21.0"`.
+- **`npx vitest` residual quirk (documented, workaround stable):** local
+  vitest is healthy (`node node_modules/vitest/vitest.mjs --version` =>
+  vitest/4.1.0) but `npx`/`npx --no-install` resolve the bin to a PHANTOM
+  `C:\Users\hyper\workspace\vitest\vitest.mjs` (path absent; npm prefix is
+  normal; shims are correct). Machine-level npx resolution quirk — use the
+  direct entry or `pnpm exec vitest`.
+- better-sqlite3 rebuilt for Node 24 (`pnpm rebuild better-sqlite3`).
