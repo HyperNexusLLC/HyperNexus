@@ -14,11 +14,29 @@ copy numbers from lane artifacts or this file's history.
 ## 🔴 Owner-Gated (Robert — blocks revenue / security)
 
 - [ ] **P0 — exposed production console** (found 2026-12-06 by the Muse.ai
-  cross-agent audit): `hypernexus.site/dashboard` serves an ancient build
+  cross-agent audit): `hypernexus.site/dashboard` served an ancient build
   (kernel v1.0.11 UI) with **NO authentication** — billing details ($499/mo
   subscription + card + Stripe customer ID), an OIDC client ID, local
   Windows paths, and **a live SSE token (treat as compromised — rotate)**.
-  Mitigation needs the server (SSH block below) or a host-level auth rule.
+  **CONTAINMENT VERIFIED 2026-12-08 (HTTPS probe):** `/dashboard` now returns
+  **401** behind a Cloudflare Basic-auth wall
+  (`WWW-Authenticate: Basic realm="HyperNexus Dashboard"`) with
+  `x-frame-options: SAMEORIGIN` + `x-content-type-options: nosniff` set and
+  no info leaks in headers or body; `cloud.hypernexus.site/dashboard` returns
+  404 (route absent); the marketing root stays public (200) as intended. The
+  console is no longer reachable anonymously. Remaining half of the P0:
+  credential rotation (next item) + re-deploy of a current build behind the
+  wall once the deploy channel is unblocked.
+
+- [ ] **P1 — public fabricated billing state on production** (verified
+  2026-12-08): `https://hypernexus.site/api/billing/status` answers 200 to
+  ANYONE (the Basic wall covers only `/dashboard`) and serves the OLD
+  fabricated preview — invented `cus_R8vB42tX910a`, "Visa ending in 4242",
+  `July 25, 2026` invoice — masquerading as real subscription state. The
+  honesty fix (explicit unknown + `source: local-preview-unverified`) is
+  **already built and pushed** (v1.0.107+): this closes on the next production
+  deploy (pull-deploy kit ready; needs the deploy timer installed on Hetzner).
+  Also unchanged: `/api/checkout/session` 404 (dead money funnel).
 
 - [ ] **SSE token + credential rotation** — rotate the exposed token first,
   then the prior-deploy secrets (supersedes ordering of the old rotation item).
