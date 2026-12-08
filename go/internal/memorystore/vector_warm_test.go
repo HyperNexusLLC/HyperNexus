@@ -2,6 +2,7 @@ package memorystore
 
 import (
 	"context"
+	"runtime"
 	"testing"
 	"time"
 
@@ -65,5 +66,65 @@ func TestVecCacheWarmAndTelemetry(t *testing.T) {
 	// Warm is idempotent and must not error on a fresh cache.
 	if err := store.Warm(ctx); err != nil {
 		t.Fatalf("second Warm: %v", err)
+	}
+}
+
+// warmTestSink keeps hook allocations observable across GC safepoints.
+var warmTestSink []byte
+
+// TestWarmMemorySafeWithSlowHook runs the warm path under a slow, GC-churning
+// hook (the warmHook test seam on ensureVecCacheLocked) and asserts
+// process-level invariants: no goroutine leak across repeated warms and
+// deterministic hook accounting.
+//
+// TEST SCOPE ONLY. This exercises the VectorStore inside the go-test binary,
+// never the running kernel process — a prior hand-run of a similar check
+// against the live kernel process killed it outright (exit 0xc000013a).
+func TestWarmMemorySafeWithSlowHook(t *testing.T) {
+	store, err := NewVectorStore(t.TempDir() + "/memory.db")
+	if err != nil {
+		t.Fatalf("NewVectorStore: %v", err)
+	}
+	defer store.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	hookCalls := 0
+	store.warmHook = func() {
+		hookCalls++
+		// Slow embedder simulation: churn the heap and force GC while the warm
+		// path is active so any unbounded queue / goroutine-spawn regression
+		// surfaces in the goroutine-count delta below.
+		for i := 0; i < 3; i++ {
+			warmTestSink = make([]byte, 1<<20)
+			runtime.GC()
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+
+	// Prime driver/pool goroutines BEFORE sampling: first DB contact may spawn
+	// driver-internal goroutines that are not a leak.
+	if err := store.Warm(ctx); err != nil {
+		t.Fatalf("priming warm: %v", err)
+	}
+	runtime.GC()
+	before := runtime.NumGoroutine()
+
+	const warmRounds = 2
+	for i := 0; i < warmRounds; i++ {
+		if err := store.Warm(ctx); err != nil {
+			t.Fatalf("warm #%d: %v", i+2, err)
+		}
+	}
+	runtime.GC()
+	after := runtime.NumGoroutine()
+
+	// A leak regression spawns (at least) one goroutine per warm; the tolerance
+	// absorbs scheduler noise only.
+	if after > before+warmRounds/2 { // 2 warms -> tolerance 1
+		t.Fatalf("goroutine leak across %d warms: %d -> %d", warmRounds, before, after)
+	}
+	if hookCalls < warmRounds {
+		t.Fatalf("hook fired %d times across priming + %d warms", hookCalls, warmRounds)
 	}
 }

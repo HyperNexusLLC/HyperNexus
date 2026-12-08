@@ -132,6 +132,12 @@ type VectorStore struct {
 	vecCacheHits   atomic.Uint64
 	vecCacheMisses atomic.Uint64
 	vecCacheLoads  atomic.Uint64
+	// warmHook is a TEST-ONLY seam fired at the top of every vec-cache ensure
+	// (ensureVecCacheLocked) — the cold-start step the boot Warm() exercises
+	// (embedder warm-up + matrix load cost). Tests inject a slow or GC-churning
+	// hook to prove warm-up stays memory-safe and bounded at process scope.
+	// Production leaves it nil: one nil-check per ensure, no allocation.
+	warmHook func()
 }
 
 // sqliteDSNWithPragmas embeds connection-level PRAGMAs in the DSN so EVERY
@@ -602,6 +608,11 @@ const vecCacheTTL = 30 * time.Second
 // ensureVecCacheLocked loads (or TTL-refreshes) the in-memory vector matrix.
 // Caller holds s.mu. A failed load leaves the previous matrix in place.
 func (s *VectorStore) ensureVecCacheLocked(ctx context.Context) error {
+	// Test seam: fires on EVERY ensure (including TTL hits) so a single hook
+	// invocation per Warm()/query covers both cold and warm paths deterministically.
+	if s.warmHook != nil {
+		s.warmHook()
+	}
 	s.vecMu.RLock()
 	fresh := s.vecCache != nil && time.Since(s.vecLoadedAt) < vecCacheTTL
 	s.vecMu.RUnlock()
