@@ -845,7 +845,11 @@ export default function (pi: ExtensionAPI) {
 				timestamp: now(),
 				session: sessionFile,
 			});
-			// Store to global L2 vault
+			// Store to global L2 vault. Budget: TN_MEM_TIMEOUT_MS — /api/memory/add is
+			// embedding-gated (Ollama embed call + store), so the 2.5s hot-path default
+			// times out whenever the embedding model is cold (3x observed 2026-12-07 with
+			// Ollama up). Same rationale as the read routes widened in f9fe8f7f: memory
+			// paths get the memory budget, hot paths keep 2.5s.
 			const res = await tnFetch(
 				"/api/memory/add",
 				{
@@ -854,6 +858,7 @@ export default function (pi: ExtensionAPI) {
 					body: JSON.stringify({ content: enriched }),
 				},
 				signal,
+				TN_MEM_TIMEOUT_MS,
 			);
 			if (!res.ok)
 				return {
@@ -885,6 +890,7 @@ export default function (pi: ExtensionAPI) {
 							}),
 						},
 						signal,
+						TN_MEM_TIMEOUT_MS,
 					);
 					const body = appendRes.ok ? await appendRes.json() : null;
 					projectNote = body?.success
@@ -2114,7 +2120,10 @@ export default function (pi: ExtensionAPI) {
 			try {
 				const response = await tnFetchWithTimeout(
 					"/api/memory/add",
-					TN_TIMEOUT_MS,
+					// Memory budget (not TN_TIMEOUT_MS): this write is embedding-gated and
+					// the 2.5s hot-path budget timed out 3x on 2026-12-07 with a healthy but
+					// cold Ollama — the same bug family f9fe8f7f fixed for the read routes.
+					TN_MEM_TIMEOUT_MS,
 					{
 						method: "POST",
 						headers: { "Content-Type": "application/json" },
