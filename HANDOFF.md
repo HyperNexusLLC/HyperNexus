@@ -3089,3 +3089,19 @@ No stashes dropped (nondestructive policy); nothing ported (all landed).
 - **Verified live** post-restart: HTTP 2 fact copies -> 1; tool "Found 5 (showing 2)". `go test ./internal/httpapi ./internal/tools` green.
 - **Follow-up (TODO)**: ingest still WRITES 2-3 rows per fact (search now hides it, storage accumulates). Structural fix is write-side idempotency (content-key unique index or harvester skip-window) — deliberate NOT done now: touches ingest semantics for all writers.
 - **Ops notes**: kernel = `bin/hypernexus.exe serve --port 7778` (start.bat:36, /BELOWNORMAL); rebuild via `npm run build:kernel` (module root is `go/`); Windows rename-over lets you build while running but the running image is stale until restart. Kernel bridge frequently reports "upstream unavailable; using local persisted memory search" (fallback is normal operation right now). Ranking quirk (same class as AngelAgent's keyword leg): substring term matching scores stale keyword-hits above semantically relevant fresh memories — recorded, not retuned.
+
+
+## 2026-12-08 (5th cycle) — memory idempotence proven LIVE + "write wedge" was a WAL storm, not a deadlock
+
+**What happened:** `hypernexus_memory_store` failed ("Failed: 0") for ~30 min and direct curls to `/api/memory/add` hung with 0 bytes — looked like a kernel deadlock. It was NOT: the vault's last rows kept advancing (the turn-harvester kept writing `mem-add-...` rows through the same route), and writes recovered to 276ms on their own. Root cause: a **124MB WAL checkpoint storm against the 341MB memory.db after boot** made early writes time out (my curls' 6s limits) while reads stayed fast. Ruled out in order: SQLite write lock (free), `execBusyRetry` (bounded, ctx-aware), the opt-in ONNX conflict embed (HYPERNEXUS_MEMORY_DEDUP unset), `requireWriteAuth` (trivial), the memoryManager type (`*memorystore.Manager` on memory.json). Lesson: **when writes hang but row timestamps keep advancing, check WAL size + last-row times before suspecting code.** Forced-kernel-kills also leave a stale lock file (boot recovers it; boot ~8s).
+
+**The fix (verified LIVE — closes the lane's "write-side idempotency TODO" for the .memdb lane):** `deriveMemID` + `handleProjectAppend` import — deterministic `.memdb` ids (FNV-1a -> `mem-%016x`) make the documented "idempotent by record id (INSERT OR IGNORE)" promise TRUE. Proof: two identical stores -> exactly ONE `.memdb` row (`mem-5e625dbb185ea9be`); before, every re-store added a row (dual-source search showed facts 2-4x). `TestDeriveMemID_Stable` pins it. Committed `3c79149144`, pushed. (Ingest-side 2-3-row writes from the search-bridge remain per that entry's scope.)
+
+**Also fixed earlier this session:** the null-time pointer panic (`time.Time` NOT NULL columns fed `&msg.Time` nil pointer) — safe-pointer helper + `TestBuildA2ASession_IngestAndQuery_NilTimeSafe`.
+
+**Kernel:** 1.0.108 live; vault 65k rows; AngelAgent/.memdb clean (probe rows deleted, 5 real memories).
+
+### Next
+1. Resume the MEMORY-FIRST PIVOT (paused mid-research): portability, UPSERT+EXISTS, entities/relations, export format, retrieval quality, security review — Tier-1 notes are the backlog.
+2. Remove the temp FTS-test note from C:/Users/hyper/workspace/AngelAgent (git-tracked file!).
+3. Standing items unchanged (per-run embedder ready; C-1..C-5; green lanes).
