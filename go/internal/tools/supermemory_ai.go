@@ -109,7 +109,11 @@ func loadLocalScriptMemories() []localScriptMemoryEntry {
 	return merged
 }
 
-func unwrapMemoryDisplayContent(raw string) string {
+// unwrapMemoryEnvelope peels up to two levels of JSON envelope (the
+// pre-2026-12-08 writer AND the turn harvester both persist content wrapped
+// as {content, title, tags, source, ...}) and returns the inner content plus
+// the outermost title, if any.
+func unwrapMemoryEnvelope(raw string) (string, string) {
 	cur := strings.TrimSpace(raw)
 	var outerTitle string
 	for depth := 0; depth < 2; depth++ {
@@ -129,6 +133,11 @@ func unwrapMemoryDisplayContent(raw string) string {
 		}
 		cur = strings.TrimSpace(c)
 	}
+	return cur, outerTitle
+}
+
+func unwrapMemoryDisplayContent(raw string) string {
+	cur, outerTitle := unwrapMemoryEnvelope(raw)
 	if outerTitle != "" && !strings.Contains(cur, outerTitle) {
 		return outerTitle + ": " + cur
 	}
@@ -136,6 +145,54 @@ func unwrapMemoryDisplayContent(raw string) string {
 		return cur
 	}
 	return raw
+}
+
+// MemoryContentKey is THE dedup key for memory records: envelope-unwrapped,
+// case-folded, whitespace-collapsed content. The same fact is persisted by
+// multiple writers under DIFFERENT ids (the explicit mem-add-*, the turn
+// harvester's envelope-wrapped mem-*, the .memdb sync re-import), and one
+// copy is a plain string while another is a JSON envelope - so neither
+// id-keyed nor raw-content-keyed dedup can collapse them. Only this key can.
+// Shared with httpapi.mergeMemoryResults.
+func MemoryContentKey(raw string) string {
+	cur, _ := unwrapMemoryEnvelope(raw)
+	return strings.Join(strings.Fields(strings.ToLower(cur)), " ")
+}
+
+// titleFromTags extracts the writer's folded title: the 2026-12-08
+// HandleAddMemory fix stores the title as a `title=<title>` CSV tag instead
+// of an envelope field (the old envelope made every read unwrap JSON).
+func titleFromTags(tags string) string {
+	for _, part := range strings.Split(tags, ",") {
+		p := strings.TrimSpace(part)
+		if strings.HasPrefix(p, "title=") {
+			return strings.TrimSpace(strings.TrimPrefix(p, "title="))
+		}
+	}
+	return ""
+}
+
+// displayMemoryRecord renders a record as "title: content" regardless of
+// which writer generation stored it: legacy envelope rows fuse from the
+// embedded title (unwrapMemoryDisplayContent), post-fix rows fuse from the
+// title= tag. The v81 search contract test pins this rendering.
+func displayMemoryRecord(rec controlplane.L2VaultRecord) string {
+	content := unwrapMemoryDisplayContent(rec.Content)
+	title := titleFromTags(rec.Tags)
+	if title != "" && !strings.Contains(content, title) {
+		return title + ": " + content
+	}
+	return content
+}
+
+// csvTagCount counts tags in the kernel's CSV-string tag shape (the
+// heterogeneous-tags lesson: L2VaultRecord.Tags is CSV here, arrays elsewhere).
+func csvTagCount(s string) int {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0
+	}
+	return len(strings.Split(s, ","))
 }
 
 func truncatePreview(s string, maxChars int) string {
@@ -280,6 +337,7 @@ func HandleSearchMemory(ctx context.Context, args map[string]interface{}) (ToolR
 			recs = recs[:limit]
 		}
 		filteredRecs := make([]controlplane.L2VaultRecord, 0, len(recs))
+		seenContent := make(map[string]int, len(recs))
 		for _, rec := range recs {
 			if tagFilter != "" && !strings.Contains(rec.Tags, tagFilter) {
 				continue
@@ -287,12 +345,24 @@ func HandleSearchMemory(ctx context.Context, args map[string]interface{}) (ToolR
 			if categoryFilter != "" && rec.Category != categoryFilter {
 				continue
 			}
+			// Collapse writer-side duplicates (see MemoryContentKey): keep the
+			// richer (more tagged) copy at the first copy's position.
+			key := MemoryContentKey(rec.Content)
+			if key != "" {
+				if idx, dup := seenContent[key]; dup {
+					if csvTagCount(rec.Tags) > csvTagCount(filteredRecs[idx].Tags) {
+						filteredRecs[idx] = rec
+					}
+					continue
+				}
+				seenContent[key] = len(filteredRecs)
+			}
 			filteredRecs = append(filteredRecs, rec)
 		}
 		var sb strings.Builder
 		sb.WriteString(fmt.Sprintf("Found %d memories (showing %d)\n", len(filteredRecs), len(filteredRecs)))
 		for i, rec := range filteredRecs {
-			contentStr := truncatePreview(unwrapMemoryDisplayContent(rec.Content), maxChars)
+			contentStr := truncatePreview(displayMemoryRecord(rec), maxChars)
 			sb.WriteString(fmt.Sprintf("%d. [%s] (id: %s) %s\n", i+1, rec.Category, rec.ID, contentStr))
 			if rec.Tags != "" {
 				sb.WriteString(fmt.Sprintf("   Tags: %s\n", rec.Tags))
@@ -314,7 +384,7 @@ func HandleSearchMemory(ctx context.Context, args map[string]interface{}) (ToolR
 	}
 
 	filtered := make([]memorystore.FTSMemorySearchResult, 0, len(results.Results))
-	seenSig := make(map[string]bool, len(results.Results))
+	seenSig := make(map[string]int, len(results.Results))
 	for _, r := range results.Results {
 		if tagFilter != "" && !strings.Contains(r.Record.Tags, tagFilter) {
 			continue
@@ -322,12 +392,21 @@ func HandleSearchMemory(ctx context.Context, args map[string]interface{}) (ToolR
 		if categoryFilter != "" && r.Record.Category != categoryFilter {
 			continue
 		}
-		disp := unwrapMemoryDisplayContent(r.Record.Content)
-		sig := disp
-		if len(sig) > 80 {
-			sig = sig[:80]
+		// DEDUP (2026-12-08): seenSig was populated here but only consulted in
+		// the local-script merge below - a half-finished wiring - so every
+		// writer duplicate in the vault (plain mem-add-* + envelope mem-*
+		// copies of the same fact) surfaced. Key on the shared content key and
+		// keep the richer (more tagged) copy at the first copy's rank position.
+		sigKey := MemoryContentKey(r.Record.Content)
+		if sigKey != "" {
+			if idx, dup := seenSig[sigKey]; dup {
+				if csvTagCount(r.Record.Tags) > csvTagCount(filtered[idx].Record.Tags) {
+					filtered[idx] = r
+				}
+				continue
+			}
+			seenSig[sigKey] = len(filtered)
 		}
-		seenSig[strings.ToLower(strings.TrimSpace(sig))] = true
 		filtered = append(filtered, r)
 	}
 
@@ -370,15 +449,16 @@ func HandleSearchMemory(ctx context.Context, args map[string]interface{}) (ToolR
 			if lm.Metadata.Title != "" && !strings.Contains(lm.Content, lm.Metadata.Title) {
 				disp = lm.Metadata.Title + ": " + lm.Content
 			}
-			sig := disp
-			if len(sig) > 80 {
-				sig = sig[:80]
+			// Same content key as the vault rows so a local entry duplicating a
+			// vault fact collapses (key on the INNER content, not the
+			// title-fused display form).
+			sigKey := MemoryContentKey(lm.Content)
+			if sigKey != "" {
+				if _, dup := seenSig[sigKey]; dup {
+					continue
+				}
+				seenSig[sigKey] = len(filtered)
 			}
-			sigKey := strings.ToLower(strings.TrimSpace(sig))
-			if seenSig[sigKey] {
-				continue
-			}
-			seenSig[sigKey] = true
 			total++
 			filtered = append(filtered, memorystore.FTSMemorySearchResult{
 				Record: controlplane.L2VaultRecord{
@@ -396,7 +476,7 @@ func HandleSearchMemory(ctx context.Context, args map[string]interface{}) (ToolR
 	sb.WriteString(fmt.Sprintf("Found %d memories (showing %d)\n", total, len(filtered)))
 	for i, r := range filtered {
 		rec := r.Record
-		contentStr := truncatePreview(unwrapMemoryDisplayContent(rec.Content), maxChars)
+		contentStr := truncatePreview(displayMemoryRecord(rec), maxChars)
 		sb.WriteString(fmt.Sprintf("%d. [%s] (id: %s) %s\n", i+1, rec.Category, rec.ID, contentStr))
 		if rec.Tags != "" {
 			sb.WriteString(fmt.Sprintf("   Tags: %s\n", rec.Tags))

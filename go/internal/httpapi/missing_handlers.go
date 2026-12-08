@@ -180,9 +180,11 @@ func (s *Server) handleMemorySearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mergedLocal := make([]map[string]any, 0, len(localResults)+len(vectorResults))
-	mergedLocal = append(mergedLocal, localResults...)
-	mergedLocal = append(mergedLocal, vectorResults...)
+	// Merge, not concatenate (2026-12-08): the raw append of local+vector
+	// surfaced every duplicated writer copy twice - route the fallback
+	// through the same dedup-merge the upstream path uses so behavior is
+	// identical whether or not the upstream bridge is reachable.
+	mergedLocal := mergeMemoryResults(localResults, vectorResults, limit)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
@@ -246,6 +248,13 @@ func toSlice(result any) []map[string]any {
 // mergeMemoryResults combines upstream and local results, dedupes by id, and caps at limit.
 func mergeMemoryResults(upstream, local []map[string]any, limit int) []map[string]any {
 	seen := map[string]struct{}{}
+	// Content-level dedup (2026-12-08): two WRITERS persist the same content
+	// under DIFFERENT ids - the explicit add path mints mem-add-* and the turn
+	// harvester mints mem-* - so id-only dedup surfaced every fact twice (or
+	// four times where both sources contributed both copies). Key on
+	// normalized content; when copies collide keep the RICHER record (the
+	// tagged explicit one outranks the untagged harvester copy).
+	seenContent := map[string]int{}
 	merged := make([]map[string]any, 0, len(upstream)+len(local))
 	for _, item := range append(append([]map[string]any{}, upstream...), local...) {
 		id := stringValue(item["id"])
@@ -258,12 +267,41 @@ func mergeMemoryResults(upstream, local []map[string]any, limit int) []map[strin
 			}
 			seen[id] = struct{}{}
 		}
+		key := tools.MemoryContentKey(stringValue(item["content"]))
+		if key != "" {
+			if idx, dup := seenContent[key]; dup {
+				if countTags(item["tags"]) > countTags(merged[idx]["tags"]) {
+					merged[idx] = item
+				}
+				continue
+			}
+			seenContent[key] = len(merged)
+		}
 		merged = append(merged, item)
 	}
 	if limit > 0 && len(merged) > limit {
 		merged = merged[:limit]
 	}
 	return merged
+}
+
+// countTags counts tags across the heterogeneous shapes memory records
+// carry (the 2026-12-08 writer-fix lesson: kernel records store CSV strings,
+// legacy envelopes carry arrays, and both may be absent/empty).
+func countTags(v any) int {
+	switch t := v.(type) {
+	case []any:
+		return len(t)
+	case []string:
+		return len(t)
+	case string:
+		if strings.TrimSpace(t) == "" {
+			return 0
+		}
+		return len(strings.Split(t, ","))
+	default:
+		return 0
+	}
 }
 
 func (s *Server) handleMemoryContexts(w http.ResponseWriter, r *http.Request) {
