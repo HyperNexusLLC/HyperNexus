@@ -137,10 +137,11 @@ func (s *Server) localMemoryQueryResults(query string, limit int) ([]map[string]
 		}
 	}
 
-	tokens := localUniqueStrings(nil, strings.Fields(strings.ToLower(strings.TrimSpace(query)))...)
-	if len(tokens) == 0 && strings.TrimSpace(query) != "" {
-		tokens = []string{strings.ToLower(strings.TrimSpace(query))}
-	}
+	// One canonical query tokenizer (stopword-filtered, shared with the
+	// agent-memory search) — this used to be an inline duplicate of
+	// localAgentMemoryTokens with its own unfiltered Fields() call, which
+	// re-introduced the stopword ranking noise the shared tokenizer removes.
+	tokens := localAgentMemoryTokens(query)
 	hasQuery := strings.TrimSpace(query) != ""
 
 	type scoredCandidate struct {

@@ -424,12 +424,26 @@ func localAgentMemorySearchDocument(record localAgentMemoryRecord) string {
 	return strings.Join(localUniqueStrings(nil, parts...), " ")
 }
 
+// localAgentMemoryTokens is the canonical query tokenizer for the lightweight
+// memory scorer (shared with the memory-context picker). Stopwords are
+// dropped here — see localAgentMemoryStopWords for why. Query tokens keep
+// short meaningful words ("go", "db"): with whole-word matching they are
+// safe; only the function words need filtering.
 func localAgentMemoryTokens(query string) []string {
 	fields := strings.Fields(strings.ToLower(query))
-	if len(fields) == 0 && strings.TrimSpace(query) != "" {
+	filtered := make([]string, 0, len(fields))
+	for _, field := range fields {
+		if _, stop := localAgentMemoryStopWords[field]; stop {
+			continue
+		}
+		filtered = append(filtered, field)
+	}
+	// Fallback: a non-empty query that was ALL stopwords gets one phrase token
+	// (matches almost nothing — honest emptiness instead of stopword flooding).
+	if len(filtered) == 0 && strings.TrimSpace(query) != "" {
 		return []string{strings.ToLower(strings.TrimSpace(query))}
 	}
-	return localUniqueStrings(nil, fields...)
+	return localUniqueStrings(nil, filtered...)
 }
 
 func (s *Server) localFilteredAgentMemoryRecords(memoryType, namespace string, tags []string) ([]localAgentMemoryRecord, error) {

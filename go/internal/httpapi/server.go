@@ -20277,14 +20277,90 @@ func localScoreText(text string, tokens []string) int {
 	return localScorePrelowered(strings.ToLower(text), tokens)
 }
 
+// localAgentMemoryStopWords: function words that must never drive relevance.
+// The 2026-12-09 ranking quirk showed why: with unfiltered query tokens, a
+// query like "the plan for the merge" scored every doc containing "the"/"for"
+// (+2 each), so stale docs packed with common words outranked the fresh memory
+// that actually carried the rare query words. Shared by localTokenize (tool
+// context) and localAgentMemoryTokens (memory search) — the two paths kept
+// separate ad-hoc lists before; this superset replaces both. "tool"/"args"
+// stay filtered (domain noise from tool-call dumps); "new"/"old"/"go"/"db"
+// deliberately stay — they carry real search meaning.
+var localAgentMemoryStopWords = map[string]struct{}{
+	"": {}, "tool": {}, "args": {}, "using": {},
+	"a": {}, "an": {}, "the": {}, "for": {}, "to": {}, "of": {}, "in": {},
+	"on": {}, "at": {}, "by": {}, "or": {}, "and": {}, "not": {}, "no": {},
+	"is": {}, "are": {}, "was": {}, "were": {}, "be": {}, "been": {}, "being": {}, "am": {},
+	"it": {}, "its": {}, "as": {}, "if": {}, "then": {}, "than": {}, "so": {}, "do": {},
+	"does": {}, "did": {}, "have": {}, "has": {}, "had": {}, "will": {}, "would": {},
+	"can": {}, "could": {}, "should": {}, "shall": {}, "may": {}, "might": {}, "must": {},
+	"i": {}, "you": {}, "he": {}, "she": {}, "we": {}, "they": {}, "me": {}, "him": {},
+	"her": {}, "us": {}, "them": {}, "my": {}, "your": {}, "our": {}, "their": {},
+	"his": {}, "mine": {}, "yours": {}, "ours": {}, "theirs": {},
+	"what": {}, "which": {}, "who": {}, "whom": {}, "when": {}, "where": {}, "why": {}, "how": {},
+	"all": {}, "any": {}, "both": {}, "each": {}, "few": {}, "more": {}, "most": {},
+	"other": {}, "some": {}, "such": {}, "only": {}, "own": {}, "same": {}, "too": {},
+	"very": {}, "just": {}, "also": {}, "about": {}, "over": {}, "under": {}, "again": {},
+	"once": {}, "here": {}, "there": {}, "out": {}, "up": {}, "down": {}, "off": {}, "now": {},
+	"with": {}, "from": {}, "that": {}, "this": {}, "into": {},
+}
+
 func localScorePrelowered(lowered string, tokens []string) int {
 	score := 0
 	for _, token := range tokens {
-		if token != "" && strings.Contains(lowered, token) {
+		if token == "" {
+			continue
+		}
+		matched := localContainsWord(lowered, token)
+		if !matched {
+			// Cheap morphological slack: try the simple plural/singular variant
+			// so "cat" finds "cats" and "exports" finds "export", without
+			// reintroducing substring false positives. Full stemming belongs to
+			// the FTS tokenizer (fts_search.go), not this lightweight leg.
+			if strings.HasSuffix(token, "s") && len(token) > 3 {
+				matched = localContainsWord(lowered, strings.TrimSuffix(token, "s"))
+			} else {
+				matched = localContainsWord(lowered, token+"s")
+			}
+		}
+		if matched {
 			score += 2
 		}
 	}
 	return score
+}
+
+// localContainsWord reports whether token appears in lowered with word
+// boundaries on both sides (string edges count as boundaries). This is the
+// 2026-12-09 ranking-quirk fix: plain strings.Contains let query "cat" score
+// docs containing "concatenate" or "location". Every consumer of the
+// lightweight scorer inherits it: local agent-memory search, the
+// memory-context picker, and tool-context observation/summary ranking.
+func localContainsWord(lowered, token string) bool {
+	for from := 0; from <= len(lowered); {
+		i := strings.Index(lowered[from:], token)
+		if i < 0 {
+			return false
+		}
+		start := from + i
+		end := start + len(token)
+		beforeOK := start == 0 || !localIsWordByte(lowered[start-1])
+		afterOK := end == len(lowered) || !localIsWordByte(lowered[end])
+		if beforeOK && afterOK {
+			return true
+		}
+		from = start + 1
+	}
+	return false
+}
+
+// localIsWordByte: ONLY ASCII alphanumerics are word characters. Non-ASCII
+// bytes deliberately count as boundaries so space-free scripts (CJK) keep
+// substring-level recall — treating them as word bytes would make an entire
+// CJK sentence one "word" and boundary matching would reject every in-run
+// query token, silently breaking CJK memory search.
+func localIsWordByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
 }
 
 func localTokenize(value string) []string {
@@ -20293,8 +20369,7 @@ func localTokenize(value string) []string {
 	})
 	filtered := make([]string, 0, len(parts))
 	for _, part := range parts {
-		switch part {
-		case "", "tool", "with", "from", "that", "this", "into", "using", "args":
+		if _, stop := localAgentMemoryStopWords[part]; stop {
 			continue
 		}
 		if len(part) >= 3 {

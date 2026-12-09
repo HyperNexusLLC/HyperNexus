@@ -5,6 +5,26 @@ All notable changes to HyperNexus will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.109] - 2026-12-09
+
+### Fixed
+
+- **Lightweight keyword-scorer ranking quirk (memory search quality).** The
+  lightweight keyword scorer (`localScorePrelowered`) matched query tokens with
+  plain `strings.Contains` and the query tokenizer admitted stopwords, so
+  stale memories packed with common words outranked fresh genuinely-relevant
+  ones (a doc containing "the/plan/for" outscored the doc with the actual rare
+  query words), and in-word substrings scored ("cat" matched "concatenate").
+  Now: whole-word matching with plural/singular slack, a shared stopword map
+  across both tokenizers, and the memory-context picker's inline duplicate
+  tokenizer consolidated onto the canonical one. ASCII-only word bytes keep
+  CJK substring recall (non-ASCII counts as boundaries). All three scorer
+  consumers inherit the fix. Regression suite:
+  `agent_memory_search_ranking_test.go` (5 tests, incl. the reported symptom
+  as an executable spec + CJK recall guard). AngelAgent's `searchFacts`
+  keyword leg is the same class and stays deferred until after the Dec-13
+  embedder cutover.
+
 ## [1.0.108] - 2026-12-08
 
 ### Fixed
