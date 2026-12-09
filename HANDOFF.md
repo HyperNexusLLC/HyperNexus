@@ -3121,3 +3121,18 @@ Arc completed this session (all pushed to `github main`):
 2. PII classes beyond credential patterns — policy input pending.
 3. TS-router dual-write of memory-search (consolidation step).
 4. Human rulings still open: Dec-13 cutover flip-or-hold (default hold; disk 8.5G vs 12G gate), admission gate open-vs-invite, Continuum repo path, GitLab quota ruling, Muse tab login.
+
+- **Section 2 re-verification (2026-02-08, directive cycle):** branch analysis
+  re-run with patch-level rigor (`git cherry` + three-dot diff decoded): the 4
+  retired branches (`clean-main`, `feat/mimo-plugin-max-surface`,
+  `fix/functionality-hardening`, `fix/test-local-embed`) still hold 0 unique
+  substantive work - the 13 `git cherry +` commits are rewrite twins whose
+  content landed via merge commits (73f54fb025 memdb, c5b1117578/d6cadc0ee5
+  pi-addon FTS). NEW root cause for their 1.67M-line residual tree diff: it is
+  ENTIRELY `.hypernexus/edge-cdp-profile/` browser-profile junk (200k-line
+  Edge extension bundles, typosquatting lists, bookmarks) that main
+  deliberately untracked (84b85b0f32, 16056cc30b). DO NOT merge these branches
+  into main - the merge would reintroduce deleted cache junk (a regression).
+  Retention rule satisfied: preserved as remote-pushed historical markers.
+  Submodule `lumbros.me` fetched, 0 behind, clean at a6dae87. origin/main was
+  00de7be90d-behind and synced by fetch; both remotes track the same GitHub org.
