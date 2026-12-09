@@ -390,3 +390,14 @@ Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
           suite runs from apps/web/ with its own config);
       (d) packages/nexus-supervisor + apps/nexus-extension e2e + scripts
           tests (2 each) — real surface debt, needs per-suite triage.
+
+- [ ] P2 (2026-12-08, agents/maestro buildability): implementing the two
+      never-existent modules (agent-capabilities.ts, utils/logger.ts — both
+      pinned by test fixtures/call sites) exposed the full missing-module
+      family. Still absent (all verified never in git history):
+      shared/pathUtils (imported by agent-detector, ssh-remote-manager,
+      utils/ssh-command-builder), main/parsers index (process-manager),
+      main/group-chat/group-chat-log (group-chat-router),
+      main/utils/pricing (its own test exists!), plus the
+      @testing-library/react dev dep for renderer tests. Same treatment:
+      reconstruct from call sites or declare the sub-project archived.
