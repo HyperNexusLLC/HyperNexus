@@ -376,3 +376,17 @@ Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
       params, likely merge-splice remnant), debate.ts(89) undefined
       `participants` + (89) History type mismatch, use-conductor.ts(210) +
       use-hardware.ts(343) string-vs-enum SetStateAction mismatches.
+
+- [ ] P2 (2026-12-08, root vitest aggregate triage): the root `vitest run`
+      aggregate shows ~115 failing files that are NOT web/packages/ui debt
+      (both green standalone: web 25/25, packages/ui 4/4). Honest inventory:
+      (a) agents/maestro tests (~14 files) — separate sub-project debt;
+      (b) deploy-artifacts/** e2e copies (stale standalone-build snapshot —
+          root vitest.config.ts already excludes .next-build-locked* for this
+          exact class but deploy-artifacts/ slipped the gap; add
+          '**/deploy-artifacts/**' to the exclude list);
+      (c) apps/web failures under root config are the DOCUMENTED alias
+          artifact (see vitest.config.ts header comment — authoritative web
+          suite runs from apps/web/ with its own config);
+      (d) packages/nexus-supervisor + apps/nexus-extension e2e + scripts
+          tests (2 each) — real surface debt, needs per-suite triage.
