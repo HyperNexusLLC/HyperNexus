@@ -1,6 +1,6 @@
 {
   "name": "@hypernexus/tsconfig",
-  "version": "1.0.108",
+  "version": "1.0.116",
   "private": true,
   "main": "src/index.ts",
   "types": "src/index.ts"

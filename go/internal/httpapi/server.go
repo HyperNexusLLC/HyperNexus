@@ -210,10 +210,10 @@ type Server struct {
 	// plain GET carries NONE while the STORED goal/objective change on save —
 	// without this generation the post-save read served the pre-save payload.
 	localBootstrapCacheGen atomic.Uint64
-	repoGraph        *repograph.RepoGraphService
-	gossipProtocol   *gossip.Protocol
-	gossipTransport  *HTTPGossipTransport
-	discoveryService *mesh.DiscoveryService
+	repoGraph              *repograph.RepoGraphService
+	gossipProtocol         *gossip.Protocol
+	gossipTransport        *HTTPGossipTransport
+	discoveryService       *mesh.DiscoveryService
 
 	// Phase 113 — conversational tool injection
 	conversationalPredictor *mcp.ConversationalPredictor
@@ -2751,7 +2751,7 @@ func (s *Server) handleAPIIndex(w http.ResponseWriter, _ *http.Request) {
 				{Path: "/api/knowledge/graph", Category: "knowledge", Description: "Read the knowledge graph through the TypeScript knowledge router, with an explicit empty-graph fallback when graph data is unavailable."},
 				{Path: "/api/knowledge/stats", Category: "knowledge", Description: "Read knowledge stats through the TypeScript knowledge router, with a local Go memory-context fallback when the router is unavailable."},
 				{Path: "/api/knowledge/ingest", Category: "knowledge", Description: "Ingest a knowledge URL through the TypeScript knowledge router."},
-			{Path: "/api/knowledge/append", Category: "knowledge", Description: "Commit entities/observations/relations to the local persisted knowledge graph (memorystore/kg.go). Idempotent by content identity; content passes the ingest redaction gate. The /api/knowledge/graph fallback serves from this store."},
+				{Path: "/api/knowledge/append", Category: "knowledge", Description: "Commit entities/observations/relations to the local persisted knowledge graph (memorystore/kg.go). Idempotent by content identity; content passes the ingest redaction gate. The /api/knowledge/graph fallback serves from this store."},
 				{Path: "/api/knowledge/resources", Category: "knowledge", Description: "Read knowledge resources through the TypeScript knowledge router, with a local Go resources.json fallback when the router is unavailable."},
 				{Path: "/api/rag/file", Category: "knowledge", Description: "Ingest a file into RAG through the TypeScript RAG router."},
 				{Path: "/api/rag/text", Category: "knowledge", Description: "Ingest text into RAG through the TypeScript RAG router."},

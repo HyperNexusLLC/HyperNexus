@@ -1,6 +1,6 @@
 {
   "name": "@hypernexus/ai",
-  "version": "1.0.108",
+  "version": "1.0.116",
   "private": true,
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

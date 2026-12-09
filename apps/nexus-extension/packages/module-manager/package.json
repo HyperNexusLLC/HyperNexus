@@ -1,6 +1,6 @@
 {
   "name": "@extension/module-manager",
-  "version": "1.0.108",
+  "version": "1.0.116",
   "description": "chrome extension - module manager",
   "type": "module",
   "private": true,

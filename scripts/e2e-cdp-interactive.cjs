@@ -262,6 +262,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         return 'SENT-VIA-ENTER';
       })()`;
+      const catalogSearch = `(() => {
+        const el = document.querySelector('input[placeholder*="Search tools"]');
+        if (!el) return 'NO-CATALOG-SEARCH';
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(el, 'status');
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        return 'CATALOG-TYPED:' + el.value;
+      })()`;
+      const catalogSelect = `(() => {
+        // Scope to the catalog card (the container of the search input) so
+        // header action buttons like 'Refresh Health' are never mis-selected -
+        // that hazard is exactly what the old flow comment warned about.
+        const search = document.querySelector('input[placeholder*="Search tools"]');
+        if (!search) return 'NO-CATALOG-SEARCH';
+        const card = search.closest('[class*="rounded"]') || search.parentElement?.parentElement;
+        const rows = card ? Array.from(card.querySelectorAll('button,li')).filter(x =>
+          /status|health/i.test(x.textContent||'') && (x.textContent||'').trim().length < 120) : [];
+        const b = rows.find(x => typeof x.click === 'function');
+        if (!b) return 'NO-CATALOG-ROW (rows:' + rows.length + ')';
+        b.click();
+        return 'CATALOG-SELECTED:' + (b.textContent||'').trim().slice(0,40);
+      })()`;
       await runFlow("tool-console", [
         ["navigate to page-b (command center)", async () => {
           for (let i = 0; i < 12; i++) {
@@ -276,6 +298,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
           "JSON.stringify({hasReplInput: !!document.querySelector('[placeholder^=\"Type a command\"]')})"],
         ["run command", async () => rpc(ws, "Runtime.evaluate", { expression: runCommand, returnByValue: true }),
           "JSON.stringify({helpVisible: /help|command|available|usage/i.test(document.body.innerText||'')})"],
+        // The catalog is mounted on the mcp-registry section (2026-02-08, TODO
+        // P2 closure) so the flow's ORIGINAL intent - search -> select a
+        // read-only tool - is now reachable in the same page.
+        ["catalog: search 'status' (read-only tools)", async () => rpc(ws, "Runtime.evaluate", { expression: catalogSearch, returnByValue: true }),
+          "JSON.stringify({hasCatalog: !!document.querySelector('input[placeholder*=\"Search tools\"]')})"],
+        ["catalog: select first matching row", async () => rpc(ws, "Runtime.evaluate", { expression: catalogSelect, returnByValue: true }),
+          "JSON.stringify({selected: /status|health|tool/i.test(document.body.innerText||'')})"],
       ]);
     },
     // kg-relation: full CRUD over the GraphRAG relation form with the

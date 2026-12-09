@@ -49,6 +49,10 @@
     ".next-dev/dev/types/**/*.ts",
     ".next-build2/types/**/*.ts",
     ".next-build2/dev/types/**/*.ts",
+    ".next-build-locked-1796848516830/types/**/*.ts",
+    ".next-build-locked-1796848516830/dev/types/**/*.ts",
+    ".next-build-locked-1796849623972/types/**/*.ts",
+    ".next-build-locked-1796849623972/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

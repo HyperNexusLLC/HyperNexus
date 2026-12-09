@@ -5,7 +5,58 @@ All notable changes to HyperNexus will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.0.115] - 2026-02-08
+## [1.0.116] - 2026-02-08
+
+### Fixed
+- **The intermittent "Dashboard failed to load" — root-caused and fixed
+  (two real bugs, not harness noise).** CDP exception capture against the
+  minified chunk's error site found `TypeError: (s ?? []) is not iterable`
+  thrown inside `brain/view.tsx`'s `activeResults` useMemo: memory-search
+  query payloads arrive as `{ data: [...] }` envelopes on some kernel eras,
+  and the `x ?? []` guards only covered null/undefined — a truthy envelope
+  made `for..of` throw and the error boundary blanked the dashboard. Fixed
+  shape-safely (`toMemoryRecordList()` through all 6 consumption sites +
+  `mergeMemoryRecords`), which also killed the latent `.filter`-on-envelope
+  bugs in the same paths. Second defect: the nav anchor array was a two-era
+  merge splice — a stale tooltip-less 6-entry block duplicated the tooltip
+  era's entries (`key={item.href}` duplicates = the dev log's "two children
+  with the same key" warnings), making reconciliation nondeterministic.
+- **The workflow phantom default (`test-workflow`) is gone.** The orchestrator
+  block fired a doomed `workflow.getGraph` for a demo id on every mount (404
+  → -32603 noise in the tRPC mega-batch). Now render-time derived selection
+  (user pick wins, else the first listed workflow — no state updates during
+  hydration). Network trace on mount: 0 getGraph calls, 0 test-workflow ids.
+  `dashboard-workflow-orchestration-section.tsx` also surfaces
+  start/resume/pause failures inline — they used to vanish into an empty
+  `catch {}`.
+
+### Added
+- **All four MCP tool surfaces composed onto the unified dashboard page.**
+  `ai-tools`, `always-on`, and `inspector` joined the catalog (they were
+  orphaned by the middleware's route rewrite — every legacy `/dashboard/mcp/*`
+  route landed on the mcp-registry section with no way to reach them). One
+  lazy tab group (`ToolSurfaceTabs`): Catalog first (frequency of use), then
+  AI Tools, Always-On, Inspector last (admin tier), every tab tooltipped.
+  Only the active tab mounts, so switching fires only that view's queries.
+  New sound regression gate `scripts/e2e-tool-surface-check.cjs` — tablist
+  structure + `aria-selected` flips + panel-content-change assertions (the
+  first version passed on label-regex false positives and was rewritten).
+- **`lib/shape-safe.ts` — `toArray()` envelope normalizer.** Accepts bare
+  arrays, `{data:[...]}`, named envelopes (`{tools}/{servers}/{keys}/
+  {events}/…`), double-wrapped, or undefined. The `x ?? []` crash class hit
+  three views this session; every query payload in the tool surfaces now
+  normalizes at the destructure site.
+- **`page-a..d` redirect dead-ends fixed.** `TAB_ANCHORS` had no `page-*`
+  entries at all — all 24 legacy subpage routes silently landed at the top
+  of the page. They now scroll to the section the route belongs to (matching
+  the middleware's own page descriptions).
+
+### Changed
+- Delta lint blockers cleared in every touched file: `DetectionBadge`
+  extraction (killed two duplicated nested-ternary badge chains), flattened
+  loading/empty/list chains, `type="button"` on 3 buttons, 3 label↔control
+  associations (`htmlFor`/`id`), inverted a negation test.
+
 
 ### Fixed
 - **The mega-batch latency tax: upstream breaker cooldown tuned 15s -> 5min.**

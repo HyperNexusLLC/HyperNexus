@@ -1,4 +1,83 @@
-# Session handoff — dashboard consolidation audit + deep-link resurrection (2026-12-07)
+# Session handoff — dashboard crash root-cause + MCP tool-surface consolidation (2026-02-08, v1.0.116)
+
+## Done
+
+- **Root-caused the intermittent "Dashboard failed to load"** (the whole
+  class, ~2h of chase). It was TWO real bugs, not harness noise (my earlier
+  "harness noise" verdict was wrong and is corrected in TODO P1):
+  1. `TypeError: (s ?? []) is not iterable` — `brain/view.tsx`'s
+     `activeResults` useMemo merged memory-search query payloads with
+     `for (const memory of group ?? [])`; the payloads arrive as
+     `{ data: [...] }` ENVELOPES on some kernel eras and `??` only guards
+     null/undefined. Fixed via `toMemoryRecordList()`
+     (`memory/memory-dashboard-frontend-utils.tsx`) through all 6
+     consumption sites + `mergeMemoryRecords`.
+  2. The nav anchor array in `dashboard-home-view.tsx` was a two-era merge
+     splice (a stale tooltip-less 6-entry block duplicated the tooltip
+     era) — `key={item.href}` duplicates made React reconciliation
+     nondeterministic (the dev log's "two children with the same key").
+- **Same crash class hit a THIRD view** live during tool-surface QA:
+  `es.map is not a function` on the AI-tools tab. Systematized the fix as
+  `apps/web/src/lib/shape-safe.ts` (`toArray()` — bare array | `{data:[...]}`
+  | `{tools}/{servers}/{keys}/{events}` named envelopes | double-wrapped |
+  undefined) and normalized every query destructure in
+  `mcp/{ai-tools,always-on,inspector}/view.tsx`.
+- **Composed all four MCP tool surfaces onto the unified page** (`ToolSurfaceTabs`
+  in `mcp/tool-surface-tabs.tsx`): Catalog (default, frequency) / AI Tools /
+  Always-On / Inspector (admin tier, last), lazy-mounted (only the active
+  tab's queries fire), every tab tooltipped, gated as one 'mcp' class via
+  `isFeatureVisible`. The four views were orphaned by the middleware route
+  rewrite (TODO P2 — now closed both halves: the catalog mount + the
+  `page-a..d` TAB_ANCHORS entries that made all 24 legacy routes dead-end at
+  the top of the page).
+- **Workflow phantom default (`test-workflow`) fixed** with render-time
+  derived selection (no effect, no hydration risk): 0 doomed getGraph calls
+  on mount. `workflowError` inline surfacing in the orchestration section
+  (start/resume/pause failures used to hit `catch {}` and vanish).
+- Delta lint debt cleared in every touched file (DetectionBadge extraction,
+  button types, label↔control associations, negation-test inversion).
+- Branch reconciliation re-verified: `clean-main`/`feat/mimo-plugin-max-surface`/
+  `fix/functionality-hardening`/`fix/test-local-embed` show `ahead=17` but
+  their top commit literally says "branch holds no unique work" — the
+  commits are abandoned PRE-REWRITE history (1.67M-line era trees). Do NOT
+  merge (wipe-class hazard); the pi-addon fix in them is superseded by
+  main's FTS routing (HANDOFF §reconciliation).
+
+## Gotchas learned
+
+- **Probe discipline for this codebase (the crash hid for an hour because of
+  weak probes):** (a) gate every reload probe on the served HTML containing
+  a marker that ONLY the new code emits — my earlier "Search tools" marker
+  existed in the old bundle too, so it proved nothing; (b) always capture
+  `Runtime.exceptionThrown` + console errors — a healthy `bodyLength` alone
+  hid the intermittent crash; (c) dev-server hot-reload RACES probes — a
+  "broken" read can be a mid-compile stale bundle and vice versa.
+- **Sound assertions for UI checks:** label-text regexes give false
+  positives (the tab LABELS satisfied my first "mounted" check). Assert
+  structure (`[role=tablist]` + counted `[role=tab]`), assert the click
+  landed (`aria-selected` flips), assert the panel CONTENT CHANGED. See
+  `scripts/e2e-tool-surface-check.cjs` (the first version passed
+  spuriously and was rewritten).
+- **Windows detached process launches:** background children die with the
+  bash tool call; `Start-Process` from a detached context fails silently
+  (PATH/handle issues); `Win32_Process.Create` gives the child NO stdout
+  handle so node crashes on `console.log` (EPIPE). Working recipe:
+  `Invoke-CimMethod Win32_Process Create` with
+  `cmd /c node … > log 2>&1` (the redirection supplies valid handles).
+  Then throttle with `$p.PriorityClass = 'BelowNormal'`.
+- **`x ?? []` is a landmine on this repo** — kernel payloads are
+  shape-tolerant across eras. Never iterate a query payload directly;
+  `toArray()` / `toMemoryRecordList()` at the destructure site.
+
+## Next
+
+- `ai-tools`/`inspector` carry pre-existing complexity + `any` debt
+  (pi-lens flagged repeatedly; informational) — worth a refactor pass.
+- Muse.ai dual-agent sweep (blocked on the user's login), deploy-timer
+  console sequence, pricing ruling — all owner-gated.
+- Production deploy still blocked on SSH (Hetzner) — `hypernexus.site` is
+  still on the fabricated-billing build + dead checkout funnel (P1).
+
 
 ## Done
 

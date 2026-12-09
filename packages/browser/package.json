@@ -1,6 +1,6 @@
 {
   "name": "@hypernexus/browser-legacy",
-  "version": "1.0.108",
+  "version": "1.0.116",
   "scripts": {
     "build": "echo \"stub package\""
   },

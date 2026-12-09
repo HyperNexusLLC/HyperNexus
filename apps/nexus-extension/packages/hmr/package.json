@@ -1,6 +1,6 @@
 {
   "name": "@extension/hmr",
-  "version": "1.0.108",
+  "version": "1.0.116",
   "description": "chrome extension - hot module reload/refresh",
   "type": "module",
   "private": true,
