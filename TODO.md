@@ -364,3 +364,8 @@ Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
   fallback when a config-scoped store exists, (c) cache the local bootstrap
   payload per session-id (the "snapshot" the test's comment expects). Not a
   regression from a178ffe511 — the memory-path suites are green.
+
+- [ ] P2 (2026-12-08, interactive e2e): Dialog missing DialogTitle +
+      DialogDescription on the memory-search surface (Radix/shadcn a11y console
+      error + warning). Locate the dialog component and add the title/description
+      (or the aria-hidden variant). Details: docs/e2e/LOCAL-AUDIT-2026-12-08.md.

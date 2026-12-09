@@ -1637,7 +1637,7 @@ export function DashboardHomeView({
 					<div className="flex items-center justify-between h-14">
 						<div className="flex items-center gap-3">
 							<span className="text-lg font-black text-cyan-400 font-mono">
-								⚡ TN
+								⚡ {productBrand.mono}
 							</span>
 							<span className="text-[10px] font-mono text-slate-500 border border-slate-700 px-2 py-0.5 rounded hidden sm:inline">
 								Kernel Console
@@ -1747,7 +1747,7 @@ export function DashboardHomeView({
 							<h1 className="text-2xl font-black text-white tracking-tight flex items-center gap-2">
 								🌌 {productBrand.name.toUpperCase()}{" "}
 								<span className="text-cyan-400 text-xs font-mono font-bold tracking-widest uppercase border border-cyan-500/20 bg-cyan-500/5 px-2 py-0.5 rounded">
-									TORMENTNEXUS Kernel Console
+									Kernel Console
 								</span>
 							</h1>
 							<p className="text-xs text-slate-400 mt-1">

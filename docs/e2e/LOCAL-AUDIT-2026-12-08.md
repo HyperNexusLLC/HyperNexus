@@ -97,3 +97,34 @@ bug: a user who deletes a memory can still find it. Fix: invalidate the FTS
 Authoritative store: clean (0 test rows). FTS index: 10 zombie rows from the
 deleted probes — left in place deliberately as F3 evidence; the kernel fix
 (invalidate-on-delete) is the remedy.
+
+---
+
+# Phase 3 — Interactive UI pass (memory-search flow) — 2026-12-08
+
+Tool: `scripts/e2e-cdp-interactive.cjs` — real typing/clicking/submitting via
+CDP with console + network telemetry, valid AND validation states, self-owned
+audit tab. Flow result: PASS — labeled query typed (27 chars), Enter submit
+rendered results, empty-submit surfaced validation text.
+
+Findings from this pass:
+
+1. **[FIXED] Dual-brand h1 (P2).** The rendered page header read
+   "🌌 HYPERNEXUS TORMENTNEXUS Kernel Console" — a wave-converted
+   `productBrand.name` prefix glued to a stale `TORMENTNEXUS Kernel Console`
+   badge literal in `dashboard-home-view.tsx` (the mission-control header has
+   the same h1 with the clean badge — the intent). Badge now reads "Kernel
+   Console"; the `⚡ TN` nav monogram now derives from a new `productBrand.mono`
+   field ("HN"/"TN"). tsc clean; no test assertions on the old strings.
+2. **[OPEN, P2] Dialog accessibility violations.** Console error:
+   `DialogContent requires a DialogTitle for the component to be accessible
+   for screen reader users` + warning: `Missing Description or
+   aria-describedby` — a dialog on this surface lacks its Radix/shadcn
+   DialogTitle and DialogDescription. Screen-reader regression; needs the
+   dialog component located and titled.
+3. **[DOWNGRADED] 502 on /api/go/api/research/queue.** Observed once during
+   the flow; direct re-check of both the kernel endpoint and the web proxy
+   returned 200 — transient (the flow raced the kernel restart window from
+   the session-context deploy). Endpoint healthy.
+4. Benign: `net::ERR_ABORTED (Fetch)` teardown aborts from the harness's own
+   navigation (known class; no 4xx/5xx otherwise).
