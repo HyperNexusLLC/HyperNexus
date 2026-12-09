@@ -412,3 +412,15 @@ Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
       pricing.ts (which now passes 8/8). Systematic pattern: agents/maestro
       is a test-first codebase whose implementation layer was largely never
       committed.
+
+- [ ] P2 (2026-02-08, e2e sweep finding): intermittent NAV failure on `/`
+      (redirects to /dashboard) with `SyntaxError: "undefined" is not valid
+      JSON` — 1 occurrence per ~100-route sweep, not reproducible on direct
+      re-navigation. Ruled out: DraggableDashboard:135 (guarded if(saved)+
+      try/catch), MirrorView:52 (caught, "Malformed frame" comment),
+      dashboard-home-view:1122 (user-triggered + caught), :1358 (safe
+      stringify round-trip). Likely a vendor/hydration script or an SSE
+      custom-event payload. Next diagnostic step: re-run
+      scripts/e2e-cdp-sweep.cjs with full Runtime.exceptionThrown stack
+      capture on the root route only, or bisect by disabling hydration
+      scripts. Severity low (retry passes) but it is a real uncaught throw.
