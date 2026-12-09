@@ -20,7 +20,7 @@
 /** Keys that commonly wrap the real array inside an envelope. */
 const ENVELOPE_KEYS = ["data", "items", "results", "tools", "servers", "keys", "records", "list", "events"];
 
-export function toArray(input: unknown): unknown[] {
+function unwrap(input: unknown): unknown[] {
   if (Array.isArray(input)) return input;
   if (input && typeof input === "object") {
     // Unwrap one level at a time (handles double-wrapped envelopes too).
@@ -36,4 +36,25 @@ export function toArray(input: unknown): unknown[] {
     }
   }
   return [];
+}
+
+/**
+ * Normalize a payload to a bare array of rows passing `guard`.
+ *
+ * TYPED VARIANT - use this at state boundaries. Incident 2026-02-08
+ * (`7b9e9b2309`): `setTools(toArray(...))` handed `unknown[]` to a
+ * `ToolInfo[]` state setter and broke the whole workspace's `npm run build`.
+ * A bare `as ToolInfo[]` compiles but pushes malformed rows into render and
+ * crashes on `tool.name`. Narrowing with a guard both types the call site AND
+ * drops malformed rows before they can crash render.
+ */
+export function toArray<T>(input: unknown, guard: (value: unknown) => value is T): T[];
+/** Normalize a payload to a bare array (untyped rows - narrow before use). */
+export function toArray(input: unknown): unknown[];
+export function toArray<T>(
+  input: unknown,
+  guard?: (value: unknown) => value is T,
+): T[] | unknown[] {
+  const raw = unwrap(input);
+  return guard ? raw.filter(guard) : raw;
 }
