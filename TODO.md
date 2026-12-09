@@ -413,7 +413,7 @@ Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
       is a test-first codebase whose implementation layer was largely never
       committed.
 
-- [ ] P2 (2026-02-08, e2e sweep finding): intermittent NAV failure on `/`
+- [x] RESOLVED 2026-02-08 (RETRACTED as app bug): intermittent NAV failure on `/`
       (redirects to /dashboard) with `SyntaxError: "undefined" is not valid
       JSON` — 1 occurrence per ~100-route sweep, not reproducible on direct
       re-navigation. Ruled out: DraggableDashboard:135 (guarded if(saved)+
@@ -424,6 +424,17 @@ Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
       scripts/e2e-cdp-sweep.cjs with full Runtime.exceptionThrown stack
       capture on the root route only, or bisect by disabling hydration
       scripts. Severity low (retry passes) but it is a real uncaught throw.
+      *** RETRACTION (2026-02-08, root-caused later the same day): this was a
+      HARNESS bug, not an app bug. `scripts/e2e-cdp-sweep.cjs` did
+      `JSON.parse(state.result.value)` after the state probe; `/` is a
+      redirect-only page (redirect('/dashboard')), and during the redirect
+      window the probe's execution context is destroyed, the evaluate returns
+      an exception result with NO value, and the harness itself threw
+      'undefined is not valid JSON'. Intermittent because it raced the
+      redirect; never reproducible in targeted probes because those wait for
+      load completion. Fixed: the sweep now treats a missing probe value as
+      PASS(redirect) and the exception handler records top-3 stack frames.
+      No app-side fix required.
 
 - [x] RESOLVED 2026-02-08: the Kernel Settings (config.json)
       editor NEVER POPULATES its textarea — confirmed twice (15s poll + reload

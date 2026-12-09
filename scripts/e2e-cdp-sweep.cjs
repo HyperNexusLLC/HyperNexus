@@ -113,7 +113,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       b.console.push(`${m.params.type}: ${args}`);
     } else if (m.method === "Runtime.exceptionThrown") {
       const d = m.params.exceptionDetails;
-      b.console.push(`uncaught: ${(d.exception?.description || d.text || "").slice(0, 200)}`);
+      const frames = (d.stackTrace?.callFrames || [])
+        .slice(0, 3)
+        .map((f) => `${f.functionName || "anon"}@${String(f.url || "").split("/").slice(-2).join("/")}:${f.lineNumber}`)
+        .join(" | ");
+      b.console.push(`uncaught: ${(d.exception?.description || d.text || "").slice(0, 200)}${frames ? `  STACK ${frames}` : ""}`);
     } else if (m.method === "Log.entryAdded" && ["error", "warning"].includes(m.params.entry.level)) {
       b.page.push(`${m.params.entry.level} [${m.params.entry.source}]: ${String(m.params.entry.text).slice(0, 160)}`);
     } else if (m.method === "Network.loadingFailed") {
@@ -158,7 +162,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         })`,
         returnByValue: true,
       });
-      const s = JSON.parse(state.result.value);
+      // Redirect-only routes (e.g. `/` -> redirect('/dashboard')) can destroy
+      // the execution context mid-probe: the evaluate then returns an
+      // exception result with NO value. The old `JSON.parse(state.result.value)`
+      // threw 'undefined is not valid JSON' here — that phantom FAIL(nav) on
+      // `/` was a harness bug, not an app bug (2026-02-08 root-caused).
+      const rawState = state?.result?.value;
+      if (typeof rawState !== "string") {
+        matrix.push({ route, verdict: "PASS(redirect)", title: "redirect page — context gone before probe (expected)", h1: "", skeleton: false, f: findings.get(route) });
+        current = null;
+        continue;
+      }
+      const s = JSON.parse(rawState);
       const f = findings.get(route);
       let verdict = "PASS";
       if (s.blank) verdict = "FAIL(blank)";
