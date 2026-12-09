@@ -25,7 +25,11 @@ if ($still) {
     Start-Sleep -Seconds 2
 }
 
-# 4) Start the (new) kernel
-Start-Process -FilePath $Kernel -ArgumentList 'serve' -WorkingDirectory 'C:\Users\hyper\workspace\HyperNexus' -WindowStyle Hidden
+# 4) Start the (new) kernel — detached via cmd /c start so it survives THIS
+#    script's exit (Start-Process from transient contexts dies with them —
+#    observed 2026-02-08; the HyperNexus-Supervisor task independently
+#    revives within 2 min if anything still fails).
+$start = 'start "" /belownormal "' + $Kernel + '" serve > "' + (Join-Path $PSScriptRoot '..\logs\kernel-serve.log') + '" 2>&1'
+Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $start -WindowStyle Hidden -WorkingDirectory 'C:\Users\hyper\workspace\HyperNexus'
 Start-Sleep -Seconds 1
 Write-Output "kernel restarted"
