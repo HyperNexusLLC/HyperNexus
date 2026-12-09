@@ -168,10 +168,28 @@ func (s *Server) handleMemoryAddRelation(w http.ResponseWriter, r *http.Request)
 		TargetID     string  `json:"target_id"`
 		RelationType string  `json:"relation_type"`
 		Weight       float64 `json:"weight"`
+		// UI alias shape: the dashboard's GraphRAG form sends the human-readable
+		// triple {subject, predicate, object}. AddRelation stores opaque string
+		// ids (no entity lookup), so the names map 1:1 onto the id fields - the
+		// form was broken purely by field-name mismatch (2026-02-08 e2e).
+		Subject   string `json:"subject"`
+		Predicate string `json:"predicate"`
+		Object    string `json:"object"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid json body"})
 		return
+	}
+
+	// Accept either wire shape; the id-based fields win when both are present.
+	if req.SourceID == "" {
+		req.SourceID = req.Subject
+	}
+	if req.TargetID == "" {
+		req.TargetID = req.Object
+	}
+	if req.RelationType == "" {
+		req.RelationType = req.Predicate
 	}
 
 	if req.SourceID == "" || req.TargetID == "" || req.RelationType == "" {
@@ -185,6 +203,52 @@ func (s *Server) handleMemoryAddRelation(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	writeJSON(w, http.StatusOK, map[string]any{"success": true})
+}
+
+func (s *Server) handleMemoryDeleteRelation(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+	if s.memoryReactor == nil || s.memoryReactor.VectorStore() == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": "vector store not initialized"})
+		return
+	}
+
+	// Same wire contract as handleMemoryAddRelation: the id-based triple wins,
+	// the GraphRAG form's {subject, predicate, object} names are accepted as an
+	// alias (AddRelation stores opaque string ids, so names map 1:1).
+	var req struct {
+		SourceID     string `json:"source_id"`
+		TargetID     string `json:"target_id"`
+		RelationType string `json:"relation_type"`
+		Subject      string `json:"subject"`
+		Predicate    string `json:"predicate"`
+		Object       string `json:"object"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid json body"})
+		return
+	}
+	if req.SourceID == "" {
+		req.SourceID = req.Subject
+	}
+	if req.TargetID == "" {
+		req.TargetID = req.Object
+	}
+	if req.RelationType == "" {
+		req.RelationType = req.Predicate
+	}
+	if req.SourceID == "" || req.TargetID == "" || req.RelationType == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "source_id, target_id, and relation_type are required"})
+		return
+	}
+
+	if err := s.memoryReactor.VectorStore().RemoveRelation(r.Context(), req.SourceID, req.TargetID, req.RelationType); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 

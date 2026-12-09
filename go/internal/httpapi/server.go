@@ -1357,6 +1357,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/memory/add", guard(s.handleMemoryAdd))
 	s.mux.HandleFunc("/api/memory/add-history", guard(s.handleMemoryAddHistory))
 	s.mux.HandleFunc("/api/memory/relations/add", guard(s.handleMemoryAddRelation))
+	s.mux.HandleFunc("/api/memory/relations/delete", guard(s.handleMemoryDeleteRelation))
 	s.mux.HandleFunc("/api/memory/relations/get", s.handleMemoryGetRelations)
 	s.mux.HandleFunc("/api/memory/relations/graph", s.handleMemoryGraph)
 	// Portability (MEMORY_PORTABILITY.md §8.4) — deliberately NOT named

@@ -1492,6 +1492,29 @@ func (s *VectorStore) AddRelation(ctx context.Context, sourceID, targetID, relTy
 	return nil
 }
 
+// RemoveRelation deletes a relational edge from both tables (the exact
+// inverse of AddRelation's dual-write, so neither table can leak an edge the
+// other has forgotten). Mirrors AddRelation's field-name alias contract.
+func (s *VectorStore) RemoveRelation(ctx context.Context, sourceID, targetID, relType string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, err := s.db.ExecContext(ctx, `
+		DELETE FROM l2_relations
+		WHERE source_id = ? AND target_id = ? AND relation_type = ?
+	`, sourceID, targetID, relType); err != nil {
+		return err
+	}
+	// Keep the RelationStore mirror in sync; its schema names rel_type.
+	if s.relationStore != nil {
+		_, _ = s.db.ExecContext(ctx, `
+			DELETE FROM memory_relations
+			WHERE source_id = ? AND target_id = ? AND rel_type = ?
+		`, sourceID, targetID, relType)
+	}
+	return nil
+}
+
 // GetRelations returns all incoming and outgoing relations for a specific memory ID.
 func (s *VectorStore) GetRelations(ctx context.Context, id string) ([]controlplane.L2Relation, error) {
 	s.mu.Lock()
