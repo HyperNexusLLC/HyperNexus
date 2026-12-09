@@ -48,6 +48,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     process.exitCode = 1;
     return;
   }
+  // Crash-safe cleanup (same as e2e-cdp-sweep): an unhandled rejection used to
+  // kill the run without closing OUR audit tab — leaked tabs degrade CDP for
+  // every concurrent lane. User tabs are never touched.
+  const closeAuditTab = () => {
+    try {
+      fetch(`${CDP}/json/close/${tab.id}`).catch(() => {});
+    } catch {
+      /* best-effort during teardown */
+    }
+  };
+  process.on("uncaughtException", (e) => {
+    console.error(`INTERACTIVE-CRASH: ${e && e.message ? e.message : e}`);
+    closeAuditTab();
+    process.exit(1);
+  });
+  process.on("unhandledRejection", (e) => {
+    console.error(`INTERACTIVE-CRASH (rejection): ${e && e.message ? e.message : e}`);
+    closeAuditTab();
+    process.exit(1);
+  });
   const ws = new WebSocket(tab.webSocketDebuggerUrl);
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);

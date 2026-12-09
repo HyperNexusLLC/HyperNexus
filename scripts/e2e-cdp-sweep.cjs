@@ -84,6 +84,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     return;
   }
   const auditTabId = tab.id;
+  // Crash-safe cleanup: an rpc timeout (or any unhandled rejection) used to
+  // kill the run WITHOUT closing the audit tab — crashed sweeps leaked tabs
+  // until the browser hit 87 open and CDP itself started timing out
+  // (2026-02-08). These handlers guarantee OUR tab closes on any exit path;
+  // user tabs are never touched.
+  const closeAuditTab = () => {
+    try {
+      fetch(`${CDP}/json/close/${auditTabId}`).catch(() => {});
+    } catch {
+      /* best-effort during teardown */
+    }
+  };
+  process.on("uncaughtException", (e) => {
+    console.error(`SWEEP-CRASH: ${e && e.message ? e.message : e}`);
+    closeAuditTab();
+    process.exit(1);
+  });
+  process.on("unhandledRejection", (e) => {
+    console.error(`SWEEP-CRASH (rejection): ${e && e.message ? e.message : e}`);
+    closeAuditTab();
+    process.exit(1);
+  });
   const ws = new WebSocket(tab.webSocketDebuggerUrl);
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
