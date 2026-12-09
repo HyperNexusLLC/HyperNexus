@@ -83,7 +83,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await new Promise((r) => (ws.onopen = r));
 
   const findings = { console: [], network: [] };
-  let networkLog = [];
+  const networkLog = [];
   function handleEvent(m) {
     if (m.method === "Runtime.consoleAPICalled" && ["error", "warning", "assert"].includes(m.params.type)) {
       const args = (m.params.args || []).map((a) => a.value ?? a.description ?? "").join(" ").slice(0, 160);
@@ -142,7 +142,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
   function summarize(step, result, extra) {
     const v = result?.result?.value ?? result;
-    console.log(`  ${step.padEnd(38)} ${String(v).slice(0, 90)}${extra ? " | " + extra : ""}`);
+    console.log(`  ${step.padEnd(38)} ${String(v).slice(0, 90)}${extra ? ` | ${extra}` : ""}`);
   }
 
   async function runFlow(name, steps) {
@@ -164,7 +164,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     }
     await sleep(1200);
     const fired = networkLog.slice(flowNetBefore).filter((x) => x.url.includes("/api/") || x.url.includes("/trpc"));
-    for (const n of fired) console.log(`    NET ${n.method} ${n.url.replace(baseUrl, "").slice(0, 70)} ${n.body ? "body:" + n.body.slice(0, 60) : ""}`);
+    for (const n of fired) console.log(`    NET ${n.method} ${n.url.replace(baseUrl, "").slice(0, 70)} ${n.body ? `body:${n.body.slice(0, 60)}` : ""}`);
     if (!fired.length) console.log("    NET (no api calls fired)");
   }
 
@@ -222,7 +222,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
             returnByValue: true,
           });
           const sv = stateProbe?.result?.value ?? stateProbe?.result?.result?.value ?? String(stateProbe);
-          return 'NEVER-LOADED ' + sv;
+          return `NEVER-LOADED ${sv}`;
         }, "JSON.stringify({hasSave: /save configuration/i.test(document.body.innerText||'')})"],
         ["malformed JSON -> Save (validation path)", async () => {
           await rpc(ws, "Runtime.evaluate", { expression: setCfg('"{\\"qa_audit\\": [INVALID"'), returnByValue: true });
