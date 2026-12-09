@@ -1108,21 +1108,48 @@ export function DashboardHomeView({
 	// --- GLOBAL SETTINGS CONFIG.JSON EDITOR ---
 	const [configJson, setConfigJson] = useState("");
 	const [settingsLog, setSettingsLog] = useState("");
-	const settingsQuery = trpc.settings.get.useQuery();
 	const updateSettingsMutation = trpc.settings.update.useMutation();
 
-	useEffect(() => {
-		if (settingsQuery.data) {
-			setConfigJson(JSON.stringify(settingsQuery.data, null, 2));
+	// The editor loads through the direct kernel REST proxy instead of the
+	// tRPC query on purpose: `settings.get` rides httpBatchLink's mega-batch
+	// (30 procedures), where it inherits the slowest procedure's latency —
+	// observed 15s+ to first paint of the editor (2026-02-08 e2e). The proxy
+	// path returns the identical payload in ~0.16s standalone.
+	const loadSettings = useCallback(async () => {
+		setSettingsLoading(true);
+		setSettingsError(null);
+		try {
+			const res = await fetch("/api/go/api/settings");
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			const body = await res.json();
+			// Accept the proxy envelope ({data:{...}, success}) and bare outputs.
+			const data = (body as { data?: unknown })?.data ?? body;
+			if (data && typeof data === "object") {
+				setConfigJson(JSON.stringify(data, null, 2));
+			}
+		} catch (e) {
+			setSettingsError(e instanceof Error ? e.message : String(e));
+		} finally {
+			setSettingsLoading(false);
 		}
-	}, [settingsQuery.data]);
+	}, []);
+
+	useEffect(() => {
+		void loadSettings();
+	}, [loadSettings]);
+
+	// Explicit editor states (loading / error / ready) - the editor previously
+	// rendered a silent empty box on any failure; the mandate requires visible
+	// loading, error, and empty states across all dashboard surfaces.
+	const [settingsLoading, setSettingsLoading] = useState(true);
+	const [settingsError, setSettingsError] = useState<string | null>(null);
 
 	const saveSettingsConfig = async () => {
 		try {
 			const config = JSON.parse(configJson);
 			await updateSettingsMutation.mutateAsync({ config });
 			setSettingsLog("✅ Configuration saved successfully.");
-			settingsQuery.refetch();
+			await loadSettings();
 		} catch (e: any) {
 			setSettingsLog(`❌ Error saving config: ${e.message}`);
 		}
@@ -3815,16 +3842,29 @@ export function DashboardHomeView({
 					    resolves to this section, so the editor lives here. */}
 					<div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-6 space-y-3">
 						<h2 className="text-base font-semibold text-white">Kernel Settings (config.json)</h2>
+						{settingsLoading ? (
+							<p className="text-xs text-slate-400" data-testid="settings-loading">
+								Loading configuration from the kernel…
+							</p>
+						) : null}
+						{settingsError ? (
+							<p className="text-xs text-rose-400" data-testid="settings-error">
+								Failed to load configuration: {settingsError}
+							</p>
+						) : null}
 						<textarea
 							className="w-full h-48 rounded border border-slate-700 bg-slate-950/60 p-3 font-mono text-xs text-slate-200"
 							value={configJson}
 							onChange={(e) => setConfigJson(e.target.value)}
+							placeholder={settingsLoading || settingsError ? "" : "{}"}
+							disabled={settingsLoading}
 							spellCheck={false}
 						/>
 						<div className="flex items-center gap-3">
 							<button
 								onClick={() => void saveSettingsConfig()}
-								className="rounded bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500 transition"
+								disabled={settingsLoading || configJson.trim().length === 0}
+								className="rounded bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500 transition disabled:opacity-50"
 							>
 								Save configuration
 							</button>

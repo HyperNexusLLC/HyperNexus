@@ -425,7 +425,7 @@ Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
       capture on the root route only, or bisect by disabling hydration
       scripts. Severity low (retry passes) but it is a real uncaught throw.
 
-- [ ] P2 (2026-02-08, e2e settings-config flow): the Kernel Settings (config.json)
+- [x] RESOLVED 2026-02-08: the Kernel Settings (config.json)
       editor NEVER POPULATES its textarea — confirmed twice (15s poll + reload
       probe) while the section renders (heading + Save button present, no
       loading state shown). Kernel side is healthy: `GET /api/settings` ->
@@ -437,3 +437,12 @@ Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
       settings.get proxy path. Regression asset:
       `node scripts/e2e-cdp-interactive.cjs http://127.0.0.1:7779 settings-config`
       (validation path is verified working: malformed JSON correctly rejected).
+      ROOT CAUSE FOUND + FIXED: `settings.get` (0.16s standalone) rode
+      httpBatchLink's 30-procedure mega-batch and inherited the slowest
+      procedure's latency - 15s+ to first editor paint. Fix: dedicated
+      `loadSettings()` loader via the `/api/go/api/settings` REST proxy (~0.16s)
+      with explicit loading/error states; the tRPC query hook was removed as a
+      redundant path. Verified live: CAPTURED:148 baseline in <4s, validation
+      and net-zero save paths green in the flow. Harness bug also fixed: the
+      flow's CDP poll read `r.result.result.value` while rpc() resolves one
+      level shallower - dual-shape handling + state-aware NEVER-LOADED verdicts.

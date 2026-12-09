@@ -184,12 +184,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
           })()`;
           for (let i = 0; i < 15; i++) {
             const r = await rpc(ws, "Runtime.evaluate", { expression: poll, returnByValue: true });
-            const v = r?.result?.result?.value ?? String(r);
+            // rpc() may resolve with the inner CDP result ({result:{value}}) or
+            // the full envelope ({result:{result:{value}}}) depending on the
+            // message handler - accept both shapes.
+            const v = r?.result?.value ?? r?.result?.result?.value ?? String(r);
             if (String(v).startsWith('CAPTURED:')) return v;
-            if (v === 'NO-TEXTAREA') return v;
+            if (String(v).startsWith('NO-TEXTAREA')) return v;
             await sleep(1000);
           }
-          return 'NEVER-LOADED (editor stayed empty - loading-state gap)';
+          const stateProbe = await rpc(ws, "Runtime.evaluate", {
+            expression: "JSON.stringify({loading: !!document.querySelector('[data-testid=settings-loading]'), error: (document.querySelector('[data-testid=settings-error]')||{}).textContent || null, taLen: (() => { const h = Array.from(document.querySelectorAll('h2')).find(x => /Kernel Settings/i.test(x.textContent||'')); const ta = h ? h.parentElement.querySelector('textarea') : null; return ta ? ta.value.length : -1; })()})",
+            returnByValue: true,
+          });
+          const sv = stateProbe?.result?.value ?? stateProbe?.result?.result?.value ?? String(stateProbe);
+          return 'NEVER-LOADED ' + sv;
         }, "JSON.stringify({hasSave: /save configuration/i.test(document.body.innerText||'')})"],
         ["malformed JSON -> Save (validation path)", async () => {
           await rpc(ws, "Runtime.evaluate", { expression: setCfg('"{\\"qa_audit\\": [INVALID"'), returnByValue: true });
