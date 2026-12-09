@@ -55,6 +55,7 @@ import {
 	groupMemoryRecordsByDay,
 	MEMORY_SEARCH_MODES,
 	sortMemoryRecordsByTimestamp,
+	toMemoryRecordList,
 	type MemoryRecord,
 	type MemoryPivotAction,
 	type MemorySearchMode,
@@ -591,12 +592,19 @@ export default function CognitiveBrainDashboard() {
 		}
 	}, [activeTab]);
 
+	// Query payloads for memory records are shape-tolerant at runtime: a bare
+	// array, a { data: [...] } (or deeper double-wrapped) envelope, or
+	// undefined. The old `x ?? []` casts only guarded null/undefined - a truthy
+	// ENVELOPE made for..of throw "(x ?? []) is not iterable" and the whole
+	// dashboard fell into its error boundary (the intermittent "Dashboard failed
+	// to load", root-caused 2026-02-08 from the minified chunk's error site).
+	// Normalize once at the boundary instead of casting.
 	const mergeMemoryRecords = (
-		groups: Array<MemoryRecord[] | undefined>,
+		groups: Array<unknown>,
 	): MemoryRecord[] => {
 		const records: Record<string, MemoryRecord> = {};
 		for (const group of groups) {
-			for (const memory of group ?? []) {
+			for (const memory of toMemoryRecordList(group)) {
 				records[getMemoryRecordKey(memory)] = memory;
 			}
 		}
@@ -622,7 +630,7 @@ export default function CognitiveBrainDashboard() {
 	const activeResults = useMemo<MemoryRecord[]>(() => {
 		if (activePivot) {
 			return filterMemoryRecords(
-				(pivotSearchQuery.data as MemoryRecord[] | undefined) ?? [],
+				toMemoryRecordList(pivotSearchQuery.data),
 				searchMode,
 			);
 		}
@@ -647,25 +655,24 @@ export default function CognitiveBrainDashboard() {
 
 		if (searchMode === "observations") {
 			return hasSearchQuery
-				? ((observationSearchQuery.data as MemoryRecord[] | undefined) ?? [])
-				: ((recentObservationsQuery.data as MemoryRecord[] | undefined) ?? []);
+				? toMemoryRecordList(observationSearchQuery.data)
+				: toMemoryRecordList(recentObservationsQuery.data);
 		}
 
 		if (searchMode === "prompts") {
 			return hasSearchQuery
-				? ((promptSearchQuery.data as MemoryRecord[] | undefined) ?? [])
-				: ((recentPromptsQuery.data as MemoryRecord[] | undefined) ?? []);
+				? toMemoryRecordList(promptSearchQuery.data)
+				: toMemoryRecordList(recentPromptsQuery.data);
 		}
 
 		if (searchMode === "session_summaries") {
 			return hasSearchQuery
-				? ((sessionSummarySearchQuery.data as MemoryRecord[] | undefined) ?? [])
-				: ((recentSessionSummariesQuery.data as MemoryRecord[] | undefined) ??
-						[]);
+				? toMemoryRecordList(sessionSummarySearchQuery.data)
+				: toMemoryRecordList(recentSessionSummariesQuery.data);
 		}
 
 		return filterMemoryRecords(
-			(genericSearchQuery.data as MemoryRecord[] | undefined) ?? [],
+			toMemoryRecordList(genericSearchQuery.data),
 			searchMode,
 		);
 	}, [

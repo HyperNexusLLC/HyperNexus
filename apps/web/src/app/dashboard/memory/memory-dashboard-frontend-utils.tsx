@@ -260,6 +260,31 @@ export function getMemoryRecordKey(record: MemoryRecord): string {
 	return record.id;
 }
 
+/**
+ * Normalize a memory-query payload to a record array. Queries return EITHER a
+ * bare array or a `{ data: [...] }` (sometimes double-wrapped) envelope
+ * depending on the endpoint's era, and undefined while loading. The old
+ * `x ?? []` guards only covered null/undefined - a truthy ENVELOPE made
+ * for..of throw "(x ?? []) is not iterable" and the whole dashboard fell into
+ * its error boundary (the intermittent "Dashboard failed to load",
+ * root-caused 2026-02-08 from the minified chunk's error site). Every
+ * consumer should normalize through this instead of casting.
+ */
+export function toMemoryRecordList(input: unknown): MemoryRecord[] {
+	if (Array.isArray(input)) return input as MemoryRecord[];
+	if (input && typeof input === "object") {
+		const wrapped = (input as { data?: unknown }).data;
+		if (Array.isArray(wrapped)) return wrapped as MemoryRecord[];
+		// Double-wrapped envelope: { data: { data: [...] } }
+		const inner =
+			wrapped && typeof wrapped === "object"
+				? (wrapped as { data?: unknown }).data
+				: undefined;
+		return Array.isArray(inner) ? (inner as MemoryRecord[]) : [];
+	}
+	return [];
+}
+
 export function getMemorySessionId(record: MemoryRecord): string {
 	return record.session_id || "unknown";
 }

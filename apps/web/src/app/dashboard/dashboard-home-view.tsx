@@ -1687,13 +1687,15 @@ export function DashboardHomeView({
 							</span>
 						</div>
 						<div className="flex gap-1 overflow-x-auto">
+							{/* NOTE (2026-02-08): this array was a two-era merge splice —
+							    a stale 6-entry tooltip-less block duplicated the richer
+							    tooltip entries below it. The duplicate key={item.href}
+							    entries fired React's "two children with the same key"
+							    warnings AND made reconciliation nondeterministic — the
+							    source of the intermittent "Dashboard failed to load"
+							    hydration crashes. The stale block is removed; the tooltip
+							    era (every href covered, per the tooltip mandate) remains. */}
 							{[
-								{ href: "#mission-control", label: "🌌 Mission Control" },
-								{ href: "#memory-graphrag", label: "🧠 Memory" },
-								{ href: "#mcp-registry", label: "🔌 MCP & Tools" },
-								{ href: "#research-workflows", label: "🔬 Workflows" },
-								{ href: "#integrations", label: "☁️ Integrations" },
-								{ href: "#governance-billing", label: "💼 Settings" },
 								{
 									href: "#mission-control",
 									label: "🌌 Mission Control",

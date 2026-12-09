@@ -14,22 +14,37 @@ copy numbers from lane artifacts or this file's history.
 
 ## 🔧 Recent findings (2026-02-08, dashboard hydration + route drift)
 
-- **[P1] RESOLVED 2026-02-08 — dashboard home view: workflow phantom-default
-  fix landed (hydration root cause was harness noise, not the code).** The
-  `test-workflow` phantom default in `dashboard-home-view.tsx`'s orchestrator
-  block fired a doomed `workflow.getGraph` for a demo id on every mount. The
-  fix (render-time derived selection: user pick wins, else the first listed
-  workflow - identical to the pattern in
-  `dashboard-workflow-orchestration-section.tsx`) now lands clean. Earlier
-  "hydration crash" bisects were WRONG: the hot-reload racing of the dev
-  server served stale bundles into the probes (a "broken" read could be the
-  old bundle mid-compile). Verified properly 2026-02-08 with a marker-gated
-  protocol (poll the SSR HTML for the new empty-state text before probing):
-  3/3 fresh-tab probes healthy, `dashboard-home-view.test` 36/36, and the
-  network trace shows **0 getGraph calls / 0 test-workflow ids** on mount.
-  Lesson for future hydration hunts on this codebase: gate every probe on
-  the served HTML containing the new code's marker; a bare reload probe is
-  not evidence.
+- **[P1] RESOLVED 2026-02-08 (revised root cause) — the intermittent
+  "Dashboard failed to load" was a REAL app bug, not harness noise.**
+  Correction to the earlier entry: the hot-reload racing WAS real but was not
+  the root cause; it merely muddied the bisect. The dashboard had TWO genuine
+  defects that combined into the intermittent crash, both found via the
+  minified chunk's error site (CDP `Runtime.exceptionThrown`):
+  1. **`TypeError: (s ?? []) is not iterable`** — `brain/view.tsx`'s
+     `activeResults` useMemo merged memory-search query results with
+     `for (const memory of group ?? [])`, where `group` was a `query.data`
+     CAST `as MemoryRecord[]` — but the runtime shape can be a `{ data: [...] }`
+     envelope (truthy non-array), and `??` only guards null/undefined. When a
+     search kind returned an envelope, the iteration threw INSIDE useMemo and
+     the error boundary blanked the whole dashboard. Fixed shape-safely:
+     `toMemoryRecordList()` in
+     `memory/memory-dashboard-frontend-utils.tsx` (accepts bare array |
+     `{data:[...]}` | double-wrapped | undefined) wired through all 6
+     consumption sites + `mergeMemoryRecords`. This also killed the latent
+     `.filter`-on-envelope bugs in the same paths.
+  2. **Two-era merge splice in the nav anchor array** — a stale tooltip-less
+     6-entry block duplicated the richer tooltip entries (`key={item.href}`
+     duplicates: the dev log's "two children with the same key" warnings),
+     making React reconciliation nondeterministic. Stale block removed.
+  The workflow phantom-default fix (`test-workflow` demo id -> render-time
+  derived selection) is ALSO landed and verified: 0 getGraph calls / 0
+  test-workflow ids on mount (the original symptom), `dashboard-home-view.test`
+  36/36, and 5/5 fresh-tab probes healthy with zero captured exceptions after
+  the two fixes above.
+  Probe discipline lesson (still valid): gate every hydration probe on the
+  served HTML containing the new code's marker, AND capture
+  `Runtime.exceptionThrown` / console errors — a "healthy body length" alone
+  hid the intermittent crash for an hour.
 - **[P2] RESOLVED 2026-02-08 — tool-catalog views are now reachable (route
   drift closed).** `apps/web/src/middleware.ts` MAPPINGS rewrite
   `/dashboard/tool-console`, `/dashboard/mcp`, `/dashboard/mcp/*`,
