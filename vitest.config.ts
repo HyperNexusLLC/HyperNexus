@@ -24,6 +24,10 @@ export default defineConfig({
             // interrupted temp-dir builds) contain COPIES of test files that
             // fail on unresolvable @/ aliases — vitest must never sweep them.
             '**/.next-build-locked*/**',
+            // Same class as .next-build-locked*: deploy-artifacts/ holds a full
+            // standalone-build snapshot whose embedded test copies fail on
+            // unresolvable @/ aliases — stale build output, never test truth.
+            '**/deploy-artifacts/**',
             '**/archive/**',
             '**/vendor/**',
         ],
