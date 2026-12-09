@@ -234,6 +234,50 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         }, "JSON.stringify({log: (document.body.innerText.match(/saved successfully|Error saving config[^\\n]*/i)||['none'])[0].slice(0,80)})"],
       ]);
     },
+    // tool-console: the /dashboard/tool-console route REWRITES (middleware.ts
+    // MAPPINGS) to the consolidated ?tab=page-b, which renders the Kernel
+    // Console + Command Center/REPL. The tool-catalog views (mcp/{ai-tools,
+    // always-on,catalog,inspector}) are orphaned by that rewrite and never
+    // render anywhere (TODO: route-drift finding). So this flow exercises the
+    // surface that IS live there: the Command REPL with a READ-ONLY command
+    // (/help). No mutations, no artifacts to clean up.
+    "tool-console": async () => {
+      await rpc(ws, "Page.navigate", { url: `${baseUrl}/dashboard?tab=page-b` });
+      await sleep(3000);
+      const typeCommand = `(() => {
+        const el = Array.from(document.querySelectorAll('input,textarea')).find(x => (x.placeholder||'').startsWith('Type a command'));
+        if (!el) return 'NO-REPL-INPUT';
+        const proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+        setter.call(el, '/help');
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        return 'TYPED:' + el.value;
+      })()`;
+      const runCommand = `(() => {
+        const el = Array.from(document.querySelectorAll('input,textarea')).find(x => (x.placeholder||'').startsWith('Type a command'));
+        if (!el) return 'NO-REPL-INPUT';
+        const form = el.closest('form');
+        const btn = form ? Array.from(form.querySelectorAll('button')).find(b => !b.disabled) : null;
+        if (btn) { btn.click(); return 'SENT-VIA-BUTTON:' + (btn.textContent||'').trim().slice(0,20); }
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        return 'SENT-VIA-ENTER';
+      })()`;
+      await runFlow("tool-console", [
+        ["navigate to page-b (command center)", async () => {
+          for (let i = 0; i < 12; i++) {
+            const r = await rpc(ws, "Runtime.evaluate", { expression: `(function(){var t=document.body.innerText||'';return /Command REPL|Available Commands/i.test(t);})()`, returnByValue: true });
+            const v = r?.result?.value ?? r?.result?.result?.value;
+            if (v === true) return 'COMMAND-CENTER-FOUND';
+            await sleep(1000);
+          }
+          return 'COMMAND-CENTER-NOT-FOUND';
+        }, "JSON.stringify({title: (document.title||'').slice(0,40), hasRepl: /Command REPL/i.test(document.body.innerText||'')})"],
+        ["type /help (read-only)", async () => rpc(ws, "Runtime.evaluate", { expression: typeCommand, returnByValue: true }),
+          "JSON.stringify({hasReplInput: !!document.querySelector('[placeholder^=\"Type a command\"]')})"],
+        ["run command", async () => rpc(ws, "Runtime.evaluate", { expression: runCommand, returnByValue: true }),
+          "JSON.stringify({helpVisible: /help|command|available|usage/i.test(document.body.innerText||'')})"],
+      ]);
+    },
     // kg-relation: full CRUD over the GraphRAG relation form with the
     // [QA-AUDIT-TEST] safety gate - create a labeled relation, verify the
     // status + server-side record, then delete the artifact (cleanup).

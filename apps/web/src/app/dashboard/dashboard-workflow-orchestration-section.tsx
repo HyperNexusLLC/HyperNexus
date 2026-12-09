@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { WorkflowVisualizer } from "@hypernexus/ui";
 import { trpc } from "../../utils/trpc";
 
@@ -10,11 +10,13 @@ import { trpc } from "../../utils/trpc";
  * sibling console panels.
  */
 export function DashboardWorkflowOrchestrationSection() {
-	// No phantom default ("test-workflow" never existed - see the home view's
-	// orchestrator block): auto-select the first real workflow when it lands.
-	const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | null>(
-		null,
-	);
+	// No phantom default ("test-workflow" never existed in the kernel) and NO
+	// auto-select effect (an effect broke SSR hydration on the dashboard home
+	// view - bisected 2026-02-08). Derive the selection at render time: user
+	// pick wins, else the first listed workflow.
+	const [selectedWorkflowIdState, setSelectedWorkflowId] = useState<
+		string | null
+	>(null);
 	const [activeExecutionId, setActiveExecutionId] = useState<string | null>(
 		null,
 	);
@@ -23,15 +25,14 @@ export function DashboardWorkflowOrchestrationSection() {
 	// message inline instead (same pattern as the settings editor's log line).
 	const [workflowError, setWorkflowError] = useState<string | null>(null);
 	const { data: workflowsList } = trpc.workflow.list.useQuery();
-	useEffect(() => {
-		if (selectedWorkflowId || !workflowsList) return;
-		const list = Array.isArray(workflowsList)
-			? workflowsList
-			: ((workflowsList as { data?: unknown })?.data ?? []);
-		if (Array.isArray(list) && list.length > 0) {
-			setSelectedWorkflowId((list[0] as { id: string }).id);
-		}
-	}, [workflowsList, selectedWorkflowId]);
+	const workflowsForSelect = Array.isArray(workflowsList)
+		? workflowsList
+		: ((workflowsList as { data?: unknown })?.data ?? []);
+	const firstWorkflowId =
+		Array.isArray(workflowsForSelect) && workflowsForSelect.length > 0
+			? ((workflowsForSelect[0] as { id: string }).id ?? null)
+			: null;
+	const selectedWorkflowId = selectedWorkflowIdState ?? firstWorkflowId;
 	const { data: workflowGraph } = trpc.workflow.getGraph.useQuery(
 		{ workflowId: selectedWorkflowId! },
 		{ enabled: !!selectedWorkflowId },
@@ -44,7 +45,6 @@ export function DashboardWorkflowOrchestrationSection() {
 
 	const triggerRunWorkflow = async () => {
 		if (!selectedWorkflowId) return;
-		setWorkflowError(null);
 		try {
 			const res = await startWorkflowMutation.mutateAsync({
 				workflowId: selectedWorkflowId,
@@ -53,9 +53,10 @@ export function DashboardWorkflowOrchestrationSection() {
 				setActiveExecutionId((res as any).id);
 				refetchWorkflowExecutions();
 			}
-		} catch (e) {
+		} catch (err) {
+			// Failures used to vanish into an empty catch - surface them inline.
 			setWorkflowError(
-				e instanceof Error ? e.message : `Failed to start workflow: ${String(e)}`,
+				err instanceof Error ? err.message : String(err),
 			);
 		}
 	};
@@ -69,8 +70,7 @@ export function DashboardWorkflowOrchestrationSection() {
 			<div className="flex items-center justify-between border-b border-slate-800 pb-2">
 				<h2
 					className="text-lg font-bold text-white tracking-wide font-mono"
-					title="Multi-step RECALL → DISCOVER → EXECUTE → PERSIST → VERIFY graph workflows executed by the Go control plane."
-				>
+					title="Multi-step RECALL → DISCOVER → EXECUTE → PERSIST → VERIFY graph workflows executed by the Go control plane.">
 					Autonomous Workflow Orchestration
 				</h2>
 				<span
@@ -80,16 +80,6 @@ export function DashboardWorkflowOrchestrationSection() {
 					Workflow Engine
 				</span>
 			</div>
-
-			{workflowError ? (
-				<p
-					className="text-xs text-rose-400 font-mono"
-					data-testid="workflow-error"
-					role="alert"
-				>
-					Workflow error: {workflowError}
-				</p>
-			) : null}
 
 			<div className="grid gap-6 md:grid-cols-3">
 				{/* Workflow Library */}
@@ -275,6 +265,14 @@ export function DashboardWorkflowOrchestrationSection() {
 					</div>
 				</div>
 			</div>
+			{workflowError ? (
+				<p
+					role="alert"
+					className="rounded border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-300"
+				>
+					Workflow error: {workflowError}
+				</p>
+			) : null}
 		</section>
 	);
 }

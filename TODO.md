@@ -12,6 +12,43 @@ copy numbers from lane artifacts or this file's history.
 
 ---
 
+## 🔧 Recent findings (2026-02-08, dashboard hydration + route drift)
+
+- **[P1] Dashboard home view: the workflow phantom-default fix is BLOCKED on
+  an SSR hydration investigation.** The `test-workflow` phantom default in
+  `dashboard-home-view.tsx`'s orchestrator block is a known bug (fires a doomed
+  `workflow.getGraph` for a demo id on every mount). Commit `58d67677d8` fixed
+  it and the dashboard CRASHED (React 19 dev throws `throwOnHydrationMismatch`
+  -> the error boundary renders "Dashboard failed to load"). Bisected
+  2026-02-08: the home view's delta ALONE breaks it (pre-edit files = healthy,
+  verified twice); the same derived-selection fix in
+  `dashboard-workflow-orchestration-section.tsx` is SAFE (landed, with
+  `workflowError` inline surfacing of start/resume/pause failures). Leading
+  hypothesis: `trpc.workflow.list.useQuery()` data diverges between SSR and the
+  client's first render, so any branch reading `workflowsList` for selection
+  semantics flips the `workflowGraph` query's `enabled` across the hydration
+  boundary. To land it: reproduce with a production build (no hot-reload
+  noise), capture React's hydration diff (the dev error names no component),
+  and confirm whether React Query's SSR cache populates `workflowsList`
+  server-side only.
+- **[P2] Tool-catalog views are orphaned by the dashboard consolidation (route
+  drift).** `apps/web/src/middleware.ts` MAPPINGS rewrite `/dashboard/tool-console`,
+  `/dashboard/mcp`, `/dashboard/mcp/*`, `/dashboard/tool-karma`,
+  `/dashboard/inspector` (and 7 more routes) to the consolidated `?tab=page-b`,
+  which renders the Kernel Console + Command Center. The tool-browser views
+  (`apps/web/src/app/dashboard/mcp/{ai-tools,always-on,catalog,inspector}/view.tsx` -
+  the ones carrying the "Search tools..." catalog + execute flow) render
+  NOWHERE: every route that should reach them lands on the Command Center. The
+  `tool-console` E2E flow was retargeted to the Command REPL (the surface that
+  IS live there) - green - but the product gap remains: mount the tool catalog
+  as a real panel on page-b (or a nested tab) and add it to the route-drift
+  test's expectations. Live ground truth (CDP): page-b renders "🌌 HYPERNEXUS
+  Kernel Console", "🎮 Interactive Command Center", "Command REPL" (input
+  `placeholder="Type a command (e.g. /help) or free text…"`), and the GraphRAG
+  relation form - no tool catalog.
+
+---
+
 ## 🔴 Owner-Gated (Robert — blocks revenue / security)
 
 - [ ] **P0 — exposed production console** (found 2026-12-06 by the Muse.ai
