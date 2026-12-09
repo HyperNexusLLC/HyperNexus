@@ -11,6 +11,12 @@ interface ToolInfo {
 	native?: boolean;
 }
 
+function isToolInfo(value: unknown): value is ToolInfo {
+	if (!value || typeof value !== "object") return false;
+	const t = value as Partial<ToolInfo>;
+	return typeof t.name === "string" && typeof t.description === "string";
+}
+
 export default function AlwaysOnToolsPage() {
 	const [tools, setTools] = useState<ToolInfo[]>([]);
 	const [search, setSearch] = useState("");
@@ -21,7 +27,10 @@ export default function AlwaysOnToolsPage() {
 		try {
 			const res = await fetch("/api/tools/list");
 			const data = await res.json();
-			setTools(toArray(data?.tools ?? data));
+			// toArray() is untyped by design (it unwraps unknown envelopes), so narrow
+			// before handing rows to state. A bare `as ToolInfo[]` compiles but pushes
+			// malformed rows into render and crashes on tool.name.
+			setTools(toArray(data?.tools ?? data).filter(isToolInfo));
 		} catch {
 			// Fallback: show built-in tools from MCP server
 			setTools([
