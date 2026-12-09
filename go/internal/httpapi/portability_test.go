@@ -248,3 +248,59 @@ func countRowsWhere(t *testing.T, db *sql.DB, q string) int64 {
 	}
 	return n
 }
+
+// §6.1 + §5 with SECRET content — the latent order bug regression: the
+// export loop used to derive the id from RAW content and redact after, so a
+// secret-bearing row shipped id=H(raw) alongside content=redacted. Merge
+// dedupe (concatenation + id collision drop, §5) compares those ids, so the
+// same memory from two machines landed as two rows. The invariant
+// (controlplane/secretredact.go): every id derives over REDACTED content.
+func TestPortability_RoundTrip_SecretContent(t *testing.T) {
+	// Constructed, never literal (GitHub push protection flags format-valid
+	// credential strings in blobs; the fixture must still match the shape).
+	awsID := "AKIA" + strings.Repeat("0", 12) + "ABCD"
+	secret := "deploy key " + awsID + " rotated today"
+	redacted := "deploy key [REDACTED] rotated today"
+
+	src := portabilitySeed(t)
+	seedMoveRow(t, src, "mem-add-1796757809709873600", secret)
+
+	data, err := ExportMemories(context.Background(), src.DB(), "test-src")
+	if err != nil {
+		t.Fatalf("ExportMemories: %v", err)
+	}
+	_, recs := parseExport(t, data)
+	if len(recs) != 1 {
+		t.Fatalf("want 1 record, got %d", len(recs))
+	}
+	r := recs[0]
+	if strings.Contains(string(data), awsID) {
+		t.Fatalf("export leaked the credential: %s", data)
+	}
+	if r.Content != redacted {
+		t.Fatalf("exported content = %q, want %q", r.Content, redacted)
+	}
+	// THE pin: the derived id must be the redacted content's id.
+	if want := deriveMemID(redacted); r.ID != want {
+		t.Fatalf("exported id = %s, want deriveMemID(redacted) = %s (derived over raw?)", r.ID, want)
+	}
+
+	dst := portabilitySeed(t)
+	res, err := ImportMemories(context.Background(), dst.DB(), data)
+	if err != nil {
+		t.Fatalf("ImportMemories: %v", err)
+	}
+	if res.Inserted != 1 {
+		t.Fatalf("imported %d, want 1 (%+v)", res.Inserted, res)
+	}
+
+	// Re-export from the second machine: same derived id (merge dedupe key).
+	data2, err := ExportMemories(context.Background(), dst.DB(), "test-dst")
+	if err != nil {
+		t.Fatalf("re-export: %v", err)
+	}
+	_, recs2 := parseExport(t, data2)
+	if len(recs2) != 1 || recs2[0].ID != r.ID {
+		t.Fatalf("re-export derived id %v != %s — merge dedupe would fork", recs2, r.ID)
+	}
+}

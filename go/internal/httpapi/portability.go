@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/controlplane"
 	"regexp"
 	"sort"
 	"strings"
@@ -111,8 +112,13 @@ func ExportMemories(ctx context.Context, db *sql.DB, source string) ([]byte, err
 		if !isMoveRow(r.Kind, sourceURL) {
 			continue // DERIVE/DISCARD classes never reach the file
 		}
-		r.ID = exportRecordID(r.Stored, r.Content) // rule 1: content-addressed ids only
+		// Rule 4 BEFORE rule 1: IDs must derive over REDACTED content
+		// (controlplane/secretredact.go invariant). The old order derived the
+		// id from raw content and redacted after, so a secret-bearing row got
+		// id = H(raw) while shipping content = redacted — cross-machine merge
+		// dedupe compares ids and would keep both copies.
 		r.Content, _ = RedactSecrets(r.Content)    // rule 4: gate BEFORE serialization
+		r.ID = exportRecordID(r.Stored, r.Content) // rule 1: content-addressed ids only
 		if strings.HasPrefix(sourceURL, ".memdb:") {
 			r.Origin = sourceURL // provenance without binding the file to a project
 		} else {
@@ -185,6 +191,10 @@ func ImportMemories(ctx context.Context, db *sql.DB, export []byte) (ImportResul
 			res.Rejected++ // unparseable line: refuse loudly, never half-import
 			continue
 		}
+		// Trust boundary: foreign files may smuggle credentials. Full tier
+		// (strong + named) matches the export gate so round-trips are
+		// idempotent — already-redacted content is unchanged here.
+		r.Content, _ = RedactSecrets(r.Content)
 		// Restore identity: stored id when present (round-trip parity, §6.1),
 		// else the content-derived id the file carries (§5).
 		target := r.Stored
@@ -259,23 +269,11 @@ func exportRecordID(storedID, content string) string {
 	return storedID
 }
 
-// secretShape matches credential-shaped tokens. We match SHAPES, not names,
-// plus a key=value fallback for named secrets — because the export file is the
-// single most leak-prone artifact the stack produces (spec §4 rule 4).
-var secretShape = regexp.MustCompile(
-	`(AKIA[0-9A-Z]{16})` + // AWS access key id
-		`|(sk-[A-Za-z0-9_-]{20,})` + // OpenAI/Anthropic-style
-		`|(gh[pousr]_[A-Za-z0-9]{20,})` + // GitHub tokens
-		`|(?i)(bearer\s+[A-Za-z0-9._~+/=-]{20,})` + // bearer headers
-		`|(-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----)` + // PEM
-		`|(?i)((?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|secret|password|passwd)["']?\s*[=:]\s*["']?[^\s"']{8,})`, // named
-)
-
-// RedactSecrets strips credential-shaped tokens from text. Real now (spec
-// §6.5 pins it before Export exists). Policy: tokens are REPLACED, never
-// merely flagged — an export that "warns and includes" leaks anyway.
+// RedactSecrets strips credential-shaped tokens from text (export/import
+// tier: strong shapes + the named key=value fallback). Delegates to the
+// canonical implementation in controlplane — one pattern set, one policy;
+// ingest uses controlplane.RedactForIngest (strong tier only).
 func RedactSecrets(content string) (string, bool) {
-	out := secretShape.ReplaceAllString(content, "[REDACTED]")
-	return out, out != content
+	return controlplane.RedactSecrets(content)
 }
 

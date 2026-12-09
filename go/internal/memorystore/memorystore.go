@@ -169,6 +169,14 @@ func (m *Manager) AddMemory(mem string) {
 		return
 	}
 
+	// Ingest tier redaction (controlplane/secretredact.go): strip credential
+	// shapes BEFORE DeriveMemID below — ids must derive over redacted
+	// plaintext everywhere or cross-machine merge dedupe forks one memory
+	// into two ids. Runs here (not just at the HTTP edges) because the
+	// harvester/sleep-cycle paths call this directly; redaction is
+	// idempotent, so double coverage costs nothing.
+	mem, _ = controlplane.RedactForIngest(mem)
+
 	// Encrypt content at rest if key is configured
 	content := mem
 	if m.enc != nil {

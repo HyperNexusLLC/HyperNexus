@@ -576,6 +576,10 @@ func (s *Server) handleProjectAppend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "record.content is required"})
 		return
 	}
+	// Ingest tier (controlplane/secretredact.go): strip credential shapes
+	// BEFORE deriveMemID below — the id must derive over redacted content or
+	// the same memory mints different ids across write paths and machines.
+	req.Record.Content, _ = controlplane.RedactForIngest(req.Record.Content)
 	rec := controlplane.L2VaultRecord{
 		ID:         req.Record.ID,
 		SessionID:  req.Record.SessionID,

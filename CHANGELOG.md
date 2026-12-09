@@ -5,6 +5,27 @@ All notable changes to HyperNexus will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.110] - 2026-12-09
+
+### Fixed
+
+- **Secret hygiene for the memory stack (secrets/PII scanning + redaction
+  policy).** Credentials could sit in the vault in plaintext until export
+  time, and a latent export-order bug derived record ids from RAW content
+  while shipping redacted text — so a secret-bearing memory got id H(raw)
+  across one machine and H(redacted) across another, silently forking the
+  cross-machine merge dedupe (concatenation + id collision drop). Now:
+  `controlplane/secretredact.go` owns one two-tier policy — strong credential
+  shapes (AWS/sk-/GitHub/bearer/PEM/Slack) are stripped at every ingest path
+  (`handleMemoryAdd`, `handleProjectAppend`, `Manager.AddMemory`,
+  `localAddAgentMemoryEntry`) BEFORE `DeriveMemID`, keeping the invariant
+  "every id derives over redacted content"; named key=value shapes are
+  observed-but-preserved at ingest (they match code — `apiKey = getEnv()`)
+  and redacted at export/import trust boundaries. Export now redacts before
+  deriving. Regression: `TestPortability_RoundTrip_SecretContent` (the
+  cross-machine fork case) + 5 tier-policy tests in
+  `controlplane/secretredact_test.go`. Portability family 7/7 green.
+
 ## [1.0.109] - 2026-12-09
 
 ### Fixed

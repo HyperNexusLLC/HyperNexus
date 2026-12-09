@@ -46,6 +46,11 @@ func (s *Server) handleMemoryAdd(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	// Ingest tier (controlplane/secretredact.go): strip unambiguous credential
+	// shapes BEFORE the content reaches either write path below (Manager's
+	// vector store or the L2 SQLite+FTS5 index). Identity derives over the
+	// redacted text downstream, keeping ids and stored content consistent.
+	req.Content, _ = controlplane.RedactForIngest(req.Content)
 	s.memoryManager.AddMemory(req.Content)
 	l2ID := ""
 
@@ -114,16 +119,16 @@ func (s *Server) handleMemoryAdd(w http.ResponseWriter, r *http.Request) {
 		go func(content string) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-		nodeID := s.mesh.LocalNodeID()
+			nodeID := s.mesh.LocalNodeID()
 			version, _ := s.gossipProtocol.GetStore().IncrementClock(ctx)
-		entry := gossip.StateEntry{
-			ID:        fmt.Sprintf("mem-%d", time.Now().UnixNano()),
-			Type:      "memory",
-			Version:   version,
-			Origin:    nodeID,
-			Timestamp: time.Now().UnixMilli(),
-			Content:   content,
-		}
+			entry := gossip.StateEntry{
+				ID:        fmt.Sprintf("mem-%d", time.Now().UnixNano()),
+				Type:      "memory",
+				Version:   version,
+				Origin:    nodeID,
+				Timestamp: time.Now().UnixMilli(),
+				Content:   content,
+			}
 			_ = s.gossipProtocol.BroadcastUpdate(ctx, []gossip.StateEntry{entry})
 		}(req.Content)
 	}
@@ -372,10 +377,10 @@ func (s *Server) handleMemoryVersionList(w http.ResponseWriter, r *http.Request)
 // Returns API call counts and storage usage.
 func (s *Server) handleUsageMetering(w http.ResponseWriter, r *http.Request) {
 	stats := map[string]any{
-		"memoryCount":   0,
-		"versionedIds":  0,
+		"memoryCount":    0,
+		"versionedIds":   0,
 		"scratchpadKeys": 0,
-		"uptimeSec":     0,
+		"uptimeSec":      0,
 	}
 	if s.memoryManager != nil {
 		all, _ := s.memoryManager.GetAll()
@@ -387,5 +392,3 @@ func (s *Server) handleUsageMetering(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "usage": stats})
 }
-
-

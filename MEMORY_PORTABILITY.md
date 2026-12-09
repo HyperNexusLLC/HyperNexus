@@ -54,7 +54,16 @@ Rules:
 3. **`origin`** keeps provenance (`.memdb:<project>` / `vault`) without
    making the file project-bound.
 4. **Redaction gate runs before serialization** (see §6.5) — the export file
-   is the single most leak-prone artifact the stack produces.
+   is the single most leak-prone artifact the stack produces. Policy
+   (`controlplane/secretredact.go`, 2026-12-09): STRONG credential shapes
+   (AWS/sk-/GitHub/bearer/PEM/Slack) are stripped at INGEST as well, and
+   every id derives over REDACTED content — the **derive-over-redacted
+   invariant**. The old export order derived ids from raw content and
+   redacted after, so secret rows forked merge dedupe across machines
+   (H(raw) vs H(redacted)); `TestPortability_RoundTrip_SecretContent` pins
+   the fix. NAMED key=value shapes (`password = ...`) are export/import-
+   only — they match code (`apiKey = getEnv()`), so ingest preserves them
+   (observation counter only) and the trust boundaries redact.
 
 ## 5. Import & merge semantics
 

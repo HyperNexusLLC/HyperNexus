@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/controlplane"
 	"os"
 	"path/filepath"
 	"sort"
@@ -668,6 +669,11 @@ func (s *Server) localAddAgentMemoryEntry(content, memoryType, namespace string,
 	if content == "" {
 		return localAgentMemoryRecord{}, fmt.Errorf("missing memory content")
 	}
+	// Ingest tier (controlplane/secretredact.go): strip credential shapes
+	// BEFORE the content-identity hash below — the coalescing key and the
+	// stored content must both see the redacted text or identical secrets
+	// fork duplicate rows (and the secret lands in memories.json on disk).
+	content, _ = controlplane.RedactForIngest(content)
 
 	normType := localNormalizeAgentMemoryType(memoryType, "working")
 	normNamespace := localNormalizeAgentMemoryNamespace(namespace, "project")
