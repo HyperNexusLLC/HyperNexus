@@ -102,6 +102,13 @@ Rules:
 ## 8. Sequencing
 
 1. Tests §6.1–6.6 as a failing suite (the house style: contract tests first).
+   **Landed 2026-12-08** — the six acceptance tests live in
+   `go/internal/httpapi/portability_test.go` behind `//go:build portability`
+   (`go test -tags portability ./internal/httpapi/ -run Portability` runs them
+   RED against the seam stubs in `portability.go`). The default suite stays
+   green per the workspace norm; the pure pins (re-key + redaction) run
+   untagged and are already green. The stubs return `ErrNotImplemented` —
+   skipped tests would hide the contract, failing ones name the gap.
 2. `deriveMemID` refactor export-side (re-key on write — already half-built
    for `.memdb`, commit `3c79149144`).
 3. Export command (`hypernexus export --out file.ndjson`) + import command.
