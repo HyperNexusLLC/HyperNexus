@@ -45,6 +45,16 @@ const TAB_ANCHORS: Record<string, string> = {
 	memory: "memory-graphrag",
 	workflows: "workflow-orchestration",
 	settings: "governance-billing",
+	// The middleware's consolidation MAPPINGS rewrite the 24 legacy subpage
+	// routes to ?tab=page-a..d. Those values used to fall through to the top of
+	// the page (every legacy link landed on nothing); map them to the section
+	// each consolidated page's routes actually belong to (the middleware's own
+	// page descriptions): A = System Recovery/Billing, B = MCP Orchestration,
+	// C = Memory Engines/Skills, D = Workflows/Plans/Deployments.
+	"page-a": "governance-billing",
+	"page-b": "mcp-registry",
+	"page-c": "memory-graphrag",
+	"page-d": "workflow-orchestration",
 };
 
 export function sortSessions(sessions: DashboardSessionSummary[]) {

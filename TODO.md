@@ -30,21 +30,25 @@ copy numbers from lane artifacts or this file's history.
   Lesson for future hydration hunts on this codebase: gate every probe on
   the served HTML containing the new code's marker; a bare reload probe is
   not evidence.
-- **[P2] Tool-catalog views are orphaned by the dashboard consolidation (route
-  drift).** `apps/web/src/middleware.ts` MAPPINGS rewrite `/dashboard/tool-console`,
-  `/dashboard/mcp`, `/dashboard/mcp/*`, `/dashboard/tool-karma`,
-  `/dashboard/inspector` (and 7 more routes) to the consolidated `?tab=page-b`,
-  which renders the Kernel Console + Command Center. The tool-browser views
-  (`apps/web/src/app/dashboard/mcp/{ai-tools,always-on,catalog,inspector}/view.tsx` -
-  the ones carrying the "Search tools..." catalog + execute flow) render
-  NOWHERE: every route that should reach them lands on the Command Center. The
-  `tool-console` E2E flow was retargeted to the Command REPL (the surface that
-  IS live there) - green - but the product gap remains: mount the tool catalog
-  as a real panel on page-b (or a nested tab) and add it to the route-drift
-  test's expectations. Live ground truth (CDP): page-b renders "🌌 HYPERNEXUS
-  Kernel Console", "🎮 Interactive Command Center", "Command REPL" (input
-  `placeholder="Type a command (e.g. /help) or free text…"`), and the GraphRAG
-  relation form - no tool catalog.
+- **[P2] RESOLVED 2026-02-08 — tool-catalog views are now reachable (route
+  drift closed).** `apps/web/src/middleware.ts` MAPPINGS rewrite
+  `/dashboard/tool-console`, `/dashboard/mcp`, `/dashboard/mcp/*`,
+  `/dashboard/tool-karma`, `/dashboard/inspector` (and 7 more routes) to
+  `?tab=page-a..d`, but `TAB_ANCHORS` had no `page-*` entries at all - every
+  legacy link silently landed at the top of the page, and the tool-browser
+  views (`mcp/{ai-tools,always-on,catalog,inspector}/view.tsx`) rendered
+  NOWHERE. Fixed both halves: (1) `CatalogDashboard` (the "Search tools..."
+  browser + inventory sync) mounted as the top panel of the mcp-registry
+  section in `dashboard-home-view.tsx`; (2) `TAB_ANCHORS` extended with
+  `page-a -> governance-billing`, `page-b -> mcp-registry`,
+  `page-c -> memory-graphrag`, `page-d -> workflow-orchestration` (matching
+  the middleware's own page descriptions). Verified via the marker-gated CDP
+  protocol: `hasCatalogSearch:true`, `scrolledToMcp:true`, dashboard tests
+  21 files / 153 tests green (incl. the route-drift test). Still open as
+  polish: the `ai-tools`/`always-on`/`inspector` views remain standalone
+  pages not yet composed into the home page (the catalog covers the core
+  browse/execute surface); consider nesting them as tabs inside the catalog
+  panel if their surfaces are wanted on the unified page.
 
 ---
 
