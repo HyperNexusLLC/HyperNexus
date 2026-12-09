@@ -5,6 +5,39 @@ All notable changes to HyperNexus will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.114] - 2026-02-08
+
+### Fixed
+- **Kernel Settings editor populated in 15s+ (silent empty box).** The
+  `settings.get` procedure (0.16s standalone) rode `httpBatchLink`'s
+  30-procedure mega-batch and inherited the slowest procedure's latency —
+  the config editor sat empty through its whole first life. Replaced with a
+  dedicated `loadSettings()` through the `/api/go/api/settings` REST proxy
+  (~0.16s, verified), with explicit **loading / error / empty** states in the
+  editor (the mandate's requirement; it previously rendered a bare empty box
+  on any failure). The redundant tRPC query hook was removed — one loader,
+  one truth. Verified live: editor paints in <4s, validation rejects malformed
+  JSON, net-zero save round-trips (e2e `settings-config` flow fully green).
+
+### Changed
+- **e2e harness (`scripts/e2e-cdp-interactive.cjs`):** the CDP poll read
+  `r.result.result.value` while `rpc()` resolves one level shallower — every
+  populated-editor poll silently looped to `NEVER-LOADED`. Dual-shape return
+  handling plus state-aware verdicts (the `NEVER-LOADED` line now carries the
+  live loading/error/taLen state). New `settings-config` flow: browser-side
+  baseline capture (`window.__qa_baseline`) so test values never cross the CDP
+  serialization boundary.
+- **Repo sanitization (Protocol Section 2):** patch-level branch
+  reconciliation (`git cherry` + decoded rewrite twins) proves the four
+  retired branches hold zero unique work; their 1.67M-line residual diff is
+  root-caused to deliberately-untracked `.hypernexus/edge-cdp-profile`
+  browser-profile junk. Recorded as a DO-NOTE — merging them would reintroduce
+  deleted cache artifacts. Submodule `lumbros.me` verified clean at a6dae87.
+- **Version governance repair:** `VERSION`/`package.json` were frozen at
+  1.0.108 while release commits advanced to 1.0.113 (release notes bumped
+  only the changelog). The single source of truth now carries 1.0.114 and all
+  workspace packages are synced from it.
+
 ## [1.0.113] - 2026-12-09
 
 ### Added
