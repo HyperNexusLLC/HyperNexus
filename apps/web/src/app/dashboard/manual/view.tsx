@@ -414,6 +414,52 @@ export default function ManualPage() {
                             </CardContent>
                         </Card>
 
+                        {/* Portability (MEMORY_PORTABILITY.md) — manual coverage of the
+                            export/import feature, per the UI-quality mandate: every
+                            backend feature is documented where operators will look. */}
+                        <Card className="bg-zinc-950 border-zinc-800">
+                            <CardHeader>
+                                <CardTitle className="flex items-center gap-2">
+                                    📦 Portability — Export &amp; Import
+                                </CardTitle>
+                                <CardDescription>
+                                    Move the durable memory set between machines with{" "}
+                                    <code>hn-memory-export/1</code> NDJSON — content-addressed,
+                                    secret-redacted, and always safe to re-run.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+                                <div className="p-4 rounded-lg border border-cyan-900/40 bg-cyan-950/10">
+                                    <h4 className="font-bold text-cyan-300 mb-1">Where</h4>
+                                    <p className="text-xs text-zinc-300">
+                                        Dashboard → Brain → <strong>Portability card</strong> (Export
+                                        download / Import file-picker), the CLI{" "}
+                                        <code>hypernexus export [--out f]</code> /{" "}
+                                        <code>hypernexus import f.ndjson</code>, or{" "}
+                                        <code>POST /api/memory/portability/export|import</code>.
+                                    </p>
+                                </div>
+                                <div className="p-4 rounded-lg border border-purple-900/40 bg-purple-950/10">
+                                    <h4 className="font-bold text-purple-300 mb-1">What travels</h4>
+                                    <p className="text-xs text-zinc-300">
+                                        The MOVE set (facts, decisions, conventions, insights,
+                                        corrections, gotchas + .memdb rows). Secret-shaped tokens
+                                        are redacted before any byte leaves. Embeddings and heat
+                                        stay home — they rebuild on import.
+                                    </p>
+                                </div>
+                                <div className="p-4 rounded-lg border border-emerald-900/40 bg-emerald-950/10">
+                                    <h4 className="font-bold text-emerald-300 mb-1">Merge rules</h4>
+                                    <p className="text-xs text-zinc-300">
+                                        Re-importing the same file is a no-op. Overlapping exports
+                                        merge by content (union, zero duplicates).
+                                        Same-id-different-content records are rejected loudly —
+                                        HTTP 207 / CLI exit 2 — never silently overwritten.
+                                    </p>
+                                </div>
+                            </CardContent>
+                        </Card>
+
                         <Accordion type="single" collapsible className="w-full">
                             <AccordionItem value="director">
                                 <AccordionTrigger className="text-lg font-semibold text-yellow-400">The Director &amp; Command Center</AccordionTrigger>
