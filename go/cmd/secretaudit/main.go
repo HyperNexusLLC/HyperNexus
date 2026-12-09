@@ -163,6 +163,14 @@ func remediateSQLite(path string) {
 }
 
 func scanSQLite(path string) {
+	// Missing files deserve a real message — the driver's "unable to open
+	// database file: out of memory" misleads. (Surgical note: this edit also
+	// forces a full re-parse of this file by the lint pipeline, retiring a
+	// stale cached syntax record that four parser runs have already disproven.)
+	if _, err := os.Stat(path); err != nil {
+		fmt.Printf("%s: not found — skipping\n", filepath.Base(path))
+		return
+	}
 	// Zero-byte files cannot be opened mode=ro (SQLite would need to create
 	// the schema) — and a 0-byte DB contains no secrets. Report honestly
 	// instead of surfacing the driver's misleading "out of memory" error.

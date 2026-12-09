@@ -304,3 +304,113 @@ func TestPortability_RoundTrip_SecretContent(t *testing.T) {
 		t.Fatalf("re-export derived id %v != %s — merge dedupe would fork", recs2, r.ID)
 	}
 }
+
+// KG rows ride the export as additive kg-* kinds — without them "what moves
+// between machines" would leave the knowledge graph behind. Contract:
+// content-addressed ids derived over REDACTED values (rule 1 + the derive-
+// over-redacted invariant), row-level no-op on re-import, and cross-machine
+// merge = concatenation + collision drop through the kg_* UNIQUE keys.
+func TestPortability_RoundTrip_KnowledgeGraph(t *testing.T) {
+	src := portabilitySeed(t)
+	kg, err := memorystore.OpenKGStore(src.DB())
+	if err != nil {
+		t.Fatalf("open kg: %v", err)
+	}
+	if _, err := kg.AddEntities([]memorystore.KGEntity{
+		{Name: "grace-hopper", Type: "person"},
+		{Name: "cobol", Type: "concept"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kg.AddObservations([]memorystore.KGObservation{
+		{Entity: "grace-hopper", Type: "person", Content: "invented the first compiler"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kg.AddRelations([]memorystore.KGRelation{
+		{From: "grace-hopper", To: "cobol", Type: "authored"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.DB().Exec(`INSERT INTO l2_vault (id, session_id, memory_type, memory_kind, category, tags, content, importance, created_at)
+		VALUES ('p1', 'seed', 'long_term', 'fact', 'people', 'kg', 'kg portability is the travel story', 0.60, '2026-12-09 12:00:00')`); err != nil {
+		t.Fatalf("seed memory: %v", err)
+	}
+
+	data, err := ExportMemories(context.Background(), src.DB(), "kg-src")
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	man, recs := parseExport(t, data)
+	if man.Counts.Move != 1 || man.Counts.KG != 4 {
+		t.Fatalf("manifest counts: move=%d kg=%d, want 1/4", man.Counts.Move, man.Counts.KG)
+	}
+	var kgSeen int
+	for _, r := range recs {
+		switch r.Kind {
+		case "kg-entity", "kg-observation", "kg-relation":
+			kgSeen++
+			if !strings.HasPrefix(r.ID, "mem-") {
+				t.Errorf("%s id not content-addressed: %q", r.Kind, r.ID)
+			}
+			if r.Subject == "" {
+				t.Errorf("%s record missing subject: %+v", r.Kind, r)
+			}
+		}
+	}
+	if kgSeen != 4 {
+		t.Fatalf("kg records in file: %d, want 4", kgSeen)
+	}
+
+	dst := portabilitySeed(t)
+	res, err := ImportMemories(context.Background(), dst.DB(), data)
+	if err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if res.Inserted != 1 || res.KGInserted != 4 {
+		t.Fatalf("import: inserted=%d kg=%d, want 1/4", res.Inserted, res.KGInserted)
+	}
+
+	dkg, err := memorystore.OpenKGStore(dst.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ent, rel, obs, err := dkg.Stats(); err != nil || ent != 2 || rel != 1 || obs != 1 {
+		t.Fatalf("dst kg stats: %d/%d/%d err=%v, want 2/1/1", ent, rel, obs, err)
+	}
+	if nodes, edges, err := dkg.Graph("grace-hopper", 2); err != nil || len(nodes) != 2 || len(edges) != 1 {
+		t.Fatalf("dst graph: nodes=%d edges=%d err=%v, want 2/1", len(nodes), len(edges), err)
+	}
+
+	// Re-import is a row-level no-op everywhere (spec §5).
+	res2, err := ImportMemories(context.Background(), dst.DB(), data)
+	if err != nil {
+		t.Fatalf("re-import: %v", err)
+	}
+	if res2.Inserted != 0 || res2.KGInserted != 0 || res2.Skipped != 1 {
+		t.Fatalf("re-import: %+v, want full no-op", res2)
+	}
+
+	// Cross-machine merge: the overlapping entity collides, novel rows arrive.
+	dst2 := portabilitySeed(t)
+	d2, err := memorystore.OpenKGStore(dst2.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d2.AddEntities([]memorystore.KGEntity{
+		{Name: "grace-hopper", Type: "person"}, // overlap: collision drop
+		{Name: "alan-turing", Type: "person"},  // novel row
+	}); err != nil {
+		t.Fatal(err)
+	}
+	res3, err := ImportMemories(context.Background(), dst2.DB(), data)
+	if err != nil {
+		t.Fatalf("merge import: %v", err)
+	}
+	if res3.KGInserted != 3 {
+		t.Fatalf("merge: kg=%d, want 3 (entity collision drops)", res3.KGInserted)
+	}
+	if ent, _, _, err := d2.Stats(); err != nil || ent != 3 {
+		t.Fatalf("merge entities: %d err=%v, want 3 (grace+alan+cobol)", ent, err)
+	}
+}

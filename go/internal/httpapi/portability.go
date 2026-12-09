@@ -39,6 +39,7 @@ type ExportManifest struct {
 	Source     string `json:"source"`
 	Counts     struct {
 		Move int `json:"move"`
+		KG   int `json:"kg,omitempty"`
 	} `json:"counts"`
 	Redaction string `json:"redaction"` // "applied"
 }
@@ -59,6 +60,12 @@ type ExportRecord struct {
 	Importance float64 `json:"importance"`
 	CreatedAt  string  `json:"created_at"`
 	Origin     string  `json:"origin"` // ".memdb:<project>" | "vault"
+	// Subject carries the kg-* kinds' endpoints (additive, spec §3):
+	// kg-entity Subject=name; kg-observation Subject=entity name (Content =
+	// the observation, Category = the entity type); kg-relation Subject=from
+	// (Content=to, Category=the relation). Empty for memory rows — files
+	// written before the kinds existed are unaffected.
+	Subject string `json:"subject,omitempty"`
 }
 
 // ImportResult reports what an import did. Double import must be a no-op
@@ -66,6 +73,10 @@ type ExportRecord struct {
 type ImportResult struct {
 	Inserted int `json:"inserted"`
 	Skipped  int `json:"skipped"`
+	// KGInserted counts kg-* rows actually committed through the
+	// knowledge-graph store (additive kinds, spec §3) — separate from the
+	// vault Inserted count. Re-import reports 0 (identity-keyed no-op).
+	KGInserted int `json:"kg_inserted,omitempty"`
 	Rejected int `json:"rejected"`
 }
 
@@ -133,6 +144,18 @@ func ExportMemories(ctx context.Context, db *sql.DB, source string) ([]byte, err
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("portability export rows: %w", err)
 	}
+	moveCount := len(recs)
+	// Knowledge-graph rows ride the same file as additive kg-* kinds (spec
+	// §3): without them "what moves between machines" leaves the graph
+	// behind. Identity is the canonical tuple — content-addressed over
+	// REDACTED values (rule 1 + the derive-over-redacted invariant) — so
+	// merge stays concatenation + collision drop (spec §5): the kg_* UNIQUE
+	// keys make re-import a row-level no-op.
+	kgRecs, err := exportKGRecords(ctx, db)
+	if err != nil {
+		return nil, fmt.Errorf("portability export kg: %w", err)
+	}
+	recs = append(recs, kgRecs...)
 	sort.Slice(recs, func(i, j int) bool { return recs[i].ID < recs[j].ID })
 
 	man := ExportManifest{
@@ -141,7 +164,8 @@ func ExportMemories(ctx context.Context, db *sql.DB, source string) ([]byte, err
 		Source:     source,
 		Redaction:  "applied",
 	}
-	man.Counts.Move = len(recs)
+	man.Counts.Move = moveCount
+	man.Counts.KG = len(kgRecs)
 
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf) // Encode appends '\n' — NDJSON-native
@@ -154,6 +178,102 @@ func ExportMemories(ctx context.Context, db *sql.DB, source string) ([]byte, err
 		}
 	}
 	return buf.Bytes(), nil
+}
+
+// exportKGRecords renders the knowledge-graph tables (memorystore/kg.go) as
+// additive kg-* records. Redaction runs BEFORE id derivation (the
+// derive-over-redacted invariant) at the FULL tier — an export file is a
+// trust boundary for graph rows exactly as for memory rows. Identity strings
+// use \x1f separators so field values cannot forge a different tuple.
+// Round-trip fidelity note: TYPED entities round-trip exactly; untyped
+// references bind by name on import (the same semantic the live store uses).
+func exportKGRecords(ctx context.Context, db *sql.DB) ([]ExportRecord, error) {
+	// A vault that never used the knowledge graph has no kg_* tables — that
+	// is not an error, it is an empty graph. (Without this guard every plain
+	// memory export would fail on "no such table".)
+	var tables int
+	if err := db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='kg_entities'`).Scan(&tables); err != nil || tables == 0 {
+		return nil, nil
+	}
+	var out []ExportRecord
+
+	ents, err := db.QueryContext(ctx, `SELECT name, entity_type FROM kg_entities ORDER BY name, entity_type`)
+	if err != nil {
+		return nil, err
+	}
+	for ents.Next() {
+		var name, typ string
+		if err := ents.Scan(&name, &typ); err != nil {
+			ents.Close()
+			return nil, err
+		}
+		name, _ = RedactSecrets(name)
+		typ, _ = RedactSecrets(typ)
+		out = append(out, ExportRecord{
+			ID:       deriveMemID("kg-entity\x1f" + name + "\x1f" + typ),
+			Kind:     "kg-entity",
+			Subject:  name,
+			Category: typ,
+			Origin:   "knowledge-graph",
+		})
+	}
+	ents.Close()
+
+	obs, err := db.QueryContext(ctx, `SELECT e.name, e.entity_type, o.content
+		FROM kg_observations o JOIN kg_entities e ON e.id = o.entity_id
+		ORDER BY e.name, e.entity_type, o.content`)
+	if err != nil {
+		return nil, err
+	}
+	for obs.Next() {
+		var name, typ, content string
+		if err := obs.Scan(&name, &typ, &content); err != nil {
+			obs.Close()
+			return nil, err
+		}
+		name, _ = RedactSecrets(name)
+		typ, _ = RedactSecrets(typ)
+		content, _ = RedactSecrets(content)
+		out = append(out, ExportRecord{
+			ID:       deriveMemID("kg-observation\x1f" + name + "\x1f" + typ + "\x1f" + content),
+			Kind:     "kg-observation",
+			Subject:  name,
+			Category: typ,
+			Content:  content,
+			Origin:   "knowledge-graph",
+		})
+	}
+	obs.Close()
+
+	rels, err := db.QueryContext(ctx, `SELECT f.name, t.name, r.relation
+		FROM kg_relations r
+		JOIN kg_entities f ON f.id = r.from_id
+		JOIN kg_entities t ON t.id = r.to_id
+		ORDER BY f.name, t.name, r.relation`)
+	if err != nil {
+		return nil, err
+	}
+	for rels.Next() {
+		var from, to, typ string
+		if err := rels.Scan(&from, &to, &typ); err != nil {
+			rels.Close()
+			return nil, err
+		}
+		from, _ = RedactSecrets(from)
+		to, _ = RedactSecrets(to)
+		typ, _ = RedactSecrets(typ)
+		out = append(out, ExportRecord{
+			ID:       deriveMemID("kg-relation\x1f" + from + "\x1f" + to + "\x1f" + typ),
+			Kind:     "kg-relation",
+			Subject:  from,
+			Content:  to,
+			Category: typ,
+			Origin:   "knowledge-graph",
+		})
+	}
+	rels.Close()
+	return out, nil
 }
 
 // ImportMemories reads hn-memory-export/1 NDJSON into the vault (spec §5).
@@ -182,6 +302,7 @@ func ImportMemories(ctx context.Context, db *sql.DB, export []byte) (ImportResul
 		return res, fmt.Errorf("portability import: unknown schema %q", man.Schema)
 	}
 
+	var kgRecs []ExportRecord
 	for _, ln := range lines[1:] {
 		if len(bytes.TrimSpace(ln)) == 0 {
 			continue
@@ -195,6 +316,14 @@ func ImportMemories(ctx context.Context, db *sql.DB, export []byte) (ImportResul
 		// (strong + named) matches the export gate so round-trips are
 		// idempotent — already-redacted content is unchanged here.
 		r.Content, _ = RedactSecrets(r.Content)
+		r.Subject, _ = RedactSecrets(r.Subject) // kg endpoints ride in Subject
+		// Additive kg-* kinds (spec §3) route to the KG commit path below —
+		// identity-keyed upserts, so cross-machine merge is collision drop.
+		switch r.Kind {
+		case "kg-entity", "kg-observation", "kg-relation":
+			kgRecs = append(kgRecs, r)
+			continue
+		}
 		// Restore identity: stored id when present (round-trip parity, §6.1),
 		// else the content-derived id the file carries (§5).
 		target := r.Stored
@@ -248,6 +377,42 @@ func ImportMemories(ctx context.Context, db *sql.DB, export []byte) (ImportResul
 			return res, fmt.Errorf("portability import derived rebuild: %w", err)
 		}
 		res.Inserted++
+	}
+
+	// kg-* rows commit through the KG store (memorystore/kg.go): identity-
+	// keyed INSERT OR IGNORE, so a double import is a row-level no-op and two
+	// machines' exports concatenate without duplicates (spec §5).
+	if len(kgRecs) > 0 {
+		kg, err := memorystore.OpenKGStore(db)
+		if err != nil {
+			return res, fmt.Errorf("portability import kg: %w", err)
+		}
+		var ents []memorystore.KGEntity
+		var obs []memorystore.KGObservation
+		var rels []memorystore.KGRelation
+		for _, r := range kgRecs {
+			switch r.Kind {
+			case "kg-entity":
+				ents = append(ents, memorystore.KGEntity{Name: r.Subject, Type: r.Category})
+			case "kg-observation":
+				obs = append(obs, memorystore.KGObservation{Entity: r.Subject, Type: r.Category, Content: r.Content})
+			case "kg-relation":
+				rels = append(rels, memorystore.KGRelation{From: r.Subject, To: r.Content, Type: r.Category})
+			}
+		}
+		n1, err := kg.AddEntities(ents)
+		if err != nil {
+			return res, fmt.Errorf("portability import kg entities: %w", err)
+		}
+		n2, err := kg.AddObservations(obs)
+		if err != nil {
+			return res, fmt.Errorf("portability import kg observations: %w", err)
+		}
+		n3, err := kg.AddRelations(rels)
+		if err != nil {
+			return res, fmt.Errorf("portability import kg relations: %w", err)
+		}
+		res.KGInserted += int(n1 + n2 + n3)
 	}
 	return res, nil
 }

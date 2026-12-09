@@ -3105,3 +3105,19 @@ No stashes dropped (nondestructive policy); nothing ported (all landed).
 1. Resume the MEMORY-FIRST PIVOT (paused mid-research): portability, UPSERT+EXISTS, entities/relations, export format, retrieval quality, security review — Tier-1 notes are the backlog.
 2. Remove the temp FTS-test note from C:/Users/hyper/workspace/AngelAgent (git-tracked file!).
 3. Standing items unchanged (per-run embedder ready; C-1..C-5; green lanes).
+
+---
+
+## 2026-12-09 — Memory-chain completion + KG portability (pi lane)
+
+Arc completed this session (all pushed to `github main`):
+- **v1.0.108-109**: memory-search dedup (content-aware, `deriveMemID` FNV-1a ids) + ranking fix (word-boundary + stopword tokenizer).
+- **v1.0.110-111**: storage-bloat elimination at canonical write paths; portability secret-hygiene layer (two-tier `RedactStrongSecrets`/`RedactSecrets`, derive-over-redacted invariant — the export loop derived ids BEFORE redaction; fixed + pinned).
+- **v1.0.112**: knowledge graph persisted in the vault SQLite (`kg_entities/kg_observations/kg_relations`, content-keyed identities, `INSERT OR IGNORE` idempotence). Two bugs found in own code: upsert `LastInsertId` after an ignored insert could return a stale rowid; name-only references forked shadow entities (`resolveEntity` now binds empty type to existing names).
+- **v1.0.113**: KG rows ride `hn-memory-export/1` as additive `kg-*` kinds — the travel story is complete for memories AND the graph (this commit).
+
+### Next (supersedes the pivot list above — that pivot's code queue is EMPTY)
+1. Retrieval quality: semantic-vs-keyword blend weighting (frozen until after the AngelAgent embedder cutover, per Robert's rule).
+2. PII classes beyond credential patterns — policy input pending.
+3. TS-router dual-write of memory-search (consolidation step).
+4. Human rulings still open: Dec-13 cutover flip-or-hold (default hold; disk 8.5G vs 12G gate), admission gate open-vs-invite, Continuum repo path, GitLab quota ruling, Muse tab login.

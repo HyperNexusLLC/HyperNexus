@@ -35,6 +35,18 @@ exactly what moves, what is derived, and how two machines' memories merge.
   today it does not — that is the ingest-side TODO and the real blocker to a
   *small* portable set.
 
+### Knowledge-graph rows (added 2026-12-09)
+
+The knowledge-graph layer (`kg_entities` / `kg_observations` /
+`kg_relations`, one file with the vault) **moves** with everything else, as
+additive record kinds — `kg-entity`, `kg-observation`, `kg-relation` — in the
+same NDJSON stream. Identity is the canonical tuple (entity `name`+`type`;
+observation `entity`+`type`+`content`; relation `from`+`to`+`type`),
+content-addressed through `deriveMemID` over REDACTED values, so merge is
+concatenation + collision drop exactly like memories: the `kg_*` UNIQUE keys
+make re-import a row-level no-op. A vault that never used the graph has no
+`kg_*` tables and exports as before (an empty graph is not an error).
+
 ## 4. Export format: `hn-memory-export` NDJSON + manifest
 
 One memory per line, UTF-8, LF, sorted by id; first line is the manifest.
@@ -64,6 +76,23 @@ Rules:
    the fix. NAMED key=value shapes (`password = ...`) are export/import-
    only — they match code (`apiKey = getEnv()`), so ingest preserves them
    (observation counter only) and the trust boundaries redact.
+
+### Additive fields for kg records (2026-12-09)
+
+`ExportRecord` gains `subject` (omitempty — pre-existing files are
+unaffected):
+
+| kind | `subject` | `content` | `category` |
+|---|---|---|---|
+| `kg-entity` | entity name | — | entity type |
+| `kg-observation` | entity name | observation text | entity type |
+| `kg-relation` | `from` name | `to` name | relation type |
+
+`counts` gains `kg`; `ImportResult` gains `kg_inserted`. Old importers
+reading a new file see unknown kinds and reject those lines (loud, not
+silent); new importers read old files unchanged. Typed entities round-trip
+exactly; untyped references bind by name on import — the same semantic the
+live store uses.
 
 ## 5. Import & merge semantics
 

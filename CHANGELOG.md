@@ -5,6 +5,27 @@ All notable changes to HyperNexus will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.113] - 2026-12-09
+
+### Added
+- **Portability: the knowledge graph travels.** `hn-memory-export/1` gains
+  additive `kg-entity` / `kg-observation` / `kg-relation` record kinds with a
+  `subject` field on `ExportRecord` (`counts.kg`, `ImportResult.kg_inserted`).
+  The gap was self-inflicted — the KG layer landed after the spec, and "what
+  moves between machines" would have left the graph behind. Ids derive over
+  the canonical identity tuple with REDACTED values first (the derive-over-
+  redacted invariant), so cross-machine merge stays concatenation + collision
+  drop: the `kg_*` UNIQUE keys make re-import a row-level no-op. A vault with
+  no `kg_*` tables exports as before (guard added after the first draft broke
+  plain-memory exports on "no such table").
+
+### Tests
+- `TestPortability_RoundTrip_KnowledgeGraph` (acceptance family, 8/8 green):
+  manifest counts + content-addressed ids + subject presence; the graph
+  arrives intact (stats 2/1/1, traversal 2 nodes / 1 edge); re-import is a
+  full no-op (`KGInserted == 0`); cross-machine merge with an overlapping
+  entity drops the collision (3 of 4 rows land, 3 entities total).
+
 ## [1.0.112] - 2026-12-09
 
 ### Added
