@@ -3136,3 +3136,20 @@ Arc completed this session (all pushed to `github main`):
   Retention rule satisfied: preserved as remote-pushed historical markers.
   Submodule `lumbros.me` fetched, 0 behind, clean at a6dae87. origin/main was
   00de7be90d-behind and synced by fetch; both remotes track the same GitHub org.
+
+- **Section 2 branch duty (2026-12-09, later cycle): `fix/test-local-embed-recovered`
+  dispositioned DO-NOTE (do not merge).** Interrogated with the guardrail
+  math: 189 top-level entries / 33,252 files / 4.28M insertions, NO merge
+  base with main — it is a full multi-harness WORKSPACE snapshot (browser
+  profiles, `.claude`/`.codex`/`.cursor` harness configs, `..go_backup_old/`,
+  `.tormentnexus/skills/` dumps), not a feature branch. Product-relevant
+  delta vs main for `go/`+`apps/` is exactly ONE LINE: an import reordering
+  in `go/internal/memorystore/vector_sqlite.go` (goimports grouping noise,
+  zero semantic content). The commit message's "Go schema hardening, freebuff
+  addon, agent skills/hooks" claims resolve to `..go_backup_old/` backups and
+  skill-dump directories inside the snapshot. Merging = reintroducing the
+  deliberately-untracked cache junk class root-caused at cb63ef8eee (a
+  regression). Retention satisfied: preserved as a remote historical marker.
+  Tree-count note for the guardrail: this case shows a snapshot can PASS the
+  "half of top-level entries" check (189 vs 190) — the check must also flag
+  NO-MERGE-BASE as review-mandatory.
