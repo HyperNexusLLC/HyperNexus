@@ -9,6 +9,7 @@ import { TrafficInspector } from '@/components/TrafficInspector';
 import { trpc } from '@/utils/trpc';
 import { useMcpListTools, useMcpWorkingSet, useMcpTelemetry, useMcpPreferences } from '@/hooks/use-mcp-http';
 import { toast } from 'sonner';
+import { toArray } from '@/lib/shape-safe';
 
 type InspectorTool = {
     name: string;
@@ -79,7 +80,10 @@ function InspectorDashboardContent() {
     const searchParams = useSearchParams();
     const utils = trpc.useUtils();
     // HTTP-fallback hooks: tRPC primary, kernel HTTP secondary
-    const toolsQuery = useMcpListTools();
+    // (useMcpListTools kept mounted for hook-order stability; its payload is
+    // consumed via workingSetQuery below - underscore marks it intentionally
+    // unused to satisfy no-unused-vars.)
+    const _toolsQuery = useMcpListTools();
     const workingSetQuery = useMcpWorkingSet(4000);
     const telemetryQuery = useMcpTelemetry(4000);
     const preferencesQuery = useMcpPreferences();
@@ -188,19 +192,19 @@ function InspectorDashboardContent() {
 
     const workingSet = (workingSetQuery.data?.tools || []) as WorkingSetTool[];
     const rawTelemetry = telemetryQuery.data;
-    const telemetry = (
-        Array.isArray(rawTelemetry) 
-            ? rawTelemetry 
-            : (rawTelemetry && typeof rawTelemetry === 'object' && 'events' in rawTelemetry && Array.isArray((rawTelemetry as any).events))
-                ? (rawTelemetry as any).events
-                : []
-    ) as ToolSelectionTelemetryEvent[];
+    // Shape-safe: telemetry arrives as a bare array OR { events: [...] } /
+    // { data: [...] } envelope depending on kernel era (2026-02-08 class,
+    // see lib/shape-safe.ts). The old nested-ternary shape probe is gone.
+    const telemetry = toArray(rawTelemetry) as ToolSelectionTelemetryEvent[];
     const preferences = (preferencesQuery.data as ToolPreferences | undefined) ?? {
         importantTools: [],
         alwaysLoadedTools: [],
         autoLoadMinConfidence: 0.85,
     };
-    const dbTools = dbToolsQuery.data ?? [];
+    // Shape-safe: dbToolsQuery.data can be an envelope ({data:[...]}) on some
+    // kernel eras - the old `?? []` let a truthy envelope through and .filter
+    // crashed render (2026-02-08 class, see lib/shape-safe.ts).
+    const dbTools = toArray(dbToolsQuery.data);
     const dbAlwaysOnTools = new Set(dbTools.filter((t: any) => t.always_on).map((t: any) => t.name));
 
     const alwaysLoadedTools = new Set(preferences.alwaysLoadedTools);
@@ -416,6 +420,7 @@ function InspectorDashboardContent() {
                             <div className="divide-y divide-zinc-800/50">
                                 {filteredTools.map((tool, idx) => (
                                     <button
+                                        type="button"
                                         key={`${tool.server ?? ''}:${tool.name}:${idx}`}
                                         onClick={() => selectTool(tool)}
                                         title={`Select ${tool.name} from ${tool.server ?? 'unknown server'} for inspection`}
@@ -538,9 +543,10 @@ function InspectorDashboardContent() {
                             <CardContent className="flex-1 overflow-y-auto p-6 space-y-6">
                                 {/* Arguments Input */}
                                 <div className="space-y-2">
-                                    <label className="text-xs text-zinc-500 uppercase font-bold">Arguments (JSON)</label>
+                                    <label htmlFor="tool-args-json" className="text-xs text-zinc-500 uppercase font-bold">Arguments (JSON)</label>
                                     <div className="relative">
                                         <textarea
+                                            id="tool-args-json"
                                             value={argsJson}
                                             onChange={(e) => setArgsJson(e.target.value)}
                                             title="JSON arguments payload passed to the selected tool"
@@ -563,16 +569,16 @@ function InspectorDashboardContent() {
                                 </div>
 
                                 <div className="space-y-2">
-                                    <label className="text-xs text-zinc-500 uppercase font-bold">Schema Preview</label>
-                                    <div className="bg-zinc-950 border border-zinc-800 rounded-md p-4 font-mono text-xs text-zinc-300 overflow-auto max-h-[240px]">
+                                    <label htmlFor="tool-schema-preview" className="text-xs text-zinc-500 uppercase font-bold">Schema Preview</label>
+                                    <div id="tool-schema-preview" className="bg-zinc-950 border border-zinc-800 rounded-md p-4 font-mono text-xs text-zinc-300 overflow-auto max-h-[240px]">
                                         <pre>{JSON.stringify(selectedToolSchema ?? { type: 'object', properties: {} }, null, 2)}</pre>
                                     </div>
                                 </div>
 
                                 {/* Results Output */}
                                 <div className="space-y-2 flex-1 flex flex-col min-h-0">
-                                    <label className="text-xs text-zinc-500 uppercase font-bold">Execution Result</label>
-                                    <div className={`flex-1 bg-zinc-950 border border-zinc-800 rounded-md p-4 font-mono text-sm overflow-auto min-h-[200px] ${result?.error ? 'text-red-400 border-red-900/30' : 'text-green-400'
+                                    <label htmlFor="tool-exec-result" className="text-xs text-zinc-500 uppercase font-bold">Execution Result</label>
+                                    <div id="tool-exec-result" className={`flex-1 bg-zinc-950 border border-zinc-800 rounded-md p-4 font-mono text-sm overflow-auto min-h-[200px] ${result?.error ? 'text-red-400 border-red-900/30' : 'text-green-400'
                                         }`}>
                                         {result ? (
                                             <pre>{JSON.stringify(result, null, 2)}</pre>

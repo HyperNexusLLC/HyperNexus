@@ -13,7 +13,7 @@ import ManualPage from "./manual/view";
 import CloudOrchestratorDashboardPage from "./cloud-orchestrator/view";
 import ProviderAuthBillingMatrix from "./billing/view";
 import CommandDashboard from "./command/view";
-import CatalogDashboard from "./mcp/catalog/view";
+import { ToolSurfaceTabs } from "./mcp/tool-surface-tabs";
 // High-value views consolidated into single-page dashboard
 import { CrossSessionBusPanel } from "./cross-session-bus-panel";
 // 2026-12-07 consolidation-audit resurrection: these four components were
@@ -2323,14 +2323,15 @@ export function DashboardHomeView({
 						</span>
 					</div>
 					<div className="grid gap-6 md:grid-cols-2">
-						{/* Tool catalog: the interactive tool browser (search/filter +
-							 * inventory sync). Mounted here 2026-02-08 because the four
-							 * mcp/* views (catalog/ai-tools/always-on/inspector) were
-							 * orphaned by the middleware's route rewrite - every legacy
-							 * route landed on this section with no way to reach them
-							 * (TODO P2 route drift). Top of the grid = high-value surface. */}
+						{/* Tool surfaces: the interactive tool browser (search/filter +
+							 * inventory sync) plus the AI-tools / always-on / inspector
+							 * views, composed as one lazy tab group. Mounted here
+							 * 2026-02-08 because the four mcp/* views were orphaned by
+							 * the middleware's route rewrite - every legacy route landed
+							 * on this section with no way to reach them (TODO P2 route
+							 * drift). Top of the grid = high-value surface. */}
 						<div className="md:col-span-2">
-							<CatalogDashboard />
+							<ToolSurfaceTabs />
 						</div>
 						{/* Competitor Parity & Evidence Lock Gate */}
 						<div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4 md:col-span-2">

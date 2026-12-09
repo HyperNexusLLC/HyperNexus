@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Wrench, Power, PowerOff, Search, RefreshCw, Cpu } from "lucide-react";
+import { toArray } from "@/lib/shape-safe";
 
 interface ToolInfo {
 	name: string;
@@ -20,7 +21,7 @@ export default function AlwaysOnToolsPage() {
 		try {
 			const res = await fetch("/api/tools/list");
 			const data = await res.json();
-			setTools(data.tools ?? []);
+			setTools(toArray(data?.tools ?? data));
 		} catch {
 			// Fallback: show built-in tools from MCP server
 			setTools([
@@ -210,6 +211,7 @@ export default function AlwaysOnToolsPage() {
 					</p>
 				</div>
 				<button
+					type="button"
 					onClick={fetchTools}
 					className="flex items-center gap-2 px-3 py-2 bg-zinc-800 rounded-lg hover:bg-zinc-700 text-sm"
 				>
@@ -311,6 +313,7 @@ function ToolCard({
 			<div className="flex gap-1 shrink-0">
 				{isNativeEligible && (
 					<button
+						type="button"
 						onClick={() => onToggleNative(tool.name)}
 						className={`p-2 rounded-lg transition-colors ${
 							tool.native
@@ -327,6 +330,7 @@ function ToolCard({
 					</button>
 				)}
 				<button
+					type="button"
 					onClick={() => onToggle(tool.name)}
 					className={`p-2 rounded-lg transition-colors ${
 						tool.alwaysOn

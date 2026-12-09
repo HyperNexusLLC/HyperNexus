@@ -5,11 +5,35 @@ import Link from 'next/link';
 import { Button, Card, CardContent, CardHeader, CardTitle } from '@hypernexus/ui';
 import { Bot, CheckCircle2, Database, ExternalLink, KeyRound, Loader2, RefreshCw, Search, Server, TerminalSquare, Wrench, XCircle } from 'lucide-react';
 import { trpc } from '@/utils/trpc';
+import { toArray } from '@/lib/shape-safe';
 import { useToolsList, useMcpServersList, useApiKeysList, useProviderQuotas, useSessionList, useExpertStatus, useSessionState, useAgentMemoryStats, useShellHistory, useServerHealth } from '@/hooks/use-mcp-http';
 import { toast } from 'sonner';
 
 import { getCliHarnessCards, getProviderDirectoryCards, getStatusBadgeClasses } from './ai-tool-directory';
 import { getPortalBadgeClasses } from '../../billing/billing-portal-data';
+
+/**
+ * Single source for the verified/installed/missing tri-state badge. Was two
+ * nested-ternary chains duplicated per row type (shells + tools) - lint
+ * noNestedTernary flagged both; one helper kills the duplication and the
+ * nesting together.
+ */
+function DetectionBadge({ item }: { item: { verified?: boolean; installed?: boolean } | null | undefined }) {
+    let text = 'missing';
+    let tone: 'success' | 'warning' | 'muted' = 'muted';
+    if (item?.verified) {
+        text = 'verified';
+        tone = 'success';
+    } else if (item?.installed) {
+        text = 'detected';
+        tone = 'warning';
+    }
+    return (
+        <span className={`rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide ${getStatusBadgeClasses(tone)}`}>
+            {text}
+        </span>
+    );
+}
 
 export default function AIToolsDashboard() {
     const [query, setQuery] = useState('');
@@ -38,9 +62,18 @@ export default function AIToolsDashboard() {
         };
     const providerQuotasQuery = useProviderQuotas();
     const sessionsQuery = useSessionList();
-    const { data: tools, isLoading: loadingTools } = toolsQuery;
-    const { data: servers, isLoading: loadingServers } = serversQuery;
-    const { data: apiKeys, isLoading: loadingKeys } = apiKeysQuery;
+    const { data: toolsRaw, isLoading: loadingTools } = toolsQuery;
+    const { data: serversRaw, isLoading: loadingServers } = serversQuery;
+    const { data: apiKeysRaw, isLoading: loadingKeys } = apiKeysQuery;
+    // Shape-safe: these payloads arrive as bare arrays OR envelopes ({data:
+    // [...]} / {tools: [...]} / {servers: [...]}) depending on which backend
+    // era answered. The old `x ?? []` guards let a truthy envelope through
+    // and crashed render with "x.map is not a function" (2026-02-08 - the
+    // AI-tools tab blanked the whole dashboard through the error boundary).
+    // Normalize once here so every useMemo/JXS below can iterate safely.
+    const tools = toArray(toolsRaw);
+    const servers = toArray(serversRaw);
+    const apiKeys = toArray(apiKeysRaw);
     const { data: cliDetections, isLoading: loadingCliDetections } = cliDetectionsQuery;
     const { data: providerQuotas } = providerQuotasQuery;
     const { data: sessions } = sessionsQuery;
@@ -223,11 +256,7 @@ export default function AIToolsDashboard() {
                     <CardTitle className="text-white">Execution Environment</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                    {!executionEnvironmentData ? (
-                        <div className="rounded border border-dashed border-zinc-800 bg-zinc-950/40 p-6 text-sm text-zinc-500">
-                            Execution environment details are still loading.
-                        </div>
-                    ) : (
+                    {executionEnvironmentData ? (
                         <>
                             <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs text-zinc-300">
                                 <div className="rounded border border-zinc-800 bg-zinc-950/50 p-3">
@@ -257,9 +286,7 @@ export default function AIToolsDashboard() {
                                                 <div>
                                                     <div className="flex items-center gap-2">
                                                         <span className="text-sm font-semibold text-white">{shell.name}</span>
-                                                        <span className={`rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide ${getStatusBadgeClasses(shell.verified ? 'success' : shell.installed ? 'warning' : 'muted')}`}>
-                                                            {shell.verified ? 'verified' : shell.installed ? 'detected' : 'missing'}
-                                                        </span>
+                                                        <DetectionBadge item={shell} />
                                                         {shell.preferred ? (
                                                             <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] uppercase tracking-wide text-cyan-300">
                                                                 preferred
@@ -283,16 +310,14 @@ export default function AIToolsDashboard() {
                                                 <div>
                                                     <div className="flex items-center gap-2">
                                                         <span className="text-sm font-semibold text-white">{tool.name}</span>
-                                                        <span className={`rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide ${getStatusBadgeClasses(tool.verified ? 'success' : tool.installed ? 'warning' : 'muted')}`}>
-                                                            {tool.verified ? 'verified' : tool.installed ? 'detected' : 'missing'}
-                                                        </span>
+                                                        <DetectionBadge item={tool} />
                                                     </div>
                                                     <div className="mt-1 text-xs text-zinc-400 break-all">{tool.resolvedPath ?? 'Not detected'}</div>
                                                 </div>
                                                 <div className="text-xs text-zinc-500">{tool.version ?? '—'}</div>
                                             </div>
                                             <div className="flex flex-wrap gap-2">
-                                                {(tool.capabilities ?? []).map((capability: string) => (
+                                                {(Array.isArray(tool?.capabilities) ? tool.capabilities : []).map((capability: string) => (
                                                     <span key={capability} className="rounded-full border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-300">
                                                         {capability}
                                                     </span>
@@ -303,6 +328,10 @@ export default function AIToolsDashboard() {
                                 </div>
                             </div>
                         </>
+                    ) : (
+                        <div className="rounded border border-dashed border-zinc-800 bg-zinc-950/40 p-6 text-sm text-zinc-500">
+                            Execution environment details are still loading.
+                        </div>
                     )}
                 </CardContent>
             </Card>
@@ -421,17 +450,19 @@ export default function AIToolsDashboard() {
                     <CardTitle className="text-white">Tool List ({filteredTools.length})</CardTitle>
                 </CardHeader>
                 <CardContent>
-                    {loading ? (
+                    {loading && (
                         <div className="flex items-center justify-center p-12 text-zinc-500 gap-2">
                             <Loader2 className="h-5 w-5 animate-spin" />
                             Loading AI tools dashboard...
                         </div>
-                    ) : filteredTools.length === 0 ? (
+                    )}
+                    {!loading && filteredTools.length === 0 && (
                         <div className="text-center p-10 text-zinc-500 border border-zinc-800 border-dashed rounded-lg bg-zinc-950/40">
                             <Bot className="h-10 w-10 mx-auto mb-3 opacity-40" />
                             <p className="text-sm">No tools match your filter.</p>
                         </div>
-                    ) : (
+                    )}
+                    {!loading && filteredTools.length > 0 && (
                         <div className="space-y-2">
                             {filteredTools.map((tool: any, idx: number) => (
                                 <div
