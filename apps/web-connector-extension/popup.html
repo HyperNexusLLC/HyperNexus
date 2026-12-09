@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>HyperNexus Web Connector</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #09090b; color: #e4e4e7; width: 320px; margin: 0; padding: 14px; }
+  h1 { font-size: 14px; margin: 0 0 8px; }
+  p { font-size: 11px; color: #a1a1aa; margin: 0 0 10px; line-height: 1.5; }
+  label { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: #71717a; margin: 10px 0 4px; }
+  input { width: 100%; box-sizing: border-box; background: #18181b; border: 1px solid #27272a; border-radius: 6px; color: #fff; padding: 7px 8px; font-size: 12px; }
+  button { margin-top: 12px; width: 100%; background: #059669; border: 0; border-radius: 6px; color: #fff; padding: 8px; font-weight: 600; cursor: pointer; }
+  button.secondary { background: #27272a; color: #e4e4e7; }
+  .row { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; }
+  #status { font-size: 11px; color: #a1a1aa; margin-top: 10px; white-space: pre-wrap; word-break: break-word; }
+</style>
+</head>
+<body>
+  <h1>HyperNexus Web Connector</h1>
+  <p>Bridges this browser's web chat sessions (muse.ai first) to the local HyperNexus kernel bus, so CLI/TUI/GUI agent sessions can read history and send requests — no CDP needed.</p>
+
+  <label for="kernelUrl">Kernel URL</label>
+  <input id="kernelUrl" placeholder="http://127.0.0.1:7778" />
+
+  <label for="connectorId">Connector ID (blank = auto per thread)</label>
+  <input id="connectorId" placeholder="web-muse.ai-main" />
+
+  <label for="token">Pairing capability token (from Enclave console, scope: connector)</label>
+  <input id="token" type="password" placeholder="hn_cap_…" />
+
+  <div class="row">
+    <input id="enabled" type="checkbox" style="width:auto" checked />
+    <span>Enabled</span>
+  </div>
+
+  <button id="save">Save</button>
+  <button id="register" class="secondary">Register sessions now</button>
+  <div id="status">…</div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

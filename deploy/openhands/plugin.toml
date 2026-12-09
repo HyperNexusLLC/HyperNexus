@@ -1,0 +1,18 @@
+[plugin]
+name = "nexus"
+version = "1.0.0"
+description = "Nexus — Persistent AI memory, MCP tools, session import, RBAC"
+author = "Nexus"
+type = ["agent", "skill", "mcp", "memory", "tools"]
+
+[agent]
+entrypoint = "nexus_agent.py"
+auto_load = true
+
+[memory]
+provider = "nexus"
+auto_harvest = true
+harvest_on_session_start = true
+
+[mcp]
+servers = ["nexus"]

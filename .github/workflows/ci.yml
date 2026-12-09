@@ -1,0 +1,90 @@
+name: HyperNexus CI
+
+on:
+  push:
+    branches: [main, clean-main]
+  pull_request:
+    branches: [main, clean-main]
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Avoid NTFS issues with historical go/NUL path if reintroduced
+          clean: true
+
+      - name: Guard against go/NUL
+        shell: pwsh
+        run: |
+          if (Test-Path -LiteralPath 'go/NUL') {
+            Write-Host 'Removing dangerous go/NUL path from working tree'
+            git update-index --remove --force-remove go/NUL 2>$null
+            Remove-Item -LiteralPath 'go/NUL' -Force `
+              -ErrorAction SilentlyContinue
+          }
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25'
+          cache-dependency-path: go/go.sum
+
+      - name: Build kernel
+        working-directory: go
+        run: >-
+          go build -buildvcs=false -o ../bin/hypernexus-test.exe
+          ./cmd/nexus/
+
+      - name: Run unit tests
+        working-directory: go
+        env:
+          # Unit tests must not require live Ollama; embed falls back to
+          # simpleEmbed
+          OLLAMA_HOST: http://127.0.0.1:11434
+        run: >-
+          go test ./internal/tools/ ./internal/memorystore/
+          ./internal/repograph/ ./foundation/repomap/
+          ./internal/httpapi/ -count=1 -timeout 120s
+
+      - name: Vet
+        working-directory: go
+        run: >-
+          go vet ./internal/tools/ ./internal/memorystore/
+          ./internal/repograph/ ./foundation/repomap/
+          ./internal/httpapi/
+
+  build-supervisor:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Build supervisor
+        working-directory: packages/nexus-supervisor
+        run: |
+          npm ci
+          npx tsc
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25'
+          cache-dependency-path: go/go.sum
+
+      - name: Go vet (core packages)
+        working-directory: go
+        run: |
+          go vet ./internal/tools/...
+          go vet ./internal/memorystore/...
+          go vet ./internal/repograph/...
+          go vet ./foundation/repomap/...
+          go vet ./internal/httpapi/...

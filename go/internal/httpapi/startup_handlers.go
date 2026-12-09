@@ -1,0 +1,308 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/interop"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/memorystore"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/mesh"
+)
+
+type StartupBlockingReason struct {
+	Code   string `json:"code"`
+	Detail string `json:"detail"`
+}
+
+type StartupStatus struct {
+	Status          string                  `json:"status"`
+	Ready           bool                    `json:"ready"`
+	Uptime          int64                   `json:"uptime"`
+	Summary         string                  `json:"summary"`
+	BlockingReasons []StartupBlockingReason `json:"blockingReasons"`
+	Checks          map[string]any          `json:"checks"`
+}
+
+func (s *Server) handleStartupStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+
+	val, err := s.cachedOrFreshStartupStatus(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    val,
+	})
+}
+
+func (s *Server) buildStartupStatus(ctx context.Context) (StartupStatus, error) {
+	// Run all potentially slow operations in parallel
+	type upstreamCheck struct {
+		ready   bool
+		baseURL string
+	}
+	type meshResult struct {
+		status mesh.Status
+		err    error
+	}
+	type memoryResult struct {
+		status memorystore.StoreStatus
+		err    error
+	}
+
+	upstreamCh := make(chan upstreamCheck, 1)
+	supervisorCh := make(chan upstreamCheck, 1)
+	meshCh := make(chan meshResult, 1)
+	memoryCh := make(chan memoryResult, 1)
+
+	go func() {
+		r, b := s.checkUpstreamProcedure(ctx, "health", nil)
+		upstreamCh <- upstreamCheck{ready: r, baseURL: b}
+	}()
+	go func() {
+		r, b := s.checkUpstreamProcedure(ctx, "session.list", nil)
+		supervisorCh <- upstreamCheck{ready: r, baseURL: b}
+	}()
+	go func() {
+		s, err := s.mesh.Status(ctx)
+		meshCh <- meshResult{status: s, err: err}
+	}()
+	go func() {
+		s, err := memorystore.ReadStatus(s.cfg.WorkspaceRoot)
+		memoryCh <- memoryResult{status: s, err: err}
+	}()
+
+	// Collect results (all run in parallel, total time = slowest)
+	upstreamResult := <-upstreamCh
+	supervisorResult := <-supervisorCh
+	meshRes := <-meshCh
+	memoryRes := <-memoryCh
+
+	upstreamReady, upstreamBase := upstreamResult.ready, upstreamResult.baseURL
+	supervisorReady, supervisorBase := supervisorResult.ready, supervisorResult.baseURL
+
+	if meshRes.err != nil {
+		return StartupStatus{}, meshRes.err
+	}
+	if memoryRes.err != nil {
+		return StartupStatus{}, memoryRes.err
+	}
+
+	configStatus := config.Snapshot(s.cfg)
+	meshStatus := meshRes.status
+	memoryStatus := memoryRes.status
+	importedStats := s.importedSessionMaintenanceStats(ctx)
+
+	blockingReasons := make([]StartupBlockingReason, 0, 4)
+	if !configStatus.WorkspaceRoot.Exists {
+		blockingReasons = append(blockingReasons, StartupBlockingReason{
+			Code:   "workspace_root_missing",
+			Detail: "Workspace root is not available to the TN Kernel.",
+		})
+	}
+	if !configStatus.ConfigDir.Exists {
+		blockingReasons = append(blockingReasons, StartupBlockingReason{
+			Code:   "go_config_dir_missing",
+			Detail: "TN Kernel config directory has not been created yet.",
+		})
+	}
+	if !memoryStatus.Exists {
+		blockingReasons = append(blockingReasons, StartupBlockingReason{
+			Code:   "memory_store_not_ready",
+			Detail: "Sectioned memory store is not available yet.",
+		})
+	}
+
+
+	summary := "All Go startup checks passed."
+	if len(blockingReasons) > 0 {
+		summary = "Startup pending: "
+		for i, reason := range blockingReasons {
+			if i > 0 {
+				summary += " "
+			}
+			summary += reason.Detail
+		}
+	}
+
+	// Dashboard-compatible check sections (DashboardStartupStatus shape).
+	mcpAggregator := map[string]any{
+		"ready":            false,
+		"serverCount":      0,
+		"connectedCount":   0,
+		"persistedServerCount": 0,
+		"persistedToolCount":   0,
+		"inventoryReady":   false,
+	}
+	if view, viewErr := s.localMCPInventoryView(); viewErr == nil && view.Inventory != nil {
+		serverCount := len(view.Inventory.Servers)
+		toolCount := len(view.Inventory.Tools)
+		mcpAggregator["ready"] = true
+		mcpAggregator["serverCount"] = serverCount
+		mcpAggregator["persistedServerCount"] = serverCount
+		mcpAggregator["persistedToolCount"] = toolCount
+		mcpAggregator["advertisedServerCount"] = serverCount
+		mcpAggregator["advertisedToolCount"] = toolCount
+		mcpAggregator["inventoryReady"] = true
+		mcpAggregator["inventorySource"] = view.InventorySource
+	}
+
+	sessionList := s.supervisorManager.ListSessions()
+	sessionSupervisor := map[string]any{
+		"ready":        supervisorReady,
+		"sessionCount": len(sessionList),
+	}
+
+	extensionBridge := map[string]any{
+		"ready":                true,
+		"acceptingConnections": true,
+		"clientCount":          0,
+		"hasConnectedClients":  false,
+	}
+
+	executionEnvironment := map[string]any{
+		"ready":                false,
+		"shellCount":           0,
+		"verifiedShellCount":   0,
+		"toolCount":            0,
+		"verifiedToolCount":    0,
+		"harnessCount":         0,
+		"verifiedHarnessCount": 0,
+		"supportsPowerShell":   false,
+		"supportsPosixShell":   false,
+	}
+	if execData, execErr := s.localExecutionEnvironment(ctx); execErr == nil {
+		if summary, ok := execData["summary"].(map[string]any); ok {
+			executionEnvironment["ready"] = summary["ready"]
+			executionEnvironment["preferredShellId"] = summary["preferredShellId"]
+			executionEnvironment["preferredShellLabel"] = summary["preferredShellLabel"]
+			executionEnvironment["shellCount"] = summary["shellCount"]
+			executionEnvironment["verifiedShellCount"] = summary["verifiedShellCount"]
+			executionEnvironment["toolCount"] = summary["toolCount"]
+			executionEnvironment["verifiedToolCount"] = summary["verifiedToolCount"]
+			executionEnvironment["harnessCount"] = summary["harnessCount"]
+			executionEnvironment["verifiedHarnessCount"] = summary["verifiedHarnessCount"]
+			executionEnvironment["supportsPowerShell"] = summary["supportsPowerShell"]
+			executionEnvironment["supportsPosixShell"] = summary["supportsPosixShell"]
+			executionEnvironment["notes"] = summary["notes"]
+		}
+	}
+
+	return StartupStatus{
+		Status:          "running",
+		Ready:           len(blockingReasons) == 0,
+		Uptime:          time.Since(s.startedAt).Milliseconds(),
+		Summary:         summary,
+		BlockingReasons: blockingReasons,
+		Checks: map[string]any{
+			"config": map[string]any{
+				"workspaceRootAvailable": configStatus.WorkspaceRoot.Exists,
+				"goConfigDirAvailable":   configStatus.ConfigDir.Exists,
+				"mainConfigDirAvailable": configStatus.MainConfigDir.Exists,
+				"repoConfigAvailable":    configStatus.HyperNexusConfigFile.Exists,
+				"mcpConfigAvailable":     configStatus.MCPConfigFile.Exists,
+			},
+			"memory": map[string]any{
+				"ready":                   memoryStatus.Exists,
+				"initialized":             memoryStatus.Exists,
+				"agentMemory":             memoryStatus.Exists,
+				"storePath":               memoryStatus.StorePath,
+				"totalEntries":            memoryStatus.TotalEntries,
+				"presentDefaultSections":  memoryStatus.PresentDefaultSectionCount,
+				"expectedDefaultSections": memoryStatus.DefaultSectionCount,
+				"missingSections":         memoryStatus.MissingSections,
+			},
+			"mainControlPlane": map[string]any{
+				"ready":   upstreamReady,
+				"baseUrl": upstreamBase,
+			},
+			"sessionSupervisorBridge": map[string]any{
+				"ready":   supervisorReady,
+				"baseUrl": supervisorBase,
+			},
+			"mesh": map[string]any{
+				"nodeId":     meshStatus.NodeID,
+				"peersCount": meshStatus.PeersCount,
+			},
+			"importedSessions": map[string]any{
+				"totalSessions":                importedStats.TotalSessions,
+				"inlineTranscriptCount":        importedStats.InlineTranscriptCount,
+				"archivedTranscriptCount":      importedStats.ArchivedTranscriptCount,
+				"missingRetentionSummaryCount": importedStats.MissingRetentionSummaryCount,
+			},
+			// Dashboard-compatible sections
+			"mcpAggregator":       mcpAggregator,
+			"sessionSupervisor":   sessionSupervisor,
+			"extensionBridge":     extensionBridge,
+			"executionEnvironment": executionEnvironment,
+			"configSync": map[string]any{
+				"ready":  true,
+				"status": nil,
+			},
+		},
+	}, nil
+}
+
+func (s *Server) importedSessionMaintenanceStats(ctx context.Context) ImportedSessionMaintenanceStats {
+	// Fastest path: check archive cache first (0ms RAM hit once warm; avoids scanning filesystem)
+	if s.cacheService != nil {
+		if cached, ok := s.cacheService.Get("imported:archive:records"); ok {
+			if typed, ok := cached.([]ImportedSessionRecord); ok && len(typed) > 0 {
+				return archivedImportedSessionMaintenanceStats(typed)
+			}
+		}
+	}
+	// Fast path: use cached import scan results instead of calling TS core
+	candidates, cacheErr := s.scanValidatedImportSources()
+	if cacheErr == nil && len(candidates) > 0 {
+		if s.cacheService != nil {
+			if cached, ok := s.cacheService.Get("imported:archive:records"); ok {
+				if typed, ok := cached.([]ImportedSessionRecord); ok && len(typed) > 0 {
+					return archivedImportedSessionMaintenanceStats(typed)
+				}
+			}
+		}
+		// Return quick estimate from import cache while archive loads in background
+		stats := ImportedSessionMaintenanceStats{
+			TotalSessions:                len(candidates),
+			InlineTranscriptCount:        0,
+			ArchivedTranscriptCount:      0,
+			MissingRetentionSummaryCount: 0,
+		}
+		// Kick off singleflight background archive load to populate cache for next call
+		go func() {
+			_, _ = s.loadArchivedImportedSessionRecords()
+		}()
+		return stats
+	}
+	// Slow path: try upstream
+	var stats ImportedSessionMaintenanceStats
+	if _, err := s.callUpstreamJSON(ctx, "session.importedMaintenanceStats", nil, &stats); err == nil {
+		return stats
+	}
+	// Ensure .hypernexus/imported_sessions exists
+	_ = os.MkdirAll(filepath.Join(s.cfg.WorkspaceRoot, ".hypernexus", "imported_sessions"), 0755)
+	return ImportedSessionMaintenanceStats{}
+}
+
+func (s *Server) checkUpstreamProcedure(ctx context.Context, procedure string, payload any) (bool, string) {
+	checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+
+	result, err := interop.CallTRPCProcedure(checkCtx, s.cfg.MainLockPath(), procedure, payload)
+	if err != nil {
+		return false, ""
+	}
+
+	return true, result.BaseURL
+}

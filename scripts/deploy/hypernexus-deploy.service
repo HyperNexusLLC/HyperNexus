@@ -1,0 +1,24 @@
+# HyperNexus pull-based deploy — oneshot runner.
+# Installed alongside hypernexus-deploy.timer (see docs/ops/PULL_DEPLOY.md).
+#
+# Runs as root only because systemctl restart of the two services requires it;
+# the script itself is idempotent, single-instance (flock), and refuses dirty
+# trees. Nice=10 + best-effort IO: heavy builds must not stall interactive work
+# (PRINCIPLE DIRECTIVE throttle requirement).
+[Unit]
+Description=HyperNexus pull-based deploy (git pull, build, health gate, auto-rollback)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/tormentnexus/scripts/deploy/pull-deploy.sh
+WorkingDirectory=/opt/tormentnexus
+Nice=10
+IOSchedulingClass=best-effort
+TimeoutStartSec=1800
+# Environment overrides (uncomment and set at install time if paths differ):
+# Environment=ARTIFACTS=/opt/tormentnexus/kernel /opt/tormentnexus/apps/web/.next/standalone
+# Environment=BUILD_CMD=node scripts/build_all.mjs
+StandardOutput=journal
+StandardError=journal

@@ -1,0 +1,75 @@
+{
+  "version": 5,
+  "conversationOrder": [
+    "conv_byqho6g1a",
+    "conv_w6h1s5cl6",
+    "conv_emadauifc",
+    "conv_exk264jib",
+    "conv_fkrl5v0t1",
+    "conv_d0rfc5zfv",
+    "conv_nae92asfv",
+    "conv_jgtimtido",
+    "conv_os160w7qd",
+    "conv_4l12zfh95",
+    "conv_7h48jdr8s",
+    "conv_cizc0hdbn",
+    "conv_g5gy59est",
+    "conv_v0adrzzu7",
+    "conv_ipl6zlc4x",
+    "conv_k6m1bmvqi",
+    "conv_ds7ur8puk",
+    "conv_wm8uy2in3",
+    "conv_5sqkl41ta"
+  ],
+  "activeConversationId": "",
+  "messageHistory": [],
+  "windowStates": {
+    "main": {
+      "x": 263,
+      "y": 53,
+      "width": 1520,
+      "height": 900,
+      "hasPos": true,
+      "maximised": true,
+      "fullscreen": false
+    }
+  },
+  "boards": {
+    "main": {
+      "id": "main",
+      "seeded": true,
+      "pins": [
+        {
+          "id": "pin_mx3md963_0vnp3esp",
+          "type": "plan",
+          "config": {},
+          "addedAt": "2026-11-30T18:46:35Z"
+        },
+        {
+          "id": "pin_mx3md963_xpfkae7e",
+          "type": "todo",
+          "config": {},
+          "addedAt": "2026-11-30T18:46:35Z"
+        },
+        {
+          "id": "pin_mx3md963_xzwuu8tw",
+          "type": "git",
+          "config": {},
+          "addedAt": "2026-11-30T18:46:35Z"
+        },
+        {
+          "id": "pin_mx3md963_v1utl6j5",
+          "type": "tasks",
+          "config": {},
+          "addedAt": "2026-11-30T18:46:35Z"
+        },
+        {
+          "id": "pin_mx3md963_m1l0qrno",
+          "type": "memory",
+          "config": {},
+          "addedAt": "2026-11-30T18:46:35Z"
+        }
+      ]
+    }
+  }
+}

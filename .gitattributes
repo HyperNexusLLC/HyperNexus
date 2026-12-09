@@ -1,0 +1,25 @@
+=======
+# Git LFS — only track large binary DB files (>10MB)
+# Explicit large DB files (root repo only)
+
+# Submodule DB files are handled by their own .gitattributes — exclude from root
+/bobbybookmarks/*.db !filter !diff !merge
+/bobbybookmarks/*.db-shm !filter !diff !merge
+/marketing_agent/**/*.db !filter !diff !merge
+/marketing_agent/**/*.db-shm !filter !diff !merge
+/go/bobbybookmarks/*.db !filter !diff !merge
+/go/bobbybookmarks/*.db-shm !filter !diff !merge
+
+# Catch-all for remaining .db files in root (mostly small DBs)
+
+*.sh text eol=lf
+*.mjs text eol=lf
+# Git LFS for large runtime DBs (adopted v1.0.58; files stay untracked until a
+# quiesced snapshot is staged - run PRAGMA wal_checkpoint(TRUNCATE) first and
+# never stage the -wal/-shm sidecars). Root catalog.db/hypernexus.db predate
+# this and remain regular tracked files.
+
+# YAML configs: keep LF on every platform (yamllint expects LF line endings,
+# not CRLF; pins eol so autocrlf checkouts cannot re-trip the linter).
+*.yml text eol=lf
+*.yaml text eol=lf

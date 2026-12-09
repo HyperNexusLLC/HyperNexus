@@ -1,0 +1,1 @@
+// @hypernexus/tsconfig stub
