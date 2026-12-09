@@ -83,6 +83,9 @@ Synthesize the best points. Be direct and directive. Do not mention "The Council
 }
 
 export async function runConference(params: DebateParams) {
+  // Destructure from params — these previously leaked to window.history and
+  // an undefined `participants` binding (TS2304 + TS2740 from the splice).
+  const { participants, history } = params;
 
   // 1. Collect Opinions
   const opinions = [];

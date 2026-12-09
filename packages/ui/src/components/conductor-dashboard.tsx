@@ -233,7 +233,10 @@ export function ConductorDashboard() {
   const [selectedRole, setSelectedRole] = useState<TaskRole>('developer');
   const [frontendPort, setFrontendPort] = useState('3000');
   const [backendPort, setBackendPort] = useState('4300');
-  const [backendPort, setBackendPort] = useState('3001');
+  // Merge 761c4fd243 kept both eras of this state line (plus the JSX
+  // placeholder below); dropped the stale '3001' variant — the CHANGELOG
+  // records 3001 as a decommissioned TS control-plane port, 4300 is the
+  // documented sidecar port (docs/ARCHITECTURE.md).
   const [isStartingTask, setIsStartingTask] = useState(false);
 
   const handleStartTask = async () => {
@@ -487,7 +490,6 @@ export function ConductorDashboard() {
                         value={backendPort}
                         onChange={(e) => setBackendPort(e.target.value)}
                         placeholder="4300"
-                        placeholder="3001"
                         className="bg-black/40 border-white/10 text-white"
                       />
                     </div>

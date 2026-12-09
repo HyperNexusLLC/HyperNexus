@@ -5,13 +5,13 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("build branding", () => {
 	it.each([
-		["hypernexus", "HyperNexus"],
-		["tormentnexus", "TormentNexus"],
-	])("selects the %s labels", async (slug, name) => {
+		["hypernexus", "HyperNexus", "HN"],
+		["tormentnexus", "TormentNexus", "TN"],
+	])("selects the %s labels", async (slug, name, mono) => {
 		vi.resetModules();
 		vi.stubEnv("NEXT_PUBLIC_HN_EDITION", slug);
 		const { productBrand } = await import("./product-brand");
-		expect(productBrand).toEqual({ name, slug });
+		expect(productBrand).toEqual({ name, slug, mono });
 	});
 
 	it("prefers Nexus settings while still reading older variables", () => {

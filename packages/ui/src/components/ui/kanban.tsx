@@ -271,6 +271,9 @@ export const KanbanProvider = <
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
+    // The merge-splice dropped this destructuring; handleDragOver keeps its
+    // own, but this handler referenced bare active/over (TS2304 x4).
+    const { active, over } = event;
     setActiveCardId(null);
     onDragEnd?.(event);
 
@@ -292,14 +295,19 @@ export const KanbanProvider = <
       return `Picked up the card "${name}" from the "${column}" column`;
     },
     onDragOver({ active, over }) {
+      // Resolve the card name from active (was a bare `name` that leaked to
+      // window.name — screen readers announced an empty card label).
+      const { name } = data.find((item) => item.id === active.id) ?? {};
       const newColumn = columns.find((column) => column.id === over?.id)?.name;
       return `Dragged the card "${name}" over the "${newColumn}" column`;
     },
     onDragEnd({ active, over }) {
+      const { name } = data.find((item) => item.id === active.id) ?? {};
       const newColumn = columns.find((column) => column.id === over?.id)?.name;
       return `Dropped the card "${name}" into the "${newColumn}" column`;
     },
     onDragCancel({ active }) {
+      const { name } = data.find((item) => item.id === active.id) ?? {};
       return `Cancelled dragging the card "${name}"`;
     },
   };

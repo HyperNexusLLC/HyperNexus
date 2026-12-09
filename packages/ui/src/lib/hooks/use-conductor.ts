@@ -207,6 +207,10 @@ export function useConductor(): UseConductorReturn {
     setVibeKanbanLoading(true);
     setVibeKanbanError(null);
     try {
+      // The splice had lost the stop API call and leaked `status` to the
+      // window.status string global (TS2345). Restore the call and set the
+      // API's returned status, matching startVibeKanbanInstance's pattern.
+      const status = await stopVibeKanban();
       setVibeKanbanStatus(status);
     } catch (error) {
       setVibeKanbanError(error instanceof Error ? error.message : 'Failed to stop VibeKanban');

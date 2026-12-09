@@ -340,6 +340,9 @@ export function useHardware(): UseHardwareReturn {
   const stopMiningOperation = useCallback(async () => {
     setMiningLoading(true);
     try {
+      // Same splice damage as use-conductor: the stop call was lost and
+      // `status` leaked to window.status. Restore the API call.
+      const status = await stopMining();
       setMiningStatus(status);
     } catch (error) {
       setMiningError(error instanceof Error ? error.message : 'Failed to stop mining');
