@@ -56,7 +56,14 @@ const (
 	// upstreamBreakerCooldownMS: how long a failed upstream phase keeps the
 	// circuit OPEN (see callUpstreamJSON). While open, fallback-capable reads
 	// skip the dial probe entirely and go straight to the local fallback.
-	upstreamBreakerCooldownMS = 15000
+	// Tuned 15s -> 5min after measurement (2026-02-08): the multi-candidate
+	// dial probe against the dead sidecar ports costs ~2s, so a 15s cooldown
+	// levied that tax on the first request of every 15s window — and the
+	// dashboard's tRPC mega-batch inherits its slowest member, dragging every
+	// panel behind it. 5min makes the tax once per window instead of four;
+	// the cooldown expiry is still the half-open probe (one attempt,
+	// re-opens on failure), so upstream recovery latency stays bounded at 5min.
+	upstreamBreakerCooldownMS = 300000
 )
 
 // cachedLocalSessionBootstrap memoizes the local fallback bootstrap per

@@ -5,6 +5,19 @@ All notable changes to HyperNexus will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.115] - 2026-02-08
+
+### Fixed
+- **The mega-batch latency tax: upstream breaker cooldown tuned 15s -> 5min.**
+  Measured the dashboard's 30-procedure tRPC mega-batch: it inherits its
+  slowest member, and `directorConfig.get` cost 2.05s every 15-second window
+  — it re-paid the multi-candidate dial probe against the dead sidecar ports
+  the moment the breaker cooled down, dragging every panel behind it. The
+  breaker now holds 5 minutes: one probe per window instead of twenty. The
+  cooldown expiry remains the half-open probe (one attempt, re-opens on
+  failure), so upstream recovery latency stays bounded. Verified live:
+  probe ~1.8s once, then 0.02-0.28s sustained.
+
 ## [1.0.114] - 2026-02-08
 
 ### Fixed
