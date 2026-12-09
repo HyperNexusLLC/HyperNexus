@@ -369,3 +369,10 @@ Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
       DialogDescription on the memory-search surface (Radix/shadcn a11y console
       error + warning). Locate the dialog component and add the title/description
       (or the aria-hidden variant). Details: docs/e2e/LOCAL-AUDIT-2026-12-08.md.
+
+- [ ] P1 (2026-12-08, packages/ui type debt after the tsconfig alias fix):
+      8 real type errors surfaced from under the 150-import wall —
+      kanban.tsx(277-283) undefined `active`/`over` (lost dnd-kit handler
+      params, likely merge-splice remnant), debate.ts(89) undefined
+      `participants` + (89) History type mismatch, use-conductor.ts(210) +
+      use-hardware.ts(343) string-vs-enum SetStateAction mismatches.
