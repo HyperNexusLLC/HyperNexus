@@ -401,3 +401,14 @@ Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
       main/utils/pricing (its own test exists!), plus the
       @testing-library/react dev dep for renderer tests. Same treatment:
       reconstruct from call sites or declare the sub-project archived.
+
+- [ ] P2 (2026-12-08, maestro renderer-layer lost modules): implementing the
+      main-process family exposed the renderer layer — 7+ services have tests
+      but never-committed implementations: renderer/services/contextSummarizer,
+      inlineWizardConversation, inlineWizardDocumentGeneration,
+      wizardIntentParser, renderer/utils/contextExtractor, contextUsage,
+      existingDocsDetector (+ group-chat/group-chat-log still absent). Each
+      test file is its own spec — same reconstruct-from-test method as
+      pricing.ts (which now passes 8/8). Systematic pattern: agents/maestro
+      is a test-first codebase whose implementation layer was largely never
+      committed.
