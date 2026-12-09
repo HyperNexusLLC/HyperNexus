@@ -3892,6 +3892,16 @@ export function DashboardHomeView({
 							<button
 								onClick={() => void saveSettingsConfig()}
 								disabled={settingsLoading || configJson.trim().length === 0}
+								// §3A zero-ambiguity: a disabled control must say why it is
+								// disabled and how to enable it, not just grey out.
+								title={
+									settingsLoading
+										? "Saving… this re-enables when the current save finishes."
+										: configJson.trim().length === 0
+											? "Enter a JSON configuration in the editor above first — it is empty."
+											: "Write the JSON configuration above to the server."
+								}
+								aria-describedby="save-config-hint"
 								className="rounded bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500 transition disabled:opacity-50"
 							>
 								Save configuration
@@ -4234,6 +4244,8 @@ export function DashboardHomeView({
 									<>
 										<button
 											disabled
+											title="No workflows to select. Save a custom workflow and it will appear in this list."
+											aria-describedby="no-workflows-hint"
 											className="w-full text-left p-2.5 rounded text-xs transition-colors flex items-center justify-between border border-slate-800 bg-zinc-950/60 text-slate-500 opacity-60 cursor-not-allowed"
 										>
 											<span>No workflows available</span>
@@ -4241,7 +4253,7 @@ export function DashboardHomeView({
 												empty
 											</span>
 										</button>
-										<div className="text-[10px] text-slate-500 italic text-center py-2">
+										<div id="no-workflows-hint" className="text-[10px] text-slate-500 italic text-center py-2">
 											No other custom workflows saved.
 										</div>
 									</>
@@ -4269,6 +4281,14 @@ export function DashboardHomeView({
 										disabled={
 											!selectedWorkflowId || startWorkflowMutation.isPending
 										}
+										title={
+											startWorkflowMutation.isPending
+												? "A workflow is already starting — wait for it to finish."
+												: !selectedWorkflowId
+													? "Select a workflow from the list on the left first."
+													: "Run the selected workflow now."
+										}
+										aria-describedby="run-workflow-hint"
 										className="bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs px-3.5 py-1 rounded transition-colors disabled:opacity-50"
 									>
 										{startWorkflowMutation.isPending

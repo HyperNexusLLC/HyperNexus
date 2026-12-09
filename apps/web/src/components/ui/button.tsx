@@ -4,7 +4,12 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-    "inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
+    // §3A: disabled:pointer-events-none is the stock shadcn value and it is
+    // wrong for us — it blocks the hover that would show a tooltip explaining
+    // WHY the control is disabled. The native `disabled` attribute already
+    // prevents clicks and keyboard activation, so we re-enable pointer events
+    // purely to make the reason hoverable.
+    "inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-auto disabled:opacity-50",
     {
         variants: {
             variant: {
@@ -36,17 +41,59 @@ export interface ButtonProps
     extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
     asChild?: boolean
+    /**
+     * Why this control is disabled and how to enable it.
+     *
+     * Rendered as a hover tooltip AND as sr-only text, because a tooltip
+     * alone is invisible to screen-reader users. Only attached while the
+     * button is actually disabled — a reason on an enabled button is noise.
+     */
+    disabledReason?: string
 }
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-    ({ className, variant, size, asChild = false, ...props }, ref) => {
+    (
+        {
+            className,
+            variant,
+            size,
+            asChild = false,
+            disabledReason,
+            disabled,
+            children,
+            title,
+            "aria-describedby": describedBy,
+            ...props
+        },
+        ref
+    ) => {
+        // Hook must run unconditionally; the id is only used when needed.
+        const autoId = React.useId()
+        const active = Boolean(disabled && disabledReason)
+        const reasonId = active ? `btn-reason-${autoId}` : undefined
+
         const Comp = asChild ? Slot : "button"
+
         return (
             <Comp
                 className={cn(buttonVariants({ variant, size, className }))}
                 ref={ref}
+                disabled={disabled}
+                title={active ? disabledReason : title}
+                // Join id refs with a space. Do NOT use cn() here — it is a
+                // class-name merger and tailwind-merge will mangle bare ids.
+                aria-describedby={[reasonId, describedBy].filter(Boolean).join(" ") || undefined}
                 {...props}
-            />
+            >
+                {children}
+                {/* asChild delegates its single child to the Slot, so adding a
+                    sibling here would corrupt the rendered element. */}
+                {active && !asChild ? (
+                    <span id={reasonId} className="sr-only">
+                        {disabledReason}
+                    </span>
+                ) : null}
+            </Comp>
         )
     }
 )
