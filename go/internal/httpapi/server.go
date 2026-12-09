@@ -2136,6 +2136,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/knowledge/graph", s.handleKnowledgeGraph)
 	s.mux.HandleFunc("/api/knowledge/stats", s.handleKnowledgeStats)
 	s.mux.HandleFunc("/api/knowledge/ingest", s.handleKnowledgeIngest)
+	s.mux.HandleFunc("/api/knowledge/append", s.handleKnowledgeAppend)
 	s.mux.HandleFunc("/api/knowledge/resources", s.handleKnowledgeResources)
 	s.mux.HandleFunc("/api/rag/file", s.handleRAGIngestFile)
 	s.mux.HandleFunc("/api/rag/text", s.handleRAGIngestText)
@@ -2749,6 +2750,7 @@ func (s *Server) handleAPIIndex(w http.ResponseWriter, _ *http.Request) {
 				{Path: "/api/knowledge/graph", Category: "knowledge", Description: "Read the knowledge graph through the TypeScript knowledge router, with an explicit empty-graph fallback when graph data is unavailable."},
 				{Path: "/api/knowledge/stats", Category: "knowledge", Description: "Read knowledge stats through the TypeScript knowledge router, with a local Go memory-context fallback when the router is unavailable."},
 				{Path: "/api/knowledge/ingest", Category: "knowledge", Description: "Ingest a knowledge URL through the TypeScript knowledge router."},
+			{Path: "/api/knowledge/append", Category: "knowledge", Description: "Commit entities/observations/relations to the local persisted knowledge graph (memorystore/kg.go). Idempotent by content identity; content passes the ingest redaction gate. The /api/knowledge/graph fallback serves from this store."},
 				{Path: "/api/knowledge/resources", Category: "knowledge", Description: "Read knowledge resources through the TypeScript knowledge router, with a local Go resources.json fallback when the router is unavailable."},
 				{Path: "/api/rag/file", Category: "knowledge", Description: "Ingest a file into RAG through the TypeScript RAG router."},
 				{Path: "/api/rag/text", Category: "knowledge", Description: "Ingest text into RAG through the TypeScript RAG router."},
@@ -12207,6 +12209,30 @@ func (s *Server) handleKnowledgeGraph(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Local fallback: serve the persisted knowledge graph (memorystore/kg.go
+	// — the TODO (c) entities/relations layer) instead of an empty one. An
+	// empty store keeps the historical "unavailable" response: the contract
+	// TestKnowledgeGraphFallsBackToEmptyGraph pins.
+	q := strings.TrimSpace(r.URL.Query().Get("query"))
+	d := 0
+	if ds := strings.TrimSpace(r.URL.Query().Get("depth")); ds != "" {
+		if parsed, err := strconv.Atoi(ds); err == nil {
+			d = parsed
+		}
+	}
+	if nodes, edges, err := s.localKnowledgeGraph(q, d); err == nil && (len(nodes) > 0 || len(edges) > 0) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": true,
+			"data":    map[string]any{"nodes": nodes, "edges": edges},
+			"bridge": map[string]any{
+				"fallback":  "go-local-knowledge",
+				"procedure": "knowledge.getGraph",
+				"reason":    "upstream unavailable; serving the local persisted knowledge graph",
+			},
+		})
+		return
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data": map[string]any{
@@ -12243,6 +12269,68 @@ func (s *Server) handleKnowledgeStats(w http.ResponseWriter, r *http.Request) {
 			"fallback":  "go-local-knowledge",
 			"procedure": "knowledge.getStats",
 			"reason":    "upstream unavailable; using local memory context count for knowledge stats",
+		},
+	})
+}
+
+// handleKnowledgeAppend is the local COMMIT PATH for the knowledge graph
+// (TODO (c)): structured batch writes of entities/observations/relations to
+// the persisted store (memorystore/kg.go). Idempotent by content identity
+// (UNIQUE + INSERT OR IGNORE), content passes the ingest redaction gate.
+// Unlike handleKnowledgeIngest (URL ingestion through the TS router), this
+// route always writes locally — it is the durable layer the graph fallback
+// serves from.
+func (s *Server) handleKnowledgeAppend(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "use POST"})
+		return
+	}
+	var req struct {
+		Entities     []memorystore.KGEntity      `json:"entities"`
+		Observations []memorystore.KGObservation `json:"observations"`
+		Relations    []memorystore.KGRelation    `json:"relations"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	if len(req.Entities)+len(req.Observations)+len(req.Relations) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "nothing to commit: provide entities, observations, or relations"})
+		return
+	}
+	if s.memoryManager == nil || s.memoryManager.DB() == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": "vault db not open"})
+		return
+	}
+	kg, err := memorystore.OpenKGStore(s.memoryManager.DB())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	e, err := kg.AddEntities(req.Entities)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	o, err := kg.AddObservations(req.Observations)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	rel, err := kg.AddRelations(req.Relations)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": map[string]any{
+			"entitiesAdded": e, "observationsAdded": o, "relationsAdded": rel,
+		},
+		"bridge": map[string]any{
+			"fallback":  "go-local-knowledge",
+			"procedure": "knowledge.append",
+			"reason":    "local persisted knowledge graph commit path",
 		},
 	})
 }
@@ -13572,12 +13660,38 @@ func localSubmoduleCapabilities(workspaceRoot string, submodulePath string) map[
 	return result
 }
 
+// localKnowledgeGraph reads the persisted knowledge graph (memorystore/kg.go)
+// — the /api/knowledge/graph fallback source when the TS knowledge router is
+// unavailable.
+func (s *Server) localKnowledgeGraph(query string, depth int) ([]memorystore.KGNode, []memorystore.KGEdge, error) {
+	if s.memoryManager == nil || s.memoryManager.DB() == nil {
+		return nil, nil, fmt.Errorf("vault db not open")
+	}
+	kg, err := memorystore.OpenKGStore(s.memoryManager.DB())
+	if err != nil {
+		return nil, nil, err
+	}
+	return kg.Graph(query, depth)
+}
+
 func (s *Server) localKnowledgeStats() map[string]any {
 	contexts, err := s.localMemoryContexts()
-	if err != nil {
-		return map[string]any{"count": 0}
+	out := map[string]any{"count": 0}
+	if err == nil {
+		out["count"] = len(contexts)
 	}
-	return map[string]any{"count": len(contexts)}
+	// Enrich with the persisted knowledge graph counts (kg.go) so stats stop
+	// reporting zero when the graph exists but the TS router is down.
+	if s.memoryManager != nil && s.memoryManager.DB() != nil {
+		if kg, err := memorystore.OpenKGStore(s.memoryManager.DB()); err == nil {
+			if e, rel, o, err := kg.Stats(); err == nil {
+				out["entities"] = e
+				out["relations"] = rel
+				out["observations"] = o
+			}
+		}
+	}
+	return out
 }
 
 func localKnowledgeResources(workspaceRoot string) any {

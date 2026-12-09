@@ -5,6 +5,30 @@ All notable changes to HyperNexus will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.112] - 2026-12-09
+
+### Added
+
+- **Knowledge graph persistence (TODO (c): entities/relations schema + commit
+  path).** `memorystore/kg.go` — `kg_entities` / `kg_observations` /
+  `kg_relations` tables co-located in the vault SQLite (one file, one backup
+  story), with the vault's identity philosophy applied to the graph: NO
+  time-minted ids — entities key on (name, type), observations on
+  (entity, content), relations on (from, to, type), every write
+  INSERT OR IGNORE, so re-committing a graph is a no-op and two machines
+  converge row-for-row. All content passes the ingest redaction gate
+  (derive-over-redacted invariant). New `/api/knowledge/append` is the local
+  commit path; the `/api/knowledge/graph` fallback now serves the local
+  graph instead of an empty one (an empty store keeps the historical
+  response — the pinned contract survives unchanged), and
+  `/api/knowledge/stats` reports entity/relation/observation counts.
+  Learned the hard way: name-only references (observations/relations carry
+  no type) must bind to existing entities by name or they fork same-name
+  shadow rows — a 2-entity graph reported 4 before the fix. Tests: store
+  idempotence + redaction + graph depth (`kg_test.go`) and the end-to-end
+  append→fallback contract (`TestKnowledgeAppendThenGraphFallback`); all
+  pre-existing knowledge tests pass untouched.
+
 ## [1.0.111] - 2026-12-09
 
 ### Added

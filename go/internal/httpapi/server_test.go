@@ -14272,3 +14272,52 @@ func TestRuntimeStatusEndpointReportsDetectorFailure(t *testing.T) {
 		t.Fatalf("expected detector-specific runtime error, got %s", recorder.Body.String())
 	}
 }
+
+// TestKnowledgeAppendThenGraphFallback pins the TODO (c) contract end to end:
+// the /api/knowledge/append commit path persists entities/observations/
+// relations idempotently, and the /api/knowledge/graph fallback serves the
+// LOCAL graph when the TS router is down (instead of the empty graph).
+func TestKnowledgeAppendThenGraphFallback(t *testing.T) {
+	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
+
+	cfg := config.Default()
+	cfg.WorkspaceRoot = t.TempDir()
+	cfg.ConfigDir = t.TempDir()
+	cfg.MainConfigDir = t.TempDir()
+	server := New(cfg, stubDetector{})
+	defer server.Close()
+
+	payload := `{"entities":[{"name":"hypernexus","type":"project"},{"name":"robert","type":"person"}],` +
+		`"observations":[{"entity":"hypernexus","content":"memory-first pivot is active"}],` +
+		`"relations":[{"from":"robert","to":"hypernexus","type":"maintains"}]}`
+	for i := 0; i < 2; i++ { // second commit must be a row-level no-op
+		rec := httptest.NewRecorder()
+		server.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/knowledge/append", strings.NewReader(payload)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("append %d: got %d body %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	rec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/knowledge/append", strings.NewReader(payload)))
+	if !strings.Contains(rec.Body.String(), `"entitiesAdded":0`) || !strings.Contains(rec.Body.String(), `"relationsAdded":0`) {
+		t.Fatalf("second commit not idempotent: %s", rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/knowledge/graph?query=hypernexus&depth=1", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("graph: got %d body %s", rec.Code, rec.Body.String())
+	}
+	for _, needle := range []string{
+		`"fallback":"go-local-knowledge"`,
+		`serving the local persisted knowledge graph`,
+		`"label":"hypernexus"`,
+		`"label":"robert"`,
+		`memory-first pivot is active`,
+		`"type":"maintains"`,
+	} {
+		if !strings.Contains(rec.Body.String(), needle) {
+			t.Fatalf("local graph fallback missing %s in %s", needle, rec.Body.String())
+		}
+	}
+}

@@ -2,6 +2,7 @@ package memorystore
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -109,6 +110,16 @@ func (m *Manager) SetScratchpad(ctx context.Context, key, value string) error {
 		return fmt.Errorf("vector store uninitialized")
 	}
 	return m.vs.SetScratchpadValue(ctx, key, value)
+}
+
+// DB exposes the underlying vault connection (nil when the vector store
+// never opened) — the seam the knowledge-graph store (kg.go) rides so the
+// graph lives in the same SQLite as the vault: one file, one backup story.
+func (m *Manager) DB() *sql.DB {
+	if m.vs == nil {
+		return nil
+	}
+	return m.vs.DB()
 }
 
 func (m *Manager) Close() error {
