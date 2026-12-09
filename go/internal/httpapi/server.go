@@ -205,6 +205,11 @@ type Server struct {
 	processManager   *processmanager.ProcessManager
 	healerService    *healer.HealerService
 	cacheService     *cache.Cache
+	// localBootstrapCacheGen invalidates the cached local session-bootstrap
+	// on every context save. The cache key carries request params, but a
+	// plain GET carries NONE while the STORED goal/objective change on save —
+	// without this generation the post-save read served the pre-save payload.
+	localBootstrapCacheGen atomic.Uint64
 	repoGraph        *repograph.RepoGraphService
 	gossipProtocol   *gossip.Protocol
 	gossipTransport  *HTTPGossipTransport
@@ -4844,6 +4849,10 @@ func (s *Server) handleMemoryContextSave(w http.ResponseWriter, r *http.Request)
 			_ = vs.SetScratchpadValue(r.Context(), "objective", o)
 		}
 	}
+	// Any save — upstream or local — invalidates the cached local bootstrap
+	// (see localBootstrapCacheGen). One atomic bump; the next read pays a
+	// single rebuild, warm repeats hit the cache again.
+	s.localBootstrapCacheGen.Add(1)
 	var result any
 	upstreamBase, err := s.callUpstreamJSON(r.Context(), "memory.saveContext", payload, &result)
 	if err == nil {

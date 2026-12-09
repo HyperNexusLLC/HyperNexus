@@ -45,7 +45,40 @@ func (s *Server) activeVectorStore() *memorystore.VectorStore {
 const (
 	startupStatusFreshTTLMS = 60000
 	startupStatusStaleTTLMS = 300000
+	// localBootstrapCacheTTLMS bounds staleness for the LOCAL fallback
+	// bootstrap. Correctness comes from the generation counter folded into
+	// the key (server.go localBootstrapCacheGen): every POST
+	// /api/memory/context/save bumps it, so the next read rebuilds even
+	// though the request params (the rest of the key) are unchanged. The TTL
+	// only covers out-of-band store edits; 30s matches the startup cache's
+	// freshness class.
+	localBootstrapCacheTTLMS = 30000
+	// upstreamBreakerCooldownMS: how long a failed upstream phase keeps the
+	// circuit OPEN (see callUpstreamJSON). While open, fallback-capable reads
+	// skip the dial probe entirely and go straight to the local fallback.
+	upstreamBreakerCooldownMS = 15000
 )
+
+// cachedLocalSessionBootstrap memoizes the local fallback bootstrap per
+// (goal, objective) pair. The session-context warm path rebuilds this on
+// every upstream-miss, which costs a scratchpad + vault + handoff read
+// (~50ms once the live vault grew past ~65k rows — the exact failure in
+// session_context_native_test.go's <35ms warm budget). Repeats of the same
+// goal/objective now hit this cache instead of re-reading the stores.
+func (s *Server) cachedLocalSessionBootstrap(ctx context.Context, activeGoal, lastObjective string) SessionBootstrapPayload {
+	if s.cacheService == nil {
+		return s.buildLocalSessionBootstrap(ctx, activeGoal, lastObjective)
+	}
+	key := fmt.Sprintf("session:local-bootstrap:%d:%s\x00%s", s.localBootstrapCacheGen.Load(), strings.TrimSpace(activeGoal), strings.TrimSpace(lastObjective))
+	if cached, ok := s.cacheService.Get(key); ok {
+		if payload, okCast := cached.(SessionBootstrapPayload); okCast {
+			return payload
+		}
+	}
+	payload := s.buildLocalSessionBootstrap(ctx, activeGoal, lastObjective)
+	s.cacheService.SetTTL(key, payload, localBootstrapCacheTTLMS)
+	return payload
+}
 
 func (s *Server) storeStartupStatusCache(st StartupStatus) {
 	if s.cacheService == nil {
@@ -425,7 +458,7 @@ func (s *Server) handleSessionContext(w http.ResponseWriter, r *http.Request) {
 	var bootstrap SessionBootstrapPayload
 	bootstrapBase, err := s.callUpstreamJSON(r.Context(), "memory.getSessionBootstrap", bootstrapPayload, &bootstrap)
 	if err != nil {
-		bootstrap = s.buildLocalSessionBootstrap(r.Context(), activeGoal, lastObjective)
+		bootstrap = s.cachedLocalSessionBootstrap(r.Context(), activeGoal, lastObjective)
 		bootstrapBase = ""
 	}
 
@@ -524,13 +557,31 @@ func (s *Server) callUpstreamJSON(ctx context.Context, procedure string, payload
 	// and friends. Every caller of this helper is a fallback-capable read, so a
 	// 4s budget for the whole upstream phase (then honest local fallback) is the
 	// right trade: worst-case added latency 4s instead of 13.5s+.
+	// Circuit breaker (2026-12-08): without this, every fallback-capable read
+	// re-pays the multi-candidate dial probe (50-200ms typical, 4s worst case)
+	// even when the upstream is known-dead — the warm-path latency the
+	// session-context contract calls "circuit breaker" but never had. A failed
+	// phase opens the breaker for upstreamBreakerCooldownMS; while open this
+	// returns instantly and callers use their local fallback. Cooldown expiry
+	// is the half-open probe: one attempt, re-opens on failure.
+	if s.cacheService != nil {
+		if _, open := s.cacheService.Get("upstream:breaker:open"); open {
+			return "", fmt.Errorf("upstream breaker open (recent upstream failure); use local fallback")
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	result, err := interop.CallTRPCProcedure(ctx, s.cfg.MainLockPath(), procedure, payload)
 	if err != nil {
+		if s.cacheService != nil {
+			s.cacheService.SetTTL("upstream:breaker:open", true, upstreamBreakerCooldownMS)
+		}
 		return "", err
 	}
 	if err := json.Unmarshal(result.Data, target); err != nil {
+		if s.cacheService != nil {
+			s.cacheService.SetTTL("upstream:breaker:open", true, upstreamBreakerCooldownMS)
+		}
 		return "", err
 	}
 	return result.BaseURL, nil
