@@ -2,11 +2,11 @@
 
 import { useState } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from "@hypernexus/ui";
-import { Loader2, Wrench, Search, ArrowUpRight, RefreshCw } from "lucide-react";
+import { Loader2, Wrench, Search, ArrowUpRight, RefreshCw, XCircle } from "lucide-react";
 import { trpc } from '@/utils/trpc';
 
 export default function CatalogDashboard() {
-    const { data: tools, isLoading } = trpc.tools.list.useQuery();
+    const { data: tools, isLoading, isError, refetch } = trpc.tools.list.useQuery();
     const [filter, setFilter] = useState('');
     const [syncing, setSyncing] = useState(false);
     const [syncStatus, setSyncStatus] = useState<string | null>(null);
@@ -48,6 +48,7 @@ export default function CatalogDashboard() {
                 <div className="flex items-center gap-4">
                     {syncStatus && <span className="text-xs text-amber-500">{syncStatus}</span>}
                     <button
+                        type="button"
                         onClick={handleSync}
                         disabled={syncing}
                         className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white font-medium rounded text-sm flex items-center gap-2 disabled:opacity-50 transition-colors"
@@ -68,17 +69,37 @@ export default function CatalogDashboard() {
                 />
             </div>
 
-            {isLoading ? (
+            {isError && (
+                // Error state (the mandate: loading/error/empty all represented).
+                // Without this, a failed tools.list rendered the "No Tools Found"
+                // empty state - telling users to adjust their search when the real
+                // problem was the query. Retry re-fetches in place.
+                <div className="text-center p-12 text-red-300 bg-zinc-900/50 rounded-lg border border-red-500/30 border-dashed" role="alert">
+                    <XCircle className="h-12 w-12 mx-auto mb-4 opacity-40" />
+                    <p className="text-lg font-medium">Couldn't load the tool catalog</p>
+                    <p className="text-sm mt-1 text-zinc-400">The kernel didn't respond with the tool list.</p>
+                    <button
+                        type="button"
+                        onClick={() => refetch()}
+                        className="mt-4 rounded border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 hover:bg-zinc-700"
+                    >
+                        Retry
+                    </button>
+                </div>
+            )}
+            {!isError && isLoading && (
                 <div className="flex justify-center p-12">
                     <Loader2 className="h-8 w-8 animate-spin text-zinc-500" />
                 </div>
-            ) : filteredTools.length === 0 ? (
+            )}
+            {!isError && !isLoading && filteredTools.length === 0 && (
                 <div className="text-center p-12 text-zinc-500 bg-zinc-900/50 rounded-lg border border-zinc-800 border-dashed">
                     <Wrench className="h-12 w-12 mx-auto mb-4 opacity-30" />
                     <p className="text-lg font-medium">No Tools Found</p>
                     <p className="text-sm mt-1">Try adjusting your search terms.</p>
                 </div>
-            ) : (
+            )}
+            {!isError && !isLoading && filteredTools.length > 0 && (
                 <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                     {filteredTools.map((tool: any, idx: number) => (
                         <Card key={`${tool.server ?? ''}__${tool.name ?? ''}__${idx}`} className="bg-zinc-900 border-zinc-800 hover:border-zinc-700 transition-colors group">
