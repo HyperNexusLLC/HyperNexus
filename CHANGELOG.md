@@ -5,6 +5,22 @@ All notable changes to HyperNexus will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.111] - 2026-12-09
+
+### Added
+
+- **`go/cmd/secretaudit` — read-only credential-shape auditor + remediation.**
+  Answers "do secrets sit in vault content that predates the ingest gate?"
+  over any .db/.json store (mode=ro + query_only against a live kernel;
+  output is shape counts and row ids only — never content). Explicit
+  `--redact-strong` mode applies the same strong-tier rewrite the ingest and
+  export gates enforce, in place, ids untouched. First run against the live
+  stores: `l2_vault` (78k rows) held **17 strong credential shapes** —
+  pre-gate leaks — remediated in place (FTS mirrors sync via triggers);
+  100 named-shape rows preserved by tier policy; `hypernexus.db`,
+  `l3_cold_archive.db`, `sectioned_memory.json`, `memories.json` and the
+  whole `.memdb` family clean. Verified after remediation: strong-hits=0.
+
 ## [1.0.110] - 2026-12-09
 
 ### Fixed
