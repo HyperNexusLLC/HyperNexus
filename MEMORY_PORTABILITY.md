@@ -122,5 +122,10 @@ Rules:
    (go/cmd/nexus/export_import.go; exit 2 = partial, records rejected).
    Note: Go's flag stdlib parses flags BEFORE positionals — the import file
    comes last.
-4. Only then: the dashboard button (every backend feature gets UI wiring
-   per the standing directive — export/import status + file picker).
+4. ~~Only then: the dashboard button~~ **Landed 2026-12-08** — the
+   Portability card in `dashboard-memory-section.tsx` (export download +
+   file-picker import + inserted/skipped/rejected status) over
+   `/api/memory/portability/export|import` (portability_handlers.go;
+   export read-style, import behind write-auth, 207 = partial). Deliberately
+   distinct from the `/api/memory/export` tRPC-bridge interchange family —
+   same names would double-register the ServeMux pattern.

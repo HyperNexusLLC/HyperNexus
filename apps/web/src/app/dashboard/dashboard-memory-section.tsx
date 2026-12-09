@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { trpc } from "../../utils/trpc";
 
 export function DashboardMemorySection() {
@@ -495,6 +495,124 @@ export function DashboardMemorySection() {
 						</div>
 					</div>
 				</div>
+
+			{/* Portability export/import (MEMORY_PORTABILITY.md §8.4) */}
+			<PortabilityCard />
 		</>
+	);
+}
+
+// --- PORTABILITY EXPORT/IMPORT ---
+// Thin transport over the spec's NDJSON surface (/api/memory/portability/*,
+// backed by httpapi.handlePortabilityExport/Import). The redaction gate runs
+// server-side before any byte leaves (spec §4 rule 4) — this component never
+// sees raw secrets to leak into the DOM. Imports are idempotent and merge by
+// content; the server reports 207 for partial (rejected records), which the
+// status line surfaces verbatim so a partial never reads as a clean success.
+function PortabilityCard() {
+	const [status, setStatus] = useState<string>("");
+	const [busy, setBusy] = useState<"export" | "import" | null>(null);
+	const fileRef = useRef<HTMLInputElement>(null);
+
+	const doExport = async () => {
+		setBusy("export");
+		setStatus("");
+		try {
+			const res = await fetch("/api/go/api/memory/portability/export");
+			if (!res.ok) {
+				setStatus(`Export failed (${res.status})`);
+				return;
+			}
+			const blob = await res.blob();
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement("a");
+			a.href = url;
+			a.download = "hn-memory-export.ndjson";
+			a.click();
+			URL.revokeObjectURL(url);
+			setStatus(`Exported ${blob.size.toLocaleString()} bytes (secrets redacted).`);
+		} catch (e) {
+			setStatus(`Export failed: ${String(e)}`);
+		} finally {
+			setBusy(null);
+		}
+	};
+
+	const doImport = async (file: File) => {
+		setBusy("import");
+		setStatus("");
+		try {
+			const res = await fetch("/api/go/api/memory/portability/import", {
+				method: "POST",
+				headers: { "content-type": "application/x-ndjson" },
+				body: await file.text(),
+			});
+			const out = await res.json().catch(() => ({}));
+			if (res.status === 207) {
+				setStatus(
+					`Partial import — inserted ${out.inserted ?? 0}, skipped ${out.skipped ?? 0}, rejected ${out.rejected ?? 0}.`,
+				);
+			} else if (res.ok) {
+				setStatus(
+					`Import done — inserted ${out.inserted ?? 0}, skipped ${out.skipped ?? 0}.`,
+				);
+			} else {
+				setStatus(`Import failed (${res.status}): ${out.error ?? "unknown"}`);
+			}
+		} catch (e) {
+			setStatus(`Import failed: ${String(e)}`);
+		} finally {
+			setBusy(null);
+			if (fileRef.current) fileRef.current.value = "";
+		}
+	};
+
+	return (
+		<div className="bg-zinc-950/50 border border-slate-850 rounded-lg p-4">
+			<div className="flex items-center justify-between gap-4 flex-wrap">
+				<div>
+					<h3 className="text-xs font-semibold text-slate-200">
+						📦 Portability
+					</h3>
+					<p className="text-[10px] text-slate-500 mt-1 max-w-md">
+						Export the durable memory set (facts, decisions, conventions…) as a
+						transferable <span className="font-mono">hn-memory-export/1</span>{" "}
+						NDJSON file — or import one from another machine. Imports are
+						idempotent and merge by content, so re-running one is always safe.
+					</p>
+				</div>
+				<div className="flex items-center gap-2">
+					<button
+						onClick={doExport}
+						disabled={busy !== null}
+						className="px-2.5 py-1.5 bg-slate-800/60 hover:bg-slate-700/60 border border-slate-700 text-slate-200 rounded text-2xs transition-colors disabled:opacity-50"
+						title="Download the durable MOVE set as an .ndjson file. Secret-shaped tokens are redacted before download."
+					>
+						{busy === "export" ? "Exporting…" : "⬇️ Export"}
+					</button>
+					<button
+						onClick={() => fileRef.current?.click()}
+						disabled={busy !== null}
+						className="px-2.5 py-1.5 bg-pink-600/20 hover:bg-pink-600/35 border border-pink-500/20 text-pink-300 hover:text-white rounded text-2xs transition-colors disabled:opacity-50"
+						title="Import an hn-memory-export/1 file. Re-importing the same file is a no-op; same-id-different-content records are rejected, never overwritten."
+					>
+						{busy === "import" ? "Importing…" : "⬆️ Import"}
+					</button>
+					<input
+						ref={fileRef}
+						type="file"
+						accept=".ndjson,application/x-ndjson"
+						className="hidden"
+						onChange={(e) => {
+							const f = e.target.files?.[0];
+							if (f) doImport(f);
+						}}
+					/>
+				</div>
+			</div>
+			{status ? (
+				<p className="text-[10px] text-slate-400 mt-3 font-mono">{status}</p>
+			) : null}
+		</div>
 	);
 }

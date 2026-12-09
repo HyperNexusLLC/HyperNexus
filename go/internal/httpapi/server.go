@@ -1359,6 +1359,14 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/memory/relations/add", guard(s.handleMemoryAddRelation))
 	s.mux.HandleFunc("/api/memory/relations/get", s.handleMemoryGetRelations)
 	s.mux.HandleFunc("/api/memory/relations/graph", s.handleMemoryGraph)
+	// Portability (MEMORY_PORTABILITY.md §8.4) — deliberately NOT named
+	// /api/memory/export|import: those belong to the tRPC-bridge interchange
+	// family (registered separately; same names would double-register the
+	// ServeMux pattern and panic at boot). This is the spec's NDJSON surface.
+	// Export is a read route (unguarded like /api/memory/list); import
+	// mutates and sits behind write-auth.
+	s.mux.HandleFunc("/api/memory/portability/export", s.handlePortabilityExport)
+	s.mux.HandleFunc("/api/memory/portability/import", guard(s.handlePortabilityImport))
 	s.mux.HandleFunc("/api/memory/spaced-repetition/due", s.handleMemorySpacedRepetitionDue)
 	s.mux.HandleFunc("/api/memory/spaced-repetition/review", s.handleMemorySpacedRepetitionReview)
 	s.mux.HandleFunc("/api/memory/sleep-cycle", s.handleMemorySleepCycle)
