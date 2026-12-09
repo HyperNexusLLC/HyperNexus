@@ -128,7 +128,7 @@ func run(args []string) int {
 			return runDeepLink(args[0])
 		}
 		switch args[0] {
-		case "serve", "version", "start", "stop", "status", "mcp", "register-protocol", "install":
+		case "serve", "version", "start", "stop", "status", "mcp", "register-protocol", "install", "export", "import":
 			command = args[0]
 			args = args[1:]
 		}
@@ -152,6 +152,10 @@ func run(args []string) int {
 		return cmdRegisterProtocol(args)
 	case "install":
 		return cmdInstall(args)
+	case "export":
+		return runExport(args)
+	case "import":
+		return runImport(args)
 	default:
 		log.Printf("unknown command %q", command)
 		return 1

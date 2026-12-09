@@ -117,6 +117,10 @@ Rules:
    **Core landed 2026-12-08**: `ExportMemories`/`ImportMemories` implement
    the format, the MOVE whitelist, and the §5 merge semantics — the six
    acceptance tests run GREEN (`go test -tags portability ./internal/httpapi/
-   -run Portability`). The CLI subcommands wrapping them remain.
+   -run Portability`). **CLI landed 2026-12-08**: `hypernexus export [--out
+   f] [--db p] [--source s]` and `hypernexus import [--db p] <file.ndjson>`
+   (go/cmd/nexus/export_import.go; exit 2 = partial, records rejected).
+   Note: Go's flag stdlib parses flags BEFORE positionals — the import file
+   comes last.
 4. Only then: the dashboard button (every backend feature gets UI wiring
    per the standing directive — export/import status + file picker).
