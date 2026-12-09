@@ -1419,6 +1419,16 @@ func (s *VectorStore) GetAllVaultRecords(ctx context.Context, limit int) ([]cont
 
 // Helpers for Vector Encoding and Cosine Similarity
 
+// DerivedVecBlob renders content's deterministic fallback embedding in
+// vec_l2_vault's BLOB format. The portability importer calls it to rebuild
+// derived rows SYNCHRONOUSLY (spec §6.6: no silent unembedded gaps — the
+// 369-row gap class); the live write path later upgrades real semantic
+// vectors through the embed queue. Exported so import never duplicates the
+// encoder (one encodeVec path, per the combine-redundant-paths rule).
+func DerivedVecBlob(content string) []byte {
+	return encodeVec(simpleEmbed(content, fallbackDim))
+}
+
 func encodeVec(v []float32) []byte {
 	buf := make([]byte, len(v)*4)
 	for i, f := range v {

@@ -110,7 +110,13 @@ Rules:
    untagged and are already green. The stubs return `ErrNotImplemented` —
    skipped tests would hide the contract, failing ones name the gap.
 2. `deriveMemID` refactor export-side (re-key on write — already half-built
-   for `.memdb`, commit `3c79149144`).
+   for `.memdb`, commit `3c79149144`). **Landed 2026-12-08** in
+   `ExportMemories` (rule-1 re-key via `exportRecordID`, with the pre-re-key
+   id carried as `stored` for §6.1 round-trip id parity).
 3. Export command (`hypernexus export --out file.ndjson`) + import command.
+   **Core landed 2026-12-08**: `ExportMemories`/`ImportMemories` implement
+   the format, the MOVE whitelist, and the §5 merge semantics — the six
+   acceptance tests run GREEN (`go test -tags portability ./internal/httpapi/
+   -run Portability`). The CLI subcommands wrapping them remain.
 4. Only then: the dashboard button (every backend feature gets UI wiring
    per the standing directive — export/import status + file picker).

@@ -1,11 +1,18 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
+	"sort"
 	"strings"
+	"time"
+
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/memorystore"
 )
 
 // Portability seam — the API surface of MEMORY_PORTABILITY.md (2026-12-08).
@@ -38,7 +45,12 @@ type ExportManifest struct {
 // ExportRecord is one memory per NDJSON line (spec §4). Note what is ABSENT by
 // design: embeddings, heat, access times — all derive-and-rebuild (spec §3).
 type ExportRecord struct {
-	ID         string  `json:"id"`
+	ID string `json:"id"`
+	// Stored carries the pre-re-key vault id. Rule 1 (spec §4) re-keys
+	// time-minted ids to content-derived ones — the MERGE identity — but §6.1
+	// pins round-trip id parity (the search surface must answer id-for-id
+	// after import), so the file must also carry the RESTORE identity.
+	Stored     string  `json:"stored,omitempty"`
 	Kind       string  `json:"kind"`
 	Category   string  `json:"category"`
 	Tags       string  `json:"tags"`
@@ -56,21 +68,178 @@ type ImportResult struct {
 	Rejected int `json:"rejected"`
 }
 
-// ExportMemories writes the MOVE set (spec §3) as hn-memory-export/1 NDJSON.
-// Stub: contract only. Implementation must (spec §4): re-key time-minted ids
-// through exportRecordID, run RedactSecrets before serialization, and exclude
-// every DERIVE/DISCARD class row.
-func ExportMemories(ctx context.Context, db *sql.DB, source string) ([]byte, error) {
-	return nil, ErrNotImplemented
+// moveKinds is the spec §3 MOVE whitelist: the durable human-curated set.
+// "superseded" rides along because §5 imports supersede relations as links —
+// dropping the link carrier would silently dissolve the pair.
+var moveKinds = map[string]bool{
+	"fact": true, "decision": true, "convention": true,
+	"insight": true, "correction": true, "gotcha": true,
+	"superseded": true,
 }
 
-// ImportMemories reads hn-memory-export/1 NDJSON into the vault. Stub:
-// contract only. Implementation must (spec §5): INSERT OR IGNORE on the
-// content-derived id, reject same-id-different-content files loudly (never
-// pick a winner), import supersede links as links, and rebuild derived
-// artifacts (embed batch + FTS for touched rows).
+// isMoveRow applies the spec §3 export filter: curated kinds plus every
+// .memdb row (provenance-marked in source_url by the .memdb contract). The
+// DISCARD classes (memory-trace-* ids, scratchpad, turn captures) fall
+// outside this whitelist by construction.
+func isMoveRow(kind, sourceURL string) bool {
+	return moveKinds[kind] || strings.HasPrefix(sourceURL, ".memdb:")
+}
+
+// ExportMemories writes the MOVE set (spec §3) as hn-memory-export/1 NDJSON:
+// manifest line first, then one record per line sorted by exported id
+// (spec §4). Re-keys time-minted ids through exportRecordID (rule 1) and runs
+// RedactSecrets before serialization (rule 4) — the export file is the single
+// most leak-prone artifact the stack produces.
+func ExportMemories(ctx context.Context, db *sql.DB, source string) ([]byte, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT id, memory_kind, category, COALESCE(tags, ''), COALESCE(source_url, ''),
+		       content, importance, created_at
+		FROM l2_vault ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("portability export: %w", err)
+	}
+	defer rows.Close()
+
+	var recs []ExportRecord
+	for rows.Next() {
+		var r ExportRecord
+		var sourceURL, storedAt string
+		if err := rows.Scan(&r.Stored, &r.Kind, &r.Category, &r.Tags, &sourceURL,
+			&r.Content, &r.Importance, &storedAt); err != nil {
+			return nil, fmt.Errorf("portability export scan: %w", err)
+		}
+		if !isMoveRow(r.Kind, sourceURL) {
+			continue // DERIVE/DISCARD classes never reach the file
+		}
+		r.ID = exportRecordID(r.Stored, r.Content) // rule 1: content-addressed ids only
+		r.Content, _ = RedactSecrets(r.Content)    // rule 4: gate BEFORE serialization
+		if strings.HasPrefix(sourceURL, ".memdb:") {
+			r.Origin = sourceURL // provenance without binding the file to a project
+		} else {
+			r.Origin = "vault"
+		}
+		r.CreatedAt = storedAt
+		if t, err := time.Parse("2006-01-02 15:04:05", storedAt); err == nil {
+			r.CreatedAt = t.UTC().Format(time.RFC3339) // spec §4 wire format
+		}
+		recs = append(recs, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("portability export rows: %w", err)
+	}
+	sort.Slice(recs, func(i, j int) bool { return recs[i].ID < recs[j].ID })
+
+	man := ExportManifest{
+		Schema:     "hn-memory-export/1",
+		ExportedAt: time.Now().UTC().Format(time.RFC3339),
+		Source:     source,
+		Redaction:  "applied",
+	}
+	man.Counts.Move = len(recs)
+
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf) // Encode appends '\n' — NDJSON-native
+	if err := enc.Encode(man); err != nil {
+		return nil, fmt.Errorf("portability export manifest: %w", err)
+	}
+	for _, r := range recs {
+		if err := enc.Encode(r); err != nil {
+			return nil, fmt.Errorf("portability export record: %w", err)
+		}
+	}
+	return buf.Bytes(), nil
+}
+
+// ImportMemories reads hn-memory-export/1 NDJSON into the vault (spec §5).
+// Merge semantics, per record, in order:
+//   - id exists, same content  -> Skipped (byte-level no-op on re-import)
+//   - id exists, other content -> Rejected (malformed export; never pick a
+//     winner — spec §5)
+//   - content already present  -> Skipped (cross-machine merge is
+//     concatenation + collision drop)
+//   - otherwise                -> insert + synchronous derived rebuild
+//
+// FTS needs no write here: l2_vault_fts is trigger-maintained from l2_vault.
+// The vec row is written synchronously so §6.6 holds with zero gaps (the
+// 369-row gap class is exactly rows that shipped without this step).
 func ImportMemories(ctx context.Context, db *sql.DB, export []byte) (ImportResult, error) {
-	return ImportResult{}, ErrNotImplemented
+	var res ImportResult
+	lines := bytes.Split(bytes.TrimSpace(export), []byte("\n"))
+	if len(lines) == 0 || len(bytes.TrimSpace(lines[0])) == 0 {
+		return res, fmt.Errorf("portability import: empty export")
+	}
+	var man ExportManifest
+	if err := json.Unmarshal(lines[0], &man); err != nil {
+		return res, fmt.Errorf("portability import manifest: %w", err)
+	}
+	if man.Schema != "hn-memory-export/1" {
+		return res, fmt.Errorf("portability import: unknown schema %q", man.Schema)
+	}
+
+	for _, ln := range lines[1:] {
+		if len(bytes.TrimSpace(ln)) == 0 {
+			continue
+		}
+		var r ExportRecord
+		if err := json.Unmarshal(ln, &r); err != nil {
+			res.Rejected++ // unparseable line: refuse loudly, never half-import
+			continue
+		}
+		// Restore identity: stored id when present (round-trip parity, §6.1),
+		// else the content-derived id the file carries (§5).
+		target := r.Stored
+		if target == "" {
+			target = r.ID
+		}
+		if target == "" || r.Content == "" {
+			res.Rejected++
+			continue
+		}
+
+		var existing string
+		err := db.QueryRowContext(ctx, `SELECT content FROM l2_vault WHERE id = ?`, target).Scan(&existing)
+		switch {
+		case err == nil && existing == r.Content:
+			res.Skipped++
+			continue
+		case err == nil:
+			res.Rejected++ // same id, different content: malformed file
+			continue
+		case err != sql.ErrNoRows:
+			return res, fmt.Errorf("portability import lookup: %w", err)
+		}
+
+		var dup int
+		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM l2_vault WHERE content = ?`, r.Content).Scan(&dup); err != nil {
+			return res, fmt.Errorf("portability import dedup: %w", err)
+		}
+		if dup > 0 {
+			res.Skipped++
+			continue
+		}
+
+		kind := r.Kind
+		if kind == "" {
+			kind = "fact"
+		}
+		var sourceURL string
+		if strings.HasPrefix(r.Origin, ".memdb:") {
+			sourceURL = r.Origin // provenance round-trips through source_url
+		}
+		if _, err := db.ExecContext(ctx, `
+			INSERT INTO l2_vault (id, session_id, memory_type, memory_kind, category, tags, source_url, content, importance, created_at)
+			VALUES (?, 'portability-import', 'long_term', ?, ?, ?, ?, ?, ?, ?)`,
+			target, kind, r.Category, r.Tags, sourceURL, r.Content, r.Importance, r.CreatedAt); err != nil {
+			return res, fmt.Errorf("portability import insert: %w", err)
+		}
+		if _, err := db.ExecContext(ctx,
+			`INSERT INTO vec_l2_vault (id, embedding) VALUES (?, ?)`,
+			target, memorystore.DerivedVecBlob(r.Content)); err != nil {
+			return res, fmt.Errorf("portability import derived rebuild: %w", err)
+		}
+		res.Inserted++
+	}
+	return res, nil
 }
 
 // timeMintedID matches the id shapes the write paths mint from the clock —
@@ -110,6 +279,3 @@ func RedactSecrets(content string) (string, bool) {
 	return out, out != content
 }
 
-// ensure the spec's export vocabulary stays referenced from the seam docs
-var _ = strings.TrimSpace
-var _ = ExportManifest{Schema: "hn-memory-export/1"}
