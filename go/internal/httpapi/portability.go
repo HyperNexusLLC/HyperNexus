@@ -77,7 +77,7 @@ type ImportResult struct {
 	// knowledge-graph store (additive kinds, spec §3) — separate from the
 	// vault Inserted count. Re-import reports 0 (identity-keyed no-op).
 	KGInserted int `json:"kg_inserted,omitempty"`
-	Rejected int `json:"rejected"`
+	Rejected   int `json:"rejected"`
 }
 
 // moveKinds is the spec §3 MOVE whitelist: the durable human-curated set.
@@ -190,7 +190,8 @@ func ExportMemories(ctx context.Context, db *sql.DB, source string) ([]byte, err
 func exportKGRecords(ctx context.Context, db *sql.DB) ([]ExportRecord, error) {
 	// A vault that never used the knowledge graph has no kg_* tables — that
 	// is not an error, it is an empty graph. (Without this guard every plain
-	// memory export would fail on "no such table".)
+	// memory export would fail on "no such table" — caught when the first
+	// draft broke the pre-existing round-trip suite.)
 	var tables int
 	if err := db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='kg_entities'`).Scan(&tables); err != nil || tables == 0 {
@@ -441,4 +442,3 @@ func exportRecordID(storedID, content string) string {
 func RedactSecrets(content string) (string, bool) {
 	return controlplane.RedactSecrets(content)
 }
-
