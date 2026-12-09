@@ -1170,13 +1170,26 @@ export function DashboardHomeView({
 		: [];
 
 	// --- AUTONOMOUS WORKFLOW ORCHESTRATOR ---
+	// No phantom default: "test-workflow" was a demo id that never existed in
+	// the kernel, so every mount fired a doomed getGraph (404 -> -32603 noise in
+	// the tRPC mega-batch). Auto-select the first REAL workflow once the list
+	// lands instead.
 	const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | null>(
-		"test-workflow",
+		null,
 	);
 	const [activeExecutionId, setActiveExecutionId] = useState<string | null>(
 		null,
 	);
 	const { data: workflowsList } = trpc.workflow.list.useQuery();
+	useEffect(() => {
+		if (selectedWorkflowId || !workflowsList) return;
+		const list = Array.isArray(workflowsList)
+			? workflowsList
+			: ((workflowsList as { data?: unknown })?.data ?? []);
+		if (Array.isArray(list) && list.length > 0) {
+			setSelectedWorkflowId((list[0] as { id: string }).id);
+		}
+	}, [workflowsList, selectedWorkflowId]);
 	const { data: workflowGraph } = trpc.workflow.getGraph.useQuery(
 		{ workflowId: selectedWorkflowId! },
 		{ enabled: !!selectedWorkflowId },
@@ -4205,16 +4218,12 @@ export function DashboardHomeView({
 								) : (
 									<>
 										<button
-											onClick={() => setSelectedWorkflowId("test-workflow")}
-											className={`w-full text-left p-2.5 rounded text-xs transition-colors flex items-center justify-between border ${
-												selectedWorkflowId === "test-workflow"
-													? "border-cyan-500/40 bg-cyan-500/10 text-white font-bold"
-													: "border-slate-800 bg-zinc-950/60 text-slate-400 hover:text-slate-200"
-											}`}
+											disabled
+											className="w-full text-left p-2.5 rounded text-xs transition-colors flex items-center justify-between border border-slate-800 bg-zinc-950/60 text-slate-500 opacity-60 cursor-not-allowed"
 										>
-											<span>Test Workflow</span>
+											<span>No workflows available</span>
 											<span className="text-[9px] text-slate-500 font-mono">
-												default
+												empty
 											</span>
 										</button>
 										<div className="text-[10px] text-slate-500 italic text-center py-2">

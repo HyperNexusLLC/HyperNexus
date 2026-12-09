@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { WorkflowVisualizer } from "@hypernexus/ui";
 import { trpc } from "../../utils/trpc";
 
@@ -10,13 +10,28 @@ import { trpc } from "../../utils/trpc";
  * sibling console panels.
  */
 export function DashboardWorkflowOrchestrationSection() {
+	// No phantom default ("test-workflow" never existed - see the home view's
+	// orchestrator block): auto-select the first real workflow when it lands.
 	const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | null>(
-		"test-workflow",
+		null,
 	);
 	const [activeExecutionId, setActiveExecutionId] = useState<string | null>(
 		null,
 	);
+	// Start/resume/pause failures used to hit an empty catch and vanish - the
+	// user got zero feedback when a workflow failed to start. Surface the
+	// message inline instead (same pattern as the settings editor's log line).
+	const [workflowError, setWorkflowError] = useState<string | null>(null);
 	const { data: workflowsList } = trpc.workflow.list.useQuery();
+	useEffect(() => {
+		if (selectedWorkflowId || !workflowsList) return;
+		const list = Array.isArray(workflowsList)
+			? workflowsList
+			: ((workflowsList as { data?: unknown })?.data ?? []);
+		if (Array.isArray(list) && list.length > 0) {
+			setSelectedWorkflowId((list[0] as { id: string }).id);
+		}
+	}, [workflowsList, selectedWorkflowId]);
 	const { data: workflowGraph } = trpc.workflow.getGraph.useQuery(
 		{ workflowId: selectedWorkflowId! },
 		{ enabled: !!selectedWorkflowId },
@@ -29,6 +44,7 @@ export function DashboardWorkflowOrchestrationSection() {
 
 	const triggerRunWorkflow = async () => {
 		if (!selectedWorkflowId) return;
+		setWorkflowError(null);
 		try {
 			const res = await startWorkflowMutation.mutateAsync({
 				workflowId: selectedWorkflowId,
@@ -37,7 +53,11 @@ export function DashboardWorkflowOrchestrationSection() {
 				setActiveExecutionId((res as any).id);
 				refetchWorkflowExecutions();
 			}
-		} catch {}
+		} catch (e) {
+			setWorkflowError(
+				e instanceof Error ? e.message : `Failed to start workflow: ${String(e)}`,
+			);
+		}
 	};
 
 	return (
@@ -60,6 +80,16 @@ export function DashboardWorkflowOrchestrationSection() {
 					Workflow Engine
 				</span>
 			</div>
+
+			{workflowError ? (
+				<p
+					className="text-xs text-rose-400 font-mono"
+					data-testid="workflow-error"
+					role="alert"
+				>
+					Workflow error: {workflowError}
+				</p>
+			) : null}
 
 			<div className="grid gap-6 md:grid-cols-3">
 				{/* Workflow Library */}

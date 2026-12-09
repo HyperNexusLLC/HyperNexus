@@ -302,7 +302,20 @@ func getCompatRoute(procedurePath string, input map[string]any) string {
 				}
 			}
 		}
+		// Empty query is the dashboard memory panel's BROWSE call (it sends
+		// query:"" with a type filter to list recents). /api/memory/search
+		// deliberately rejects empty queries (the memory-search UI pins that
+		// validation), so route browse-mode calls to the list endpoint instead
+		// of producing a guaranteed 400 in the tRPC mega-batch.
+		if strings.TrimSpace(query) == "" {
+			return fmt.Sprintf("/api/memory/list?limit=%d", limit)
+		}
 		return fmt.Sprintf("/api/memory/search?query=%s&limit=%d", url.QueryEscape(query), limit)
+	case "tools.detectInstallSurfaces":
+		// Was missing entirely (fell through to the "not supported natively"
+		// default and errored in every dashboard mega-batch). The REST handler
+		// has existed since the surfaces feature landed.
+		return "/api/tools/detect-install-surfaces"
 	case "memory.searchObservations":
 		query := ""
 		limit := 10
