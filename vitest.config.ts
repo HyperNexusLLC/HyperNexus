@@ -12,6 +12,10 @@ import { defineConfig } from 'vitest/config';
 // code failure.)
 export default defineConfig({
     test: {
+        // agents/maestro tests (and others) use describe/it/expect as
+        // globals without importing vitest — the project was authored
+        // against a globals:true config that was never committed.
+        globals: true,
         // Setting exclude REPLACES vitest's defaults, so restate the common
         // ones alongside the archive/vendor exclusions this file exists for.
         exclude: [
