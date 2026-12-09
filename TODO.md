@@ -14,23 +14,22 @@ copy numbers from lane artifacts or this file's history.
 
 ## 🔧 Recent findings (2026-02-08, dashboard hydration + route drift)
 
-- **[P1] Dashboard home view: the workflow phantom-default fix is BLOCKED on
-  an SSR hydration investigation.** The `test-workflow` phantom default in
-  `dashboard-home-view.tsx`'s orchestrator block is a known bug (fires a doomed
-  `workflow.getGraph` for a demo id on every mount). Commit `58d67677d8` fixed
-  it and the dashboard CRASHED (React 19 dev throws `throwOnHydrationMismatch`
-  -> the error boundary renders "Dashboard failed to load"). Bisected
-  2026-02-08: the home view's delta ALONE breaks it (pre-edit files = healthy,
-  verified twice); the same derived-selection fix in
-  `dashboard-workflow-orchestration-section.tsx` is SAFE (landed, with
-  `workflowError` inline surfacing of start/resume/pause failures). Leading
-  hypothesis: `trpc.workflow.list.useQuery()` data diverges between SSR and the
-  client's first render, so any branch reading `workflowsList` for selection
-  semantics flips the `workflowGraph` query's `enabled` across the hydration
-  boundary. To land it: reproduce with a production build (no hot-reload
-  noise), capture React's hydration diff (the dev error names no component),
-  and confirm whether React Query's SSR cache populates `workflowsList`
-  server-side only.
+- **[P1] RESOLVED 2026-02-08 — dashboard home view: workflow phantom-default
+  fix landed (hydration root cause was harness noise, not the code).** The
+  `test-workflow` phantom default in `dashboard-home-view.tsx`'s orchestrator
+  block fired a doomed `workflow.getGraph` for a demo id on every mount. The
+  fix (render-time derived selection: user pick wins, else the first listed
+  workflow - identical to the pattern in
+  `dashboard-workflow-orchestration-section.tsx`) now lands clean. Earlier
+  "hydration crash" bisects were WRONG: the hot-reload racing of the dev
+  server served stale bundles into the probes (a "broken" read could be the
+  old bundle mid-compile). Verified properly 2026-02-08 with a marker-gated
+  protocol (poll the SSR HTML for the new empty-state text before probing):
+  3/3 fresh-tab probes healthy, `dashboard-home-view.test` 36/36, and the
+  network trace shows **0 getGraph calls / 0 test-workflow ids** on mount.
+  Lesson for future hydration hunts on this codebase: gate every probe on
+  the served HTML containing the new code's marker; a bare reload probe is
+  not evidence.
 - **[P2] Tool-catalog views are orphaned by the dashboard consolidation (route
   drift).** `apps/web/src/middleware.ts` MAPPINGS rewrite `/dashboard/tool-console`,
   `/dashboard/mcp`, `/dashboard/mcp/*`, `/dashboard/tool-karma`,

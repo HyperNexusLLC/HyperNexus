@@ -1170,13 +1170,28 @@ export function DashboardHomeView({
 		: [];
 
 	// --- AUTONOMOUS WORKFLOW ORCHESTRATOR ---
-	const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | null>(
-		"test-workflow",
-	);
+	// No phantom default ("test-workflow" never existed in the kernel) and no
+	// auto-select effect. Select the first REAL workflow at render time instead:
+	// user pick wins, else the first listed one. This kills the doomed getGraph
+	// for the demo id (404 -> -32603 noise in the tRPC mega-batch) without a
+	// state update during hydration. NOTE: an earlier effect-based attempt broke
+	// SSR hydration on this page (2026-02-08 bisect); the workflow section's
+	// identical derived pattern has been stable in production.
+	const [selectedWorkflowIdState, setSelectedWorkflowId] = useState<
+		string | null
+	>(null);
 	const [activeExecutionId, setActiveExecutionId] = useState<string | null>(
 		null,
 	);
 	const { data: workflowsList } = trpc.workflow.list.useQuery();
+	const workflowsForSelect = Array.isArray(workflowsList)
+		? workflowsList
+		: ((workflowsList as { data?: unknown })?.data ?? []);
+	const firstWorkflowId =
+		Array.isArray(workflowsForSelect) && workflowsForSelect.length > 0
+			? ((workflowsForSelect[0] as { id: string }).id ?? null)
+			: null;
+	const selectedWorkflowId = selectedWorkflowIdState ?? firstWorkflowId;
 	const { data: workflowGraph } = trpc.workflow.getGraph.useQuery(
 		{ workflowId: selectedWorkflowId! },
 		{ enabled: !!selectedWorkflowId },
@@ -4205,16 +4220,12 @@ export function DashboardHomeView({
 								) : (
 									<>
 										<button
-											onClick={() => setSelectedWorkflowId("test-workflow")}
-											className={`w-full text-left p-2.5 rounded text-xs transition-colors flex items-center justify-between border ${
-												selectedWorkflowId === "test-workflow"
-													? "border-cyan-500/40 bg-cyan-500/10 text-white font-bold"
-													: "border-slate-800 bg-zinc-950/60 text-slate-400 hover:text-slate-200"
-											}`}
+											disabled
+											className="w-full text-left p-2.5 rounded text-xs transition-colors flex items-center justify-between border border-slate-800 bg-zinc-950/60 text-slate-500 opacity-60 cursor-not-allowed"
 										>
-											<span>Test Workflow</span>
+											<span>No workflows available</span>
 											<span className="text-[9px] text-slate-500 font-mono">
-												default
+												empty
 											</span>
 										</button>
 										<div className="text-[10px] text-slate-500 italic text-center py-2">
