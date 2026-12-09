@@ -424,3 +424,16 @@ Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
       scripts/e2e-cdp-sweep.cjs with full Runtime.exceptionThrown stack
       capture on the root route only, or bisect by disabling hydration
       scripts. Severity low (retry passes) but it is a real uncaught throw.
+
+- [ ] P2 (2026-02-08, e2e settings-config flow): the Kernel Settings (config.json)
+      editor NEVER POPULATES its textarea — confirmed twice (15s poll + reload
+      probe) while the section renders (heading + Save button present, no
+      loading state shown). Kernel side is healthy: `GET /api/settings` ->
+      HTTP 200 `{"config":{"scripts":[]},"scripts":[]}`. The web UI's
+      `trpc.settings.get` query never fires (interactive-flow NET log shows no
+      settings call). Silent data-flow break between the tRPC query and the
+      textarea. Fix direction: check the query mount/procedure wiring in
+      dashboard-home-view.tsx (`settingsQuery`) and the trpc client's
+      settings.get proxy path. Regression asset:
+      `node scripts/e2e-cdp-interactive.cjs http://127.0.0.1:7779 settings-config`
+      (validation path is verified working: malformed JSON correctly rejected).

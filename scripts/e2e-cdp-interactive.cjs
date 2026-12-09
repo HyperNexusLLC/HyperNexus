@@ -144,6 +144,63 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
 
   const flows = {
+    // settings-config: the Kernel Settings (config.json) editor. ZERO NET
+    // CHANGE safety: the malformed round exercises only the validation/error
+    // path (the save is rejected), and the success path writes back the
+    // EXACT baseline text captured on entry. React-controlled textarea, so
+    // value sets go through the native setter + input event.
+    "settings-config": async () => {
+      await rpc(ws, "Page.navigate", { url: `${baseUrl}/dashboard` });
+      await sleep(3000);
+      // Baseline round-trips through a BROWSER-SIDE global so no value crosses
+      // the CDP serialization boundary (rpc() resolves with the raw envelope).
+      const setCfg = (expr) => `(() => {
+        const heading = Array.from(document.querySelectorAll('h2')).find(h => /Kernel Settings/i.test(h.textContent||''));
+        const ta = heading ? heading.parentElement.querySelector('textarea') : document.querySelector('textarea');
+        if (!ta) return 'NO-TEXTAREA';
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+        setter.call(ta, ${expr});
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        return 'SET:' + ta.value.length;
+      })()`;
+      const clickSave = `(() => {
+        const b = Array.from(document.querySelectorAll('button')).find(x => /save configuration/i.test(x.textContent||''));
+        if (!b) return 'NO-BUTTON';
+        b.click();
+        return 'CLICKED';
+      })()`;
+      await runFlow("settings-config", [
+        ["navigate+locate editor (wait for async load)", async () => {
+          // The settings query populates the textarea asynchronously — poll
+          // until it holds content; the baseline lives in a browser-side
+          // global so no value crosses the CDP serialization boundary.
+          const poll = `(() => {
+            const heading = Array.from(document.querySelectorAll('h2')).find(h => /Kernel Settings/i.test(h.textContent||''));
+            const ta = heading ? heading.parentElement.querySelector('textarea') : document.querySelector('textarea');
+            if (!ta) return 'NO-TEXTAREA';
+            if (!ta.value || ta.value.length < 2) return 'EMPTY-YET';
+            window.__qa_baseline = ta.value;
+            return 'CAPTURED:' + ta.value.length;
+          })()`;
+          for (let i = 0; i < 15; i++) {
+            const r = await rpc(ws, "Runtime.evaluate", { expression: poll, returnByValue: true });
+            const v = r?.result?.result?.value ?? String(r);
+            if (String(v).startsWith('CAPTURED:')) return v;
+            if (v === 'NO-TEXTAREA') return v;
+            await sleep(1000);
+          }
+          return 'NEVER-LOADED (editor stayed empty - loading-state gap)';
+        }, "JSON.stringify({hasSave: /save configuration/i.test(document.body.innerText||'')})"],
+        ["malformed JSON -> Save (validation path)", async () => {
+          await rpc(ws, "Runtime.evaluate", { expression: setCfg('"{\\"qa_audit\\": [INVALID"'), returnByValue: true });
+          return rpc(ws, "Runtime.evaluate", { expression: clickSave, returnByValue: true });
+        }, "JSON.stringify({log: (document.body.innerText.match(/Error saving config[^\\n]*/i)||['none'])[0].slice(0,80)})"],
+        ["restore baseline + Save (success path, net-zero)", async () => {
+          await rpc(ws, "Runtime.evaluate", { expression: setCfg('window.__qa_baseline'), returnByValue: true });
+          return rpc(ws, "Runtime.evaluate", { expression: clickSave, returnByValue: true });
+        }, "JSON.stringify({log: (document.body.innerText.match(/saved successfully|Error saving config[^\\n]*/i)||['none'])[0].slice(0,80)})"],
+      ]);
+    },
     // memory-search: query input + submit + empty + malformed states.
     "memory-search": async () => {
       await rpc(ws, "Page.navigate", { url: `${baseUrl}/dashboard/memory-search` });
