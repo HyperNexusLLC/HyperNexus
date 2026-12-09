@@ -1563,7 +1563,10 @@ describe('DashboardHomeView', () => {
     );
 
     expect(html).toContain(productBrand.name.toUpperCase());
-    expect(html).toContain('TORMENTNEXUS');
+    // The header badge used to hard-code 'TORMENTNEXUS Kernel Console' (a
+    // dual-brand leak fixed 2026-12-08); pin the clean contract instead —
+    // brand name above + the neutral 'Kernel Console' badge.
+    expect(html).toContain('Kernel Console');
     expect(html).toContain('Mission Control');
     expect(html).toContain('Cognitive Memory Engines');
     expect(html).toContain('Native Go MCP Orchestration');
