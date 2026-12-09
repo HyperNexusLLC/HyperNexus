@@ -84,7 +84,7 @@ func (s *Server) handleMemoryAdd(w http.ResponseWriter, r *http.Request) {
 		if category != "observation" && category != "session" {
 			memType = controlplane.MemoryLongTerm
 		}
-		l2ID = fmt.Sprintf("mem-add-%d", time.Now().UTC().UnixNano())
+		l2ID = controlplane.DeriveMemID(content) // content-addressed: repeat adds upsert one row
 		record := controlplane.L2VaultRecord{
 			ID:        l2ID,
 			SessionID: sessionID,

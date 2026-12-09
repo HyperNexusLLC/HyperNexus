@@ -5,7 +5,6 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"hash/fnv"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -531,16 +530,12 @@ func (s *Server) handleProjectSync(w http.ResponseWriter, r *http.Request) {
 }
 
 // deriveMemID is the stable identity for a memory when the client does not
-// supply one: FNV-1a of the content. Same content => same id => the .memdb's
-// INSERT OR IGNORE becomes a TRUE no-op (2026-12-08: the old time-based mint
-// gave every re-store a fresh id, so "idempotent by record id" was a lie and
-// one memory accumulated rows - the dual-source search then showed the same
-// fact 2-4 times). The mem- prefix is load-bearing (extract_relations
-// recognizes it).
+// supply one. Canonical implementation: controlplane.DeriveMemID (memorystore
+// writes through the same rule, so same content => same id EVERYWHERE and
+// repeat stores are TRUE no-ops — the 2026-12-08 write-side idempotence fix).
+// The mem- prefix is load-bearing (extract_relations recognizes it).
 func deriveMemID(content string) string {
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(content))
-	return fmt.Sprintf("mem-%016x", h.Sum64())
+	return controlplane.DeriveMemID(content)
 }
 
 // handleProjectAppend writes ONE memory into a project's .memdb (git-tracked).

@@ -178,7 +178,11 @@ func (m *Manager) AddMemory(mem string) {
 	}
 
 	entry := controlplane.L2VaultRecord{
-		ID:         fmt.Sprintf("mem-%d", SystemNowUnixNano()),
+		// Plaintext-derived: the same fact keeps the same id even across
+		// at-rest key rotations (controlplane.DeriveMemID — write-side
+		// idempotence, 2026-12-08: the old mem-<unixnano> mint forked a new
+		// row per call).
+		ID:         controlplane.DeriveMemID(mem),
 		SessionID:  "manual",
 		Type:       controlplane.MemoryLongTerm,
 		Content:    content,
