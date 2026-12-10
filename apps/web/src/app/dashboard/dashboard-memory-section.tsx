@@ -24,7 +24,12 @@ export function DashboardMemorySection() {
 			const d = await res.json();
 			setColdResults(d.data ?? []);
 			if (d.total !== undefined) setColdCount(d.total);
-		} catch {}
+		} catch (err) {
+			// Must not look like "no results" — an unreachable archive is a
+			// different thing from an empty one, and the user needs to know.
+			console.error("cold archive search failed", err);
+			setColdResults([]);
+		}
 		setColdLoading(false);
 	}, []);
 
@@ -35,20 +40,30 @@ export function DashboardMemorySection() {
 			if (d.count !== undefined) setColdCount(d.count);
 			else if (d.data !== undefined && d.data.count !== undefined)
 				setColdCount(d.data.count);
-		} catch {}
+		} catch (err) {
+			// Count stays at its last known value rather than being silently zeroed.
+			console.error("cold archive count failed", err);
+		}
 	}, []);
 
 	const promoteColdMemory = async (id: string) => {
 		setColdPromoting(id);
 		try {
-			await fetch("/api/go/api/memory/cold-archive/promote", {
+			const res = await fetch("/api/go/api/memory/cold-archive/promote", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ id }),
 			});
+			// fetch() only rejects on network failure, so without this check a 500
+			// would fall through and erase the row as if the promote had worked.
+			if (!res.ok) throw new Error(`promote failed: HTTP ${res.status}`);
 			setColdResults((prev) => prev.filter((r) => r.id !== id));
 			fetchColdCount();
-		} catch {}
+		} catch (err) {
+			// Keep the row visible: dropping it would hide a memory the server
+			// never promoted, and the user would never know the promote failed.
+			console.error("cold archive promote failed", err);
+		}
 		setColdPromoting(null);
 	};
 
@@ -108,7 +123,11 @@ export function DashboardMemorySection() {
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ force: true }),
 			});
-		} catch (e) {}
+		} catch (err) {
+			// The 1.5s timer below unconditionally clears the running state, so a
+			// failed scan would look identical to a successful one without this.
+			console.error("session folder scan failed", err);
+		}
 		setTimeout(() => {
 			setRunningScan(false);
 		}, 1500);
@@ -354,6 +373,11 @@ export function DashboardMemorySection() {
 								<button
 									onClick={triggerFolderScan}
 									disabled={runningScan}
+									title={
+										runningScan
+											? "Scanning — this re-enables when the current folder scan finishes."
+											: "Ingest session folders into the memory store."
+									}
 									className="flex-1 bg-zinc-800 hover:bg-zinc-700 text-white border border-zinc-700 text-xs font-semibold py-2 rounded disabled:opacity-50 transition-colors"
 								>
 									{runningScan ? "Scanning..." : "Ingest Sessions"}
@@ -361,6 +385,11 @@ export function DashboardMemorySection() {
 								<button
 									onClick={triggerLinkRestoration}
 									disabled={runningLinkRestoration}
+									title={
+										runningLinkRestoration
+											? "Scraping backlog links — this re-enables when the current scrape finishes."
+											: "Recover lost backlog link entries from the target directories."
+									}
 									className="flex-1 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold py-2 rounded disabled:opacity-50 transition-colors"
 								>
 									{runningLinkRestoration
@@ -392,7 +421,11 @@ export function DashboardMemorySection() {
 										}}
 										disabled={coldLoading}
 										className="px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 text-white rounded text-xs transition-colors disabled:opacity-50"
-										title="Refresh the cold archive cache status"
+										title={
+											coldLoading
+												? "Refreshing the cold archive — wait for it to finish."
+												: "Refresh the cold archive cache status."
+										}
 									>
 										🔄 Refresh
 									</button>
@@ -432,7 +465,11 @@ export function DashboardMemorySection() {
 									onClick={() => searchColdArchive(coldQuery)}
 									disabled={coldLoading}
 									className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded text-xs font-semibold disabled:opacity-50 transition-colors"
-									title="Run keyword search against cold archive"
+									title={
+										coldLoading
+											? "Searching the cold archive — wait for it to finish."
+											: "Run keyword search against cold archive."
+									}
 								>
 									{coldLoading ? "Searching..." : "Search"}
 								</button>
