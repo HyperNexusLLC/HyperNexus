@@ -1,3 +1,47 @@
+# Session handoff — kernel death-loop root cause + fix (2026-12-09, post v1.0.116)
+
+## Done
+
+- **ROOT-CAUSED the "kernel keeps dying" complaint (definitive):**
+  `panic: invalid memory address or nil pointer dereference` in
+  `NewGossipStoreAdapter` (`go/internal/memorystore/gossip_store_adapter.go:38`)
+  from `httpapi.New` (`server.go:752`) at boot. Chain: `NewVectorStore`'s
+  error was DISCARDED (`memoryVS, _ :=`) so a transient `memory.db` open
+  failure (SQLite lock contention from stale/zombie instances) left the
+  store nil; the `Warm()` path guarded nil but the gossip block didn't →
+  panic before binding :7778 → revive → panic again while contention
+  lasted. **Fixed** (`c41199f1ed`): error logged, gossip gated on
+  `memoryVS == nil` (degraded mode), constructor nil-safe, regression test
+  `TestNewGossipStoreAdapterNilStore` (PASS). **Deployed + verified:
+  health:200 on the fixed binary.**
+- **Elevated-kernel deploy recipe (hard-won, reuse this):** the kernel runs
+  ELEVATED (spawned by `HyperNexus-KernelWatchdog`, RunLevel Highest) so
+  user-context kills are denied (`swap-kernel.ps1`'s own hint confirms).
+  Deploy = `Stop-ScheduledTask -TaskName HyperNexus-KernelWatchdog` →
+  `POST /api/shutdown` (clean 4s exit) → copy binary → start detached →
+  `Start-ScheduledTask` to restore. Boot to healthy ≈ 84 s.
+- **Both keep-alives verified live:** the supervisor's log shows it revived
+  the dashboard twice + the kernel once this evening; the KernelWatchdog
+  (1-min tick) does clean shutdown→restart with retry limits. Ownership:
+  watchdog=kernel (elevated), supervisor=dashboard + fallback. They have
+  not collided in practice (the watchdog's health checks gate its restarts).
+- **`bin/hypernexus.exe` is the fixed build** (55,621,632 B =
+  `bin/hypernexus-fix.exe`, 20:58 build). Note `swap-kernel.ps1` cannot
+  replace the binary of an ELEVATED running kernel (kill denied → its copy
+  step aborts) — use the recipe above instead.
+
+## Watch-outs for successor models
+
+- The kernel crash log (`.hypernexus/kernel-crash.log`, CrashCapture hook)
+  is the first place to look for ANY future kernel death — it carries the
+  full panic stack.
+- The 12:00 zombie kernel process exited on its own during the 20:5x
+  churn; process table was briefly clean (count 0).
+- Racing lanes were active in `apps/web/scripts/dev.mjs` (tRPC transaction
+  batch) and the UI files — hands-off respected throughout.
+
+---
+
 # Session handoff — service supervision + envelope-test lock + E2E triage (2026-12-09, post v1.0.116)
 
 ## Done
