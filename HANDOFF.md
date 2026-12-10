@@ -1,3 +1,42 @@
+# Session handoff — Inspector twin refactor v1.0.119 (2026-12-10)
+
+## Done
+
+- **T5 complete: InspectorDashboard twin refactor.** Same extract pattern as
+  AIToolsDashboard. `apps/web/src/app/dashboard/mcp/inspector/view.tsx`
+  (766 lines) is now `use-inspector-data.ts` (~362) +
+  `inspector-sections.tsx` (~419) + `view.tsx` (~54). Default export
+  **`InspectorDashboard` unchanged** — importers `tool-surface-tabs.tsx` and
+  `mcp/page.tsx` verified.
+- **Verified:** `tsc --noEmit` exit 0. Edge CDP smoke of the Inspector tab:
+  all six panels (StatCards, Available Tools, Execution Pane empty-state,
+  Session Working Set, Search & working-set telemetry, Router traffic), zero
+  uncaught exceptions, no error boundary.
+- **Watchdog heartbeat is live** (restarted `HyperNexus-KernelWatchdog`;
+  log shows `HEARTBEAT kernel=up (quiet loop alive)`).
+
+## P2 ops debt (pre-existing, surfaced this tick)
+
+- Kernel `/api/mcp/working-set` → `503` while `/health` is `200` (uptime
+  ~3.6h). Dashboard shows the tRPC-fallback banner
+  ("Fallback data source active") and an empty working set. Also saw
+  `/api/mcp/tools` timeout and a `ws://127.0.0.1:4300/api/sse` refuse.
+  Root cause not yet isolated (MCP working-set store vs. route handler).
+  Not caused by the refactor — no API surface changed.
+
+## Next (priority order)
+
+1. **Diagnose `/api/mcp/working-set` 503** — kernel MCP store or handler;
+   fix so Inspector working-set is live again (P2 → P1 if it blocks QA).
+2. **Tier-3 warm slice:** lint hygiene / shape-safe `toArray()` audit at
+   remaining envelope destructure sites; compare `mcp/page.tsx` giant
+   switch for further extract candidates.
+3. **Owner-gated (do not unilaterally):** Muse.ai login + dual-agent sweep,
+   deploy-timer console sequence, credential/SSE token rotation + prod
+   redeploy, Stripe $1 → Mercury payout, GitLab storage quota.
+
+---
+
 # Session handoff — AIToolsDashboard refactor v1.0.118 (2026-12-10)
 
 ## Done

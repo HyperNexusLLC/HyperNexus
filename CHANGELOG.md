@@ -5,6 +5,28 @@ All notable changes to HyperNexus will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.119] - 2026-12-10
+
+### Changed
+- **InspectorDashboard twin refactor (same extract pattern as AIToolsDashboard).**
+  Split the 766-line `apps/web/src/app/dashboard/mcp/inspector/view.tsx`
+  monolith into three files without changing behavior or the default export
+  (`InspectorDashboard`, still imported by `tool-surface-tabs.tsx` and
+  `mcp/page.tsx`):
+  - `use-inspector-data.ts` (~362 lines) — queries, mutations, filters,
+    URL-sync effects, shape-safe `toArray()` normalization.
+  - `inspector-sections.tsx` (~419 lines) — presentational panels
+    (InspectorStatCards, ToolListSidebar, ExecutionPane, WorkingSetPanel,
+    TelemetryPanel, RouterTrafficPanel).
+  - `view.tsx` (~54 lines) — Suspense shell + composition only.
+  Verified: `tsc --noEmit` exit 0; Edge CDP smoke of the Inspector tab shows
+  all six panels, zero uncaught exceptions, no error boundary.
+
+### Known issues (pre-existing, not introduced here)
+- Kernel `/api/mcp/working-set` returns `503` while `/health` is `200` —
+  dashboard shows the tRPC-fallback banner and an empty working set. Tracked
+  as P2 ops debt.
+
 ## [1.0.118] - 2026-12-10
 
 ### Changed
