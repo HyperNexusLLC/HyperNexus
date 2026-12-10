@@ -1,3 +1,50 @@
+# Session handoff — AIToolsDashboard refactor v1.0.118 (2026-12-10)
+
+## Done
+
+- **T4 complete: AIToolsDashboard complexity refactor.** The 713-line /
+  cyclomatic-complexity-147 monolith at
+  `apps/web/src/app/dashboard/mcp/ai-tools/view.tsx` is now three files:
+  `use-ai-tools-data.ts` (all queries + envelope `toArray()` normalization +
+  filters + mutations), `ai-tools-sections.tsx` (presentational panels), and
+  `view.tsx` (thin composition, default export name **`AIToolsDashboard`
+  unchanged** — importers `tool-surface-tabs.tsx` and `mcp/page.tsx` verified).
+  Line counts: view 107 / hook 224 / sections 517.
+- **Verified before commit:** `tsc --noEmit` exit 0 (project lint is
+  intentionally `"Linting skipped"`). Edge CDP smoke on the live HyperNexus
+  tab (`:9222` → `:7779/dashboard/mcp` → click "🤖 AI Tools"): all nine panels
+  present (DetectionBadge, Execution Environment, CLI Harness, Provider
+  Directory, Tool Search, Tool List, Metadata Cache, Coverage, Readiness),
+  zero uncaught exceptions, no error boundary. Residual `400` on
+  `/api/go/api/native/session/get` and `/api/go/api/server-health/check` are
+  pre-existing kernel API noise, not this refactor. Muse.ai dual-agent sweep
+  remains owner-gated (login) — not claimed.
+- **Version 1.0.118** committed with CHANGELOG entry.
+
+## Next (priority order)
+
+1. **Restart `HyperNexus-KernelWatchdog` once (elevated)** so the running task
+   picks up the ~55-min heartbeat code (current process started 2026-12-09
+   21:03, before heartbeat landed). Recipe: Stop-ScheduledTask →
+   Start-ScheduledTask `HyperNexus-KernelWatchdog` from an elevated shell.
+2. **Inspector twin refactor:** `apps/web/src/app/dashboard/mcp/inspector/view.tsx`
+   (~766 lines, `InspectorDashboardContent` 77–760) — same extract pattern
+   (data hook + section panels) next tick.
+3. **Tier-3 warm slice:** lint hygiene / shape-safe `toArray()` audit at
+   remaining envelope destructure sites.
+4. **Owner-gated (do not unilaterally):** Muse.ai login + dual-agent sweep,
+   deploy-timer console sequence, credential/SSE token rotation + prod
+   redeploy, Stripe $1 → Mercury payout, GitLab storage quota (push to
+   `gitlab` remote still failing — do not retry blindly).
+
+## Ownership contract (unchanged, see below section)
+
+Watchdog owns `:7778` / `:7779` (prod `_start_prod.bat`) / `:7781`.
+`bin/hn-supervisor.ps1` is fallback-only and yields when the watchdog is alive.
+Never start `dev.mjs` on `:7779`.
+
+---
+
 # Session handoff — watchdog/supervisor ownership reconcile (2026-12-10)
 
 ## Done
