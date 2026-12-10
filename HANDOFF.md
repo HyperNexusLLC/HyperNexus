@@ -1,3 +1,81 @@
+# Session handoff — service supervision + envelope-test lock + E2E triage (2026-12-09, post v1.0.116)
+
+## Done
+
+- **Service lifecycle supervision (the "dashboard/kernel keep dying" fix):**
+  root cause was structural — `bin/restart-kernel.ps1`'s bare `Start-Process`
+  (proven unreliable from transient contexts), zero scheduled tasks, and mixed
+  launch contexts (agent calls, swap scripts, elevated) with wildly different
+  lifetimes. Evidence: zombie kernel PID from 12:00 + live one from 17:50
+  (a ~5h gap after the v1.0.115 swap), and the dashboard running elevated so
+  even agent tools get `Access is denied` on taskkill. **Fix:**
+  `bin/hn-supervisor.ps1` + scheduled task `HyperNexus-Supervisor` (2-min
+  tick, verified firing): real TCP connect on 7778/7779, revives whichever is
+  down via detached `cmd /c start` (survives the launcher's exit), idempotent,
+  never kills a healthy listener, hourly heartbeat in `logs/supervisor.log`.
+  `restart-kernel.ps1` step 4 now uses the same recipe. ONLOGON task needs
+  admin (declined by the runtime); the 2-min tick covers logon within a cycle.
+  First hours: zero revivals needed — both ports stayed up.
+- **Envelope-crash class regression-locked** (`1ad953f9ad`): 11 unit tests in
+  `apps/web/src/lib/shape-safe.test.ts` covering every kernel-era envelope
+  shape (incl. the exact payload that crashed `brain/view`) + a typed guard
+  overload for `toArray()` narrowing at state boundaries (encodes the
+  `7b9e9b2309` lesson: a bare cast compiles but crashes render).
+- **Catalog error state** (`73167a406f`): a failed `tools.list` rendered
+  "No Tools Found / try adjusting your search" — misleading. Added
+  `isError` branch (role=alert + plain language + Retry/refetch), flattened
+  the ternary chain (`noNestedTernary`), typed the sync button.
+- **bobble `.memdb` misplacement fixed:** a `memory_store` call with
+  `project:"bobble"` wrote `HyperNexus/bobble/.memdb` instead of the real
+  sibling `workspace/bobble` (v1.20.18). Row migrated to
+  `workspace/bobble/.memdb` (verified preserved); stray artifact + one-shot
+  migration script archived under `archive/misc-2026-02-08/`.
+- **E2E sweep re-baselined** (`docs/e2e/LOCAL-AUDIT-2026-12-09.md`):
+  103 routes, 89 PASS / 14 WARN / 0 FAIL. The WARN delta vs the 12-08
+  baseline (100/3) fully triaged as benign: `ERR_ABORTED` navigation aborts,
+  one `ERR_NO_BUFFER_SPACE` transient, one transient 502 on
+  `/api/go/api/skills/summary` (re-probed healthy, graceful bridge fallback),
+  and 7 public routes whose `127.0.0.1` title column was sweep capture noise
+  (all serve 200 with `<title>HyperNexus</title>`). **Zero real defects.**
+- **Lint scope fix:** `apps/archive/dead-code/` (untracked historical
+  reference copies of the merge-splice era) was being linted and generating
+  STOP noise on dead code. Moved to the repo-root `archive/` convention
+  (gitignored): `archive/dead-code-2026-02-08/`.
+
+## Coordination notes (racing lanes)
+
+- A lane is mid-flight in the shared tree (2026-12-09 18:0x): **Sidebar
+  consolidation** (`Sidebar.tsx` −1147 lines), `dashboard-memory-section.tsx`
+  error-swallowing fixes (+51), and `scripts/kernel-watchdog.ps1` timeout
+  tuning. Per the live-lane guardrail: hands-off those files.
+- **Overlap warning:** their `kernel-watchdog.ps1` work overlaps this
+  session's `hn-supervisor.ps1`. Whoever lands second must reconcile: the
+  supervisor task (`HyperNexus-Supervisor`, 2-min tick) already covers both
+  ports; avoid two watchdogs racing to start duplicate listeners.
+- The lane's `button.tsx` disabled-reason tooltip work landed as
+  `79622bffab` (protocol #402) — it complements the tooltip mandate.
+
+## Known-good runtime recipes (proven this session)
+
+- Services: `bin/hn-supervisor.ps1` via `schtasks /run /TN HyperNexus-Supervisor`
+  or direct `powershell -File`.
+- Edge CDP: the audit instance (`edge-cdp-profile` per
+  `scripts/start_twitter_poster.bat`'s recipe) launched detached via
+  `Win32_Process.Create` + `cmd /c start`; it survived the whole session.
+- Cold-profile sweeps need ~540s (280s timed out).
+
+## Next
+
+1. `ai-tools`/`inspector` complexity refactor (lint: `AIToolsDashboard`
+   cc 147) — extract data hook + section panels. **Deferred while lanes
+   hold the shared tree;** re-check `git status` first.
+2. Owner-gated: Muse.ai login (dual-agent sweep prompt staged), deploy-timer
+   console sequence, pricing ruling.
+3. Reconcile `kernel-watchdog.ps1` vs `hn-supervisor.ps1` once the lane
+   lands.
+
+---
+
 # Session handoff — dashboard crash root-cause + MCP tool-surface consolidation (2026-02-08, v1.0.116)
 
 ## Done
