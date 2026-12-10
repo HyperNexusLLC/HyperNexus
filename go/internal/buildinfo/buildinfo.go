@@ -4,7 +4,7 @@ import "gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
 
 // Version is set at build time via -ldflags "-X internal/buildinfo.Version=...".
 // If not overridden, it falls back to the value below (keep in sync with /VERSION file).
-var Version = "1.0.116"
+var Version = "1.0.117"
 
 // ProductName returns the current edition's display name.
 func ProductName() string {

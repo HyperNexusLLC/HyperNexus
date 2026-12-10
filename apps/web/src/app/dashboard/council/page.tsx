@@ -1,16 +1,7 @@
-"use client";
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import RouteAlias from "@/components/RouteAlias";
 
-export default function CouncilRedirect() {
-	const router = useRouter();
-	useEffect(() => {
-		router.replace("/dashboard/swarm?tab=swarm");
-	}, [router]);
-
-	return (
-		<div className="flex min-h-screen items-center justify-center bg-black text-zinc-400">
-			<p>Redirecting to Swarm Control...</p>
-		</div>
-	);
+// Deep-link alias preserved (Directive §3B): this route is not a screen.
+// Target kept as a literal so the alias stays greppable and testable.
+export default function RedirectPage() {
+	return <RouteAlias to="/dashboard/swarm?tab=swarm" label="Swarm Control" />;
 }

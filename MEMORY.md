@@ -4,6 +4,14 @@
 # MEMORY.md — Multi-Agent Observations
 
 ## Critical Architecture Lessons
+### Dashboard surface counts, poisoned .next cache, fetch() error blindness (2026-12-09, v1.4.0)
+
+- **Derive UI surface counts from rendered views and redirect targets, never from the file tree or href strings.** Counting `page.tsx` files claimed "87 dashboard pages, 37 orphaned routes". Both wrong: 71 of 87 are 11-line client shims (`return null` + `router.replace()`), leaving **~16 real UIs behind 3 tab clusters** (`?tab=page-a` admin/ops, `page-b` tooling, `page-c` memory/knowledge). Searching `src/` for `href="/dashboard/…"` reported 37 orphans that were deliberate deep-link aliases reached by *routing*. Route manifests overstate; they are a starting point, never a finding.
+- **A poisoned `.next` cache produces mass 500s that look like a code regression.** `.next` held Jul 19 artifacts mixed with Dec 9 and no `BUILD_ID`; a 65-file change forced a recompile that returned **352× HTTP 500 on `/_next/static/chunks/*.css`**. Archive the cache non-destructively (`.next-stale-<ts>`) and restart — route audit went 52/51 → 100/3, P0 352 → 0. Corollary: re-running an audit when a result looks wrong is what caught this — my "transient warmup" theory was disproved by the warm run coming back *worse*.
+- **`fetch()` never rejects on an HTTP error status.** Without `res.ok`, a 500 falls through optimistic UI updates and erases data as if the call succeeded (`promoteColdMemory` dropped cold-archive rows on failed promotes). Check `res.ok` before mutating state.
+- **shadcn's `disabled:pointer-events-none` blocks the tooltip that would explain *why* a control is disabled.** Native `disabled` already stops click and keyboard, so swap to `disabled:pointer-events-auto` and supply the reason as `title` **plus** `sr-only` text (a tooltip alone is invisible to screen readers).
+- **An automated "retention sweep" commits work in these repos.** `git commit` reporting "nothing added to commit" does not mean work was lost — check `git show HEAD:<path>` for your marker. Two separate commits here landed under sweep messages ("retention sweep, protocol #402", "docs(e2e) sweep triage") rather than mine.
+
 ### Meta dual-model sweep: 33 harnesses x spark/wonder (2026-12-04, v1.0.70)
 
 - **Pattern that works everywhere**: `META_MODEL` env (spark default, wonder opt-in) + parity-only tools on the Meta path + kernel-proxy inference + `--check` validating both models + `use-meta-model.ps1`-style live-mint launcher (env only, never persist the ~24h key).

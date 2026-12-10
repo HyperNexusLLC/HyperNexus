@@ -107,6 +107,7 @@ batch_generate.py
 
 # === Next.js / Turbopack ===
 .next/
+.next-stale*
 .next-build*
 .next-brand-*/
 .nexus/

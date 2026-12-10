@@ -1,20 +1,7 @@
-"use client";
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import RouteAlias from "@/components/RouteAlias";
 
-// Legacy /dashboard/knowledge route. The knowledge graph + skills live in the
-// consolidated dashboard home view (dashboard-home-view.tsx) under the
-// "memory-graphrag" section. This redirect keeps old links/bookmarks working and
-// prevents a 404 dead-end (the same pattern as council -> swarm).
-export default function KnowledgeRedirect() {
-	const router = useRouter();
-	useEffect(() => {
-		router.replace("/dashboard#memory-graphrag");
-	}, [router]);
-
-	return (
-		<div className="flex min-h-screen items-center justify-center bg-black text-zinc-400">
-			<p>Redirecting to Memory &amp; Knowledge...</p>
-		</div>
-	);
+// Deep-link alias preserved (Directive §3B): this route is not a screen.
+// Target kept as a literal so the alias stays greppable and testable.
+export default function RedirectPage() {
+	return <RouteAlias to="/dashboard#memory-graphrag" label="Memory & Knowledge" />;
 }
