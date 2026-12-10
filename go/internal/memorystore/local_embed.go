@@ -225,6 +225,12 @@ func ensureLocalEmbedder() error {
 const (
 	embedPrioQueueSize = 64
 	embedBgQueueSize   = 256
+	// embedMaxBatch caps how many texts share one hugot/GoMLX forward pass.
+	// Batching is the key CPU fix: transformer inference amortizes its fixed cost
+	// across N texts, so the old 1-text-per-call loop was the kernel's ~1.3-core
+	// runaway. 32 balances throughput against first-job latency (a lone job still
+	// ships immediately as a batch of 1).
+	embedMaxBatch = 32
 )
 
 type embedJob struct {
@@ -243,56 +249,112 @@ func startEmbedWorker() {
 	embedWorkerOnce.Do(func() {
 		go func() {
 			for {
-				// Priority first: synchronous callers must never wait behind
-				// a backlog of background writes.
+				// Block for the first job, PRIORITY lane first so synchronous callers
+				// are never starved behind a backlog of background writes.
+				var batch []embedJob
 				select {
 				case j := <-embedPrioQ:
-					j.run()
-					continue
-				default:
-				}
-				select {
-				case j := <-embedPrioQ:
-					j.run()
+					batch = append(batch, j)
 				case j := <-embedBgQ:
-					j.run()
+					batch = append(batch, j)
 				}
+				// Then drain whatever else is ALREADY queued (non-blocking, priority
+				// first) up to the batch cap. A lone job becomes a batch of 1 (no added
+				// latency); a deep queue is amortized into ONE model call. This is what
+				// turns the per-text CPU runaway into a bounded, efficient workload.
+				for len(batch) < embedMaxBatch {
+					select {
+					case j := <-embedPrioQ:
+						batch = append(batch, j)
+						continue
+					default:
+					}
+					select {
+					case j := <-embedBgQ:
+						batch = append(batch, j)
+						continue
+					default:
+					}
+					break
+				}
+				runEmbedBatch(batch)
 			}
 		}()
 	})
 }
 
-func (j embedJob) run() {
-	vec := computeEmbed(j.text)
-	if j.result != nil {
-		j.result <- vec
+// runEmbedBatch resolves a group of embed jobs with ONE model forward pass and
+// fans the results back to each job's result channel / completion hook. Ordering
+// is preserved end-to-end: computeEmbedBatch returns embeddings positionally
+// aligned to its input texts, which are aligned to the batch slice.
+func runEmbedBatch(batch []embedJob) {
+	texts := make([]string, len(batch))
+	for i, j := range batch {
+		texts[i] = j.text
 	}
-	if j.onDone != nil {
-		j.onDone(vec)
+	vecs := computeEmbedBatch(texts)
+	for i, j := range batch {
+		if j.result != nil {
+			j.result <- vecs[i]
+		}
+		if j.onDone != nil {
+			j.onDone(vecs[i])
+		}
 	}
 }
 
-// computeEmbed is the cache-aware embedding core. Inference runs under
-// localEmbedMu because hugot pipelines are not concurrency-safe.
-func computeEmbed(text string) []float32 {
+// run() is the single-job convenience path (kept so callers that hold one job
+// reuse the exact same fan-out as the batched worker instead of a second copy).
+func (j embedJob) run() {
+	runEmbedBatch([]embedJob{j})
+}
+
+// computeEmbedBatch is the cache-aware embedding core for a group of texts. It
+// runs ONE hugot/GoMLX forward pass over the cache-MISSES only (already-cached
+// texts short-circuit), which is dramatically cheaper per text than one call each.
+// Inference runs under localEmbedMu because hugot pipelines are not concurrency-safe.
+// Returns embeddings positionally aligned with texts (nil where the model is
+// unavailable or inference failed, matching computeEmbed's nil-on-failure).
+func computeEmbedBatch(texts []string) [][]float32 {
+	out := make([][]float32, len(texts))
 	if err := ensureLocalEmbedder(); err != nil || localEmbedPipe == nil {
-		return nil
+		return out
 	}
-	cacheKey := embedCacheKey(text)
-	if cached := embedCacheGet(cacheKey); cached != nil {
-		return cached
+	var missIdx []int
+	var missTexts []string
+	for i, t := range texts {
+		if cached := embedCacheGet(embedCacheKey(t)); cached != nil {
+			out[i] = cached
+		} else {
+			missIdx = append(missIdx, i)
+			missTexts = append(missTexts, t)
+		}
+	}
+	if len(missTexts) == 0 {
+		return out
 	}
 	localEmbedMu.Lock()
 	defer localEmbedMu.Unlock()
-	out, err := localEmbedPipe.RunPipeline([]string{text})
+	res, err := localEmbedPipe.RunPipeline(missTexts) // one call for all misses
 	if err != nil {
-		return nil
+		return out
 	}
-	if len(out.Embeddings) == 0 || len(out.Embeddings[0]) == 0 {
-		return nil
+	// Map each computed embedding back to its ORIGINAL text slot (missIdx[k]) and
+	// warm the cache. Guard the slice bounds so a short model response degrades to
+	// nil for that slot rather than panicking.
+	for k, i := range missIdx {
+		if k < len(res.Embeddings) && len(res.Embeddings[k]) > 0 {
+			out[i] = res.Embeddings[k]
+			embedCachePut(embedCacheKey(texts[i]), res.Embeddings[k])
+		}
 	}
-	embedCachePut(cacheKey, out.Embeddings[0])
-	return out.Embeddings[0]
+	return out
+}
+
+// computeEmbed is the single-text convenience wrapper over computeEmbedBatch
+// (kept for the sync path / warmup so there is exactly one embedding code path).
+func computeEmbed(text string) []float32 {
+	return computeEmbedBatch([]string{text})[0]
 }
 
 // tryQueueEmbed queues a fire-and-forget background embedding. onDone runs on
