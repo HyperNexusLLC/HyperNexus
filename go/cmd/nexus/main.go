@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/pprof"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -383,6 +384,28 @@ func runServe(args []string) int {
 		cfg.BaseURL(),
 		cfg.BaseURL(),
 	)
+	// pprof loopback debug listener (added 2026-12-09). WHY: the kernel has a
+	// recurring silent CPU+memory runaway (spins ~1.35 cores + grows past 1GB then
+	// eventually stalls). The spinning goroutine could not be identified - there was
+	// no /debug/pprof endpoint, the CrashCapture log only traps fatals (not spins),
+	// and no external dump tool (procdump/dlv) is installed. A dedicated, loopback-only
+	// listener on :6060 serves net/http/pprof on its OWN mux (so it can never leak into
+	// or disturb the main server's routes). When the kernel next runs hot,
+	// GET http://127.0.0.1:6060/debug/pprof/goroutine?debug=2 (and /debug/pprof/profile
+	// for a CPU sample) names the exact hot/leaked goroutine. Loopback-bound so profiles
+	// are never exposed off-box.
+	go func() {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/debug/pprof/", pprof.Index)
+		mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+		mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+		mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+		mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+		log.Printf("[pprof] loopback debug listener on http://127.0.0.1:6060/debug/pprof/")
+		if err := http.ListenAndServe("127.0.0.1:6060", mux); err != nil {
+			log.Printf("[pprof] debug listener stopped: %v", err)
+		}
+	}()
 	server.PreWarmCaches()
 	if err := server.ListenAndServe(ctx); err != nil {
 		log.Printf("server failed: %v", err)

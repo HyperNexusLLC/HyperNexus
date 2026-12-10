@@ -98,10 +98,17 @@ function Start-Kernel {
     # doubled HyperNexus\HyperNexus\.memdb segment. Anchor the kernel to the
     # repo root (derived from the binary's own location, so the script stays
     # movable). Kernel-side absolute-path hardening is TODO (defense in depth).
-    Start-Process -FilePath $KernelPath -ArgumentList "serve" -WindowStyle Hidden `
+    $kproc = Start-Process -FilePath $KernelPath -ArgumentList "serve" -WindowStyle Hidden `
         -WorkingDirectory (Split-Path -Parent (Split-Path -Parent $KernelPath)) `
         -RedirectStandardOutput (Join-Path $script:LogDir "kernel-serve.log") `
-        -RedirectStandardError (Join-Path $script:LogDir "kernel-serve.err.log")
+        -RedirectStandardError (Join-Path $script:LogDir "kernel-serve.err.log") -PassThru
+    # Throttle the kernel to BELOW-NORMAL priority (2026-12-09). WHY: root-caused the
+    # long-standing kernel CPU/memory runaway to the memory-embedding worker
+    # (memorystore.startEmbedWorker -> hugot FeatureExtractionPipeline -> GoMLX
+    # transformer inference, plus SQLite FTS5). It legitimately saturates ~1.3 cores
+    # for long stretches while indexing memories. Below-normal keeps the workstation
+    # responsive while it works (per ops directive) instead of starving the UI.
+    try { $kproc.PriorityClass = 'BelowNormal'; Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Kernel PID $($kproc.Id) throttled to BelowNormal priority" } catch {}
 
     # Wait for port to actually bind (up to 15 seconds)
     for ($i = 1; $i -le 15; $i++) {
@@ -218,14 +225,18 @@ function Start-Dashboard {
 	}
     Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Starting dashboard (:7779)..."
     Start-Process -FilePath "cmd.exe" -ArgumentList "/c", "_start_prod.bat" -WorkingDirectory $WebDir -WindowStyle Hidden
-    for ($i = 1; $i -le 15; $i++) {
+    # 60s (was 15s): Next.js cold start/compile can exceed 15s, and the old tight
+    # window made the watchdog declare failure and restart mid-boot (restart loop
+    # observed 2026-12-09 17:55-18:01: 5x 'failed to respond after 15s'). Give the
+    # dashboard real headroom to finish compiling before declaring it dead.
+    for ($i = 1; $i -le 60; $i++) {
         Start-Sleep -Seconds 1
         if (Test-DashboardHealth) {
             Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Dashboard started (after ${i}s)"
             return $true
         }
     }
-    Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Dashboard failed to respond after 15s"
+    Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Dashboard failed to respond after 60s"
     return $false
 }
 
