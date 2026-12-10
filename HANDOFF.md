@@ -1,3 +1,65 @@
+# Session handoff — watchdog/supervisor ownership reconcile (2026-12-10)
+
+## Done
+
+- **Catch-up (Pi + MiMo):** the latest Pi HyperNexus session
+  (`2026-11-27T12-14-49-…jsonl`) is a scheduled "do all" loop on exhausted
+  `mimo-v2.6-pro` quota (`429` spam), not product work. Real continuity is
+  this file + `MEMORY.md` + `TODO.md` + `git log`. MiMo session store for
+  this workspace had nothing newer than the Dec 4 import noise. Runtime
+  verified: `VERSION=1.0.117`, kernel `:7778/health` ok (v1.0.117), dashboard
+  `:7779` HTTP 200.
+- **Committed leftover v1.0.117-era work** (`e1ee2ae4a1`): `RouteAlias`
+  now renders a named redirect placeholder (council/director/squads/knowledge
+  aliases use it), version stamps synced 1.0.117 across packages/plugins/
+  buildinfo, MEMORY lessons (surface counts / poisoned `.next` / `fetch`
+  `res.ok`), `.next-stale*` gitignored. Runtime caches left uncommitted.
+- **Reconciled `scripts/kernel-watchdog.ps1` vs `bin/hn-supervisor.ps1`.**
+  CORRECTION to the 2026-12-09 claim that they "have not collided in
+  practice": they collided hard on 2026-12-09 20:47–21:03 (4× supervisor
+  "kernel DOWN - reviving" racing the watchdog's restart window; supervisor
+  launched **`dev.mjs` on :7779** while the watchdog launched
+  **`_start_prod.bat`**). Two different dashboard products fighting for one
+  port, plus double kernel revive.
+
+### Ownership contract (authoritative)
+
+| Surface | Owner | Fallback |
+|---|---|---|
+| `:7778` kernel | `kernel-watchdog.ps1` (task `HyperNexus-KernelWatchdog`, elevated, 30s) | `hn-supervisor.ps1` last-resort |
+| `:7779` dashboard | same, via `_start_prod.bat` (PROD standalone) | same last-resort, **never `dev.mjs`** |
+| `:7781` trace-arm | same | (watchdog only) |
+
+`bin/hn-supervisor.ps1` (task `HyperNexus-Supervisor`, 2-min, Limited) now
+**yields whenever the watchdog is alive**. Aliveness = task `Running` AND
+(watchdog log fresh ≤90 min OR both ports bound). Portable on purpose:
+a Limited caller cannot read an elevated process `CommandLine` (observed —
+PID visible, CommandLine empty, false "not alive" → spurious re-arm).
+Last-resort path first `Start-ScheduledTask` the watchdog, then revive with
+the watchdog's own recipes.
+
+Watchdog side: added a ~55-minute heartbeat so a quiet healthy loop is
+visible in `.hypernexus/logs/kernel-watchdog.log`. **The currently-running
+watchdog process started 2026-12-09 21:03 and predates that code** — restart
+it once (elevated: `Stop-ScheduledTask` / `Start-ScheduledTask
+HyperNexus-KernelWatchdog`) to pick up the heartbeat. Until then the
+ports-up clause covers it.
+
+Verified: supervisor run while watchdog alive = zero start actions, zero new
+log noise (heartbeat not due), kernel+dashboard stayed healthy.
+
+## Next
+
+1. Restart `HyperNexus-KernelWatchdog` once (elevated) to load the heartbeat.
+2. `ai-tools`/`inspector` complexity refactor (lint `AIToolsDashboard` cc 147)
+   — shared tree is clear (`Sidebar.tsx` not dirty).
+3. Owner-gated unchanged: Muse.ai login for dual-agent sweep, deploy-timer
+   console sequence, credential/SSE token rotation + prod redeploy,
+   Stripe $1 → Mercury payout. Pricing FINAL in `docs/PRICING.md`.
+4. Tier-3 warm slice: lint hygiene / shape-safe audit.
+
+---
+
 # Session handoff — kernel death-loop root cause + fix (2026-12-09, post v1.0.116)
 
 ## Done

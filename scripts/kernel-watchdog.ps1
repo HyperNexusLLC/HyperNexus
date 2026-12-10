@@ -1,6 +1,12 @@
 # HyperNexus Kernel Watchdog
-# Checks kernel health and restarts if down.
+# PRIMARY owner of :7778 (kernel), :7779 (dashboard via _start_prod.bat), and
+# :7781 (trace-arm). Scheduled task `HyperNexus-KernelWatchdog` (elevated).
 # Usage: .\kernel-watchdog.ps1 [-KernelPath <path>] [-Port <port>]
+#
+# OWNERSHIP (2026-12-10 reconcile): `bin/hn-supervisor.ps1` (task
+# `HyperNexus-Supervisor`) is a FALLBACK safety net only. It yields whenever
+# a live `kernel-watchdog.ps1` process exists, so the two never race a revive.
+# If you change a start recipe here, change the fallback copy there too.
 
 param(
     [string]$KernelPath = "C:\Users\hyper\workspace\HyperNexus\bin\hypernexus.exe",
@@ -369,6 +375,14 @@ function Start-TraceArm {
     if (-not (Test-TraceArmHealth)) {
         Write-Host "[$(Get-Date -Format 'HH:mm:ss')] trace-arm down, restarting..."
         Start-TraceArm | Out-Null
+    }
+    # Heartbeat ~hourly so a quiet healthy loop is visible in the log. Without
+    # this, hours of silence looked like the watchdog had died (and tempted
+    # the fallback supervisor to start competing processes). Timestamp-based
+    # (not wall-clock minute 0) so a drifting 30s loop cannot miss or double-fire.
+    if (-not $script:lastHeartbeat -or ((Get-Date) - $script:lastHeartbeat).TotalMinutes -ge 55) {
+        $script:lastHeartbeat = Get-Date
+        Write-Host "[$(Get-Date -Format 'HH:mm:ss')] HEARTBEAT kernel=up (quiet loop alive)"
     }
     Start-Sleep -Seconds $CheckIntervalSec
 }
