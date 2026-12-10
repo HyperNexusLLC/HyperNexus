@@ -1,11 +1,7 @@
-'use client';
-import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import RouteAlias from "@/components/RouteAlias";
 
+// Deep-link alias preserved (Directive §3B): this route is not a screen.
+// Target kept as a literal so the alias stays greppable and testable.
 export default function RedirectPage() {
-    const router = useRouter();
-    useEffect(() => {
-        router.replace('/dashboard#mission-control');
-    }, [router]);
-    return null;
+	return <RouteAlias to="/dashboard#mission-control" />;
 }
