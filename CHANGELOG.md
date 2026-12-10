@@ -1,10 +1,30 @@
-# Changelog
+﻿# Changelog
 
 All notable changes to HyperNexus will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+
+## [1.0.121] - 2026-12-10
+
+### Fixed
+- **Dashboard `/_next/static/*` 404s (HTML 200 while UI hung on
+  RECONNECTING).** `standalone/apps/web/server.js` bakes its build-time
+  `distDir` (`./.next-build-locked-<ts>`) and serves hashed assets from
+  that folder's `static/`. A manual graft had populated `.next/static`
+  instead of the baked path, so every chunk/media 404'd after a
+  `node_modules` repair. Added
+  `apps/web/scripts/sync-embedded-static.mjs` to copy
+  `.next-build/static` into the baked distDir and reap stale embedded
+  locked dirs (same contract as `build-dashboard.mjs` step 5, runnable
+  without a full rebuild). Verified over Edge CDP: 18/18 asset refs 200,
+  hydration clears the shell, Inspector Session Working Set shows the
+  empty-but-valid fallback (pairs with the v1.0.120 working-set contract).
+
+### Ops
+- Documented the baked-distDir trap in `HANDOFF.md` so future grafts do
+  not repeat the 103-route broken-asset outage pattern.
 ## [1.0.120] - 2026-12-10
 
 ### Fixed
@@ -21,7 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so the usable empty body was thrown away and the UI hard-failed.
   The validating test `TestMCPEmptyStateRoutesFallBackLocally` was skipped;
   it is now live and asserts 200 + `success:true`.
-  Verified live after kernel swap: `GET /api/mcp/working-set` → 200
+  Verified live after kernel swap: `GET /api/mcp/working-set` â†’ 200
   `"fallback":"go-local-mcp"` + empty `tools:[]` with `degraded` marker.
 
 ### Known issues (pre-existing, not introduced here)
@@ -37,35 +57,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   monolith into three files without changing behavior or the default export
   (`InspectorDashboard`, still imported by `tool-surface-tabs.tsx` and
   `mcp/page.tsx`):
-  - `use-inspector-data.ts` (~362 lines) — queries, mutations, filters,
+  - `use-inspector-data.ts` (~362 lines) â€” queries, mutations, filters,
     URL-sync effects, shape-safe `toArray()` normalization.
-  - `inspector-sections.tsx` (~419 lines) — presentational panels
+  - `inspector-sections.tsx` (~419 lines) â€” presentational panels
     (InspectorStatCards, ToolListSidebar, ExecutionPane, WorkingSetPanel,
     TelemetryPanel, RouterTrafficPanel).
-  - `view.tsx` (~54 lines) — Suspense shell + composition only.
+  - `view.tsx` (~54 lines) â€” Suspense shell + composition only.
   Verified: `tsc --noEmit` exit 0; Edge CDP smoke of the Inspector tab shows
   all six panels, zero uncaught exceptions, no error boundary.
 
 ### Known issues (pre-existing, not introduced here)
-- Kernel `/api/mcp/working-set` returns `503` while `/health` is `200` —
+- Kernel `/api/mcp/working-set` returns `503` while `/health` is `200` â€”
   dashboard shows the tRPC-fallback banner and an empty working set. Tracked
   as P2 ops debt.
 
 ## [1.0.118] - 2026-12-10
 
 ### Changed
-- **AIToolsDashboard complexity refactor (Tier-1 lint cc 147 → thin composition).**
+- **AIToolsDashboard complexity refactor (Tier-1 lint cc 147 â†’ thin composition).**
   Split the 713-line monolith at `apps/web/src/app/dashboard/mcp/ai-tools/view.tsx`
   into three files without changing behavior or the default export
   (`AIToolsDashboard`, still imported by `tool-surface-tabs.tsx` and
   `mcp/page.tsx`):
-  - `use-ai-tools-data.ts` (~224 lines) — all queries, envelope `toArray()`
+  - `use-ai-tools-data.ts` (~224 lines) â€” all queries, envelope `toArray()`
     normalization, derived memos, reload/clear metadata mutations, filter state.
-  - `ai-tools-sections.tsx` (~517 lines) — presentational panels
+  - `ai-tools-sections.tsx` (~517 lines) â€” presentational panels
     (DetectionBadge, ExecutionEnvironmentPanel, CliHarnessPanel,
     ProviderDirectoryPanel, ToolSearchPanel, ToolListPanel, MetadataCachePanel,
     CoverageCard, OperationalCoveragePanel, StatCard, ReadinessCard).
-  - `view.tsx` (~107 lines) — composition only, panels ordered by frequency of use.
+  - `view.tsx` (~107 lines) â€” composition only, panels ordered by frequency of use.
   Verified: `tsc --noEmit` clean; Edge CDP `:9222` smoke of the AI Tools tab
   shows all nine panels, zero uncaught exceptions, no error boundary.
 
@@ -80,7 +100,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transient `memory.db` open failure (SQLite lock contention from stale/zombie
   instances) left the store nil; the `Warm()` path guarded nil but the gossip
   block did not, so the constructor derefed `vs.db` and panicked BEFORE the
-  kernel could bind :7778 — revive, panic, repeat while contention lasted.
+  kernel could bind :7778 â€” revive, panic, repeat while contention lasted.
   Now: the store-open error is logged (never discarded), gossip setup is gated
   on a nil store (degraded mode prints `[Gossip] skipped: ... running
   degraded`), `NewGossipStoreAdapter(nil)` returns nil instead of panicking
@@ -99,24 +119,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   *why* they are disabled and *how to enable* them instead of just greying out.
   Shared `Button` gained a `disabledReason` prop (hover tooltip **and** `sr-only`
   text, since a tooltip alone is invisible to screen readers). Also replaced
-  `disabled:pointer-events-none` with `disabled:pointer-events-auto` — the stock
+  `disabled:pointer-events-none` with `disabled:pointer-events-auto` â€” the stock
   shadcn value blocks the very hover that would show the reason. Native
   `disabled` still prevents click and keyboard activation.
 - **Poisoned `.next` dev cache.** `.next` held Jul 19 artifacts mixed with Dec 9
-  and no `BUILD_ID`; a mass recompile produced 352× HTTP 500 on
+  and no `BUILD_ID`; a mass recompile produced 352Ã— HTTP 500 on
   `/_next/static/chunks/*.css`. Moved aside non-destructively to
-  `.next-stale-20261209-210905`. Route-load audit went 52/51 → 100/3, P0 352 → 0.
+  `.next-stale-20261209-210905`. Route-load audit went 52/51 â†’ 100/3, P0 352 â†’ 0.
 
 ### Changed
 - **Merged 65 duplicate redirect shims into one `RouteAlias`.** 65 dashboard
   `page.tsx` files were byte-identical 11-line client shims (`return null` +
   `router.replace`). Behaviour-preserving: every alias verified to return the
-  same 307/200 target as before. Six files deliberately left alone —
+  same 307/200 target as before. Six files deliberately left alone â€”
   `council`/`director`/`squads` (16-line variants), `knowledge` (20-line), and
   the two real pages (`mcp` 2388 lines, `swarm` 1106 lines).
 
 ### Removed
-- **`apps/web/src/components/Sidebar.tsx`** — 33.7 KB, never imported anywhere.
+- **`apps/web/src/components/Sidebar.tsx`** â€” 33.7 KB, never imported anywhere.
   Content preserved at `archive/dead-code-2026-02-08/dead-code/apps-web/Sidebar.tsx`
   (1,147 lines). Measured cyclomatic complexity 120 with 118 outgoing calls.
 
@@ -129,8 +149,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (a ~5h kernel gap was observed). The supervisor ticks every 2 minutes:
   TCP-connect health gate on 7778/7779, detached `cmd /c start` revival that
   survives the launcher's exit, idempotent, never kills a healthy listener,
-  hourly heartbeat with HTTP latency samples (telemetry only — a cold Next.js
-  compile legitimately silences a bound socket for 60–90s on this box, so
+  hourly heartbeat with HTTP latency samples (telemetry only â€” a cold Next.js
+  compile legitimately silences a bound socket for 60â€“90s on this box, so
   TCP-bound = alive is the correct revive gate). `restart-kernel.ps1` step 4
   now uses the same detached recipe.
 - **`apps/web/src/lib/shape-safe.test.ts` (11 tests) + typed guard overload
@@ -139,7 +159,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exact payload that blanked `brain/view`) across every kernel-era envelope
   shape, and encodes the narrow-at-state-boundaries rule (a bare cast compiles
   but crashes render).
-- **`docs/e2e/LOCAL-AUDIT-2026-12-09.md`** — route-sweep re-baseline (103
+- **`docs/e2e/LOCAL-AUDIT-2026-12-09.md`** â€” route-sweep re-baseline (103
   routes, 89 PASS / 14 WARN / 0 FAIL) with every WARN triaged to benign
   (navigation-abort fetches, one Windows `ERR_NO_BUFFER_SPACE` transient, one
   transient skills-summary 502 that re-probes healthy with graceful bridge
@@ -148,61 +168,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Notes
 - **Elevated-kernel deploy recipe** (documented in `HANDOFF.md`): the kernel
   runs elevated (spawned by `HyperNexus-KernelWatchdog`, RunLevel Highest) so
-  user-context kills are denied. Deploy = stop the watchdog task →
-  `POST /api/shutdown` (clean 4s exit) → copy binary → start detached →
+  user-context kills are denied. Deploy = stop the watchdog task â†’
+  `POST /api/shutdown` (clean 4s exit) â†’ copy binary â†’ start detached â†’
   re-enable the watchdog. `swap-kernel.ps1` cannot replace the binary of an
-  elevated running kernel — use the recipe.
+  elevated running kernel â€” use the recipe.
 
 ## [1.0.116] - 2026-02-08
 
 ### Fixed
-- **The intermittent "Dashboard failed to load" — root-caused and fixed
+- **The intermittent "Dashboard failed to load" â€” root-caused and fixed
   (two real bugs, not harness noise).** CDP exception capture against the
   minified chunk's error site found `TypeError: (s ?? []) is not iterable`
   thrown inside `brain/view.tsx`'s `activeResults` useMemo: memory-search
   query payloads arrive as `{ data: [...] }` envelopes on some kernel eras,
-  and the `x ?? []` guards only covered null/undefined — a truthy envelope
+  and the `x ?? []` guards only covered null/undefined â€” a truthy envelope
   made `for..of` throw and the error boundary blanked the dashboard. Fixed
   shape-safely (`toMemoryRecordList()` through all 6 consumption sites +
   `mergeMemoryRecords`), which also killed the latent `.filter`-on-envelope
   bugs in the same paths. Second defect: the nav anchor array was a two-era
-  merge splice — a stale tooltip-less 6-entry block duplicated the tooltip
+  merge splice â€” a stale tooltip-less 6-entry block duplicated the tooltip
   era's entries (`key={item.href}` duplicates = the dev log's "two children
   with the same key" warnings), making reconciliation nondeterministic.
 - **The workflow phantom default (`test-workflow`) is gone.** The orchestrator
   block fired a doomed `workflow.getGraph` for a demo id on every mount (404
-  → -32603 noise in the tRPC mega-batch). Now render-time derived selection
-  (user pick wins, else the first listed workflow — no state updates during
+  â†’ -32603 noise in the tRPC mega-batch). Now render-time derived selection
+  (user pick wins, else the first listed workflow â€” no state updates during
   hydration). Network trace on mount: 0 getGraph calls, 0 test-workflow ids.
   `dashboard-workflow-orchestration-section.tsx` also surfaces
-  start/resume/pause failures inline — they used to vanish into an empty
+  start/resume/pause failures inline â€” they used to vanish into an empty
   `catch {}`.
 
 ### Added
 - **All four MCP tool surfaces composed onto the unified dashboard page.**
   `ai-tools`, `always-on`, and `inspector` joined the catalog (they were
-  orphaned by the middleware's route rewrite — every legacy `/dashboard/mcp/*`
+  orphaned by the middleware's route rewrite â€” every legacy `/dashboard/mcp/*`
   route landed on the mcp-registry section with no way to reach them). One
   lazy tab group (`ToolSurfaceTabs`): Catalog first (frequency of use), then
   AI Tools, Always-On, Inspector last (admin tier), every tab tooltipped.
   Only the active tab mounts, so switching fires only that view's queries.
-  New sound regression gate `scripts/e2e-tool-surface-check.cjs` — tablist
+  New sound regression gate `scripts/e2e-tool-surface-check.cjs` â€” tablist
   structure + `aria-selected` flips + panel-content-change assertions (the
   first version passed on label-regex false positives and was rewritten).
-- **`lib/shape-safe.ts` — `toArray()` envelope normalizer.** Accepts bare
+- **`lib/shape-safe.ts` â€” `toArray()` envelope normalizer.** Accepts bare
   arrays, `{data:[...]}`, named envelopes (`{tools}/{servers}/{keys}/
-  {events}/…`), double-wrapped, or undefined. The `x ?? []` crash class hit
+  {events}/â€¦`), double-wrapped, or undefined. The `x ?? []` crash class hit
   three views this session; every query payload in the tool surfaces now
   normalizes at the destructure site.
 - **`page-a..d` redirect dead-ends fixed.** `TAB_ANCHORS` had no `page-*`
-  entries at all — all 24 legacy subpage routes silently landed at the top
+  entries at all â€” all 24 legacy subpage routes silently landed at the top
   of the page. They now scroll to the section the route belongs to (matching
   the middleware's own page descriptions).
 
 ### Changed
 - Delta lint blockers cleared in every touched file: `DetectionBadge`
   extraction (killed two duplicated nested-ternary badge chains), flattened
-  loading/empty/list chains, `type="button"` on 3 buttons, 3 label↔control
+  loading/empty/list chains, `type="button"` on 3 buttons, 3 labelâ†”control
   associations (`htmlFor`/`id`), inverted a negation test.
 
 
@@ -210,7 +230,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The mega-batch latency tax: upstream breaker cooldown tuned 15s -> 5min.**
   Measured the dashboard's 30-procedure tRPC mega-batch: it inherits its
   slowest member, and `directorConfig.get` cost 2.05s every 15-second window
-  — it re-paid the multi-candidate dial probe against the dead sidecar ports
+  â€” it re-paid the multi-candidate dial probe against the dead sidecar ports
   the moment the breaker cooled down, dragging every panel behind it. The
   breaker now holds 5 minutes: one probe per window instead of twenty. The
   cooldown expiry remains the half-open probe (one attempt, re-opens on
@@ -222,18 +242,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Kernel Settings editor populated in 15s+ (silent empty box).** The
   `settings.get` procedure (0.16s standalone) rode `httpBatchLink`'s
-  30-procedure mega-batch and inherited the slowest procedure's latency —
+  30-procedure mega-batch and inherited the slowest procedure's latency â€”
   the config editor sat empty through its whole first life. Replaced with a
   dedicated `loadSettings()` through the `/api/go/api/settings` REST proxy
   (~0.16s, verified), with explicit **loading / error / empty** states in the
   editor (the mandate's requirement; it previously rendered a bare empty box
-  on any failure). The redundant tRPC query hook was removed — one loader,
+  on any failure). The redundant tRPC query hook was removed â€” one loader,
   one truth. Verified live: editor paints in <4s, validation rejects malformed
   JSON, net-zero save round-trips (e2e `settings-config` flow fully green).
 
 ### Changed
 - **e2e harness (`scripts/e2e-cdp-interactive.cjs`):** the CDP poll read
-  `r.result.result.value` while `rpc()` resolves one level shallower — every
+  `r.result.result.value` while `rpc()` resolves one level shallower â€” every
   populated-editor poll silently looped to `NEVER-LOADED`. Dual-shape return
   handling plus state-aware verdicts (the `NEVER-LOADED` line now carries the
   live loading/error/taLen state). New `settings-config` flow: browser-side
@@ -243,7 +263,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reconciliation (`git cherry` + decoded rewrite twins) proves the four
   retired branches hold zero unique work; their 1.67M-line residual diff is
   root-caused to deliberately-untracked `.hypernexus/edge-cdp-profile`
-  browser-profile junk. Recorded as a DO-NOTE — merging them would reintroduce
+  browser-profile junk. Recorded as a DO-NOTE â€” merging them would reintroduce
   deleted cache artifacts. Submodule `lumbros.me` verified clean at a6dae87.
 - **Version governance repair:** `VERSION`/`package.json` were frozen at
   1.0.108 while release commits advanced to 1.0.113 (release notes bumped
@@ -256,7 +276,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Portability: the knowledge graph travels.** `hn-memory-export/1` gains
   additive `kg-entity` / `kg-observation` / `kg-relation` record kinds with a
   `subject` field on `ExportRecord` (`counts.kg`, `ImportResult.kg_inserted`).
-  The gap was self-inflicted — the KG layer landed after the spec, and "what
+  The gap was self-inflicted â€” the KG layer landed after the spec, and "what
   moves between machines" would have left the graph behind. Ids derive over
   the canonical identity tuple with REDACTED values first (the derive-over-
   redacted invariant), so cross-machine merge stays concatenation + collision
@@ -276,37 +296,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Knowledge graph persistence (TODO (c): entities/relations schema + commit
-  path).** `memorystore/kg.go` — `kg_entities` / `kg_observations` /
+  path).** `memorystore/kg.go` â€” `kg_entities` / `kg_observations` /
   `kg_relations` tables co-located in the vault SQLite (one file, one backup
   story), with the vault's identity philosophy applied to the graph: NO
-  time-minted ids — entities key on (name, type), observations on
+  time-minted ids â€” entities key on (name, type), observations on
   (entity, content), relations on (from, to, type), every write
   INSERT OR IGNORE, so re-committing a graph is a no-op and two machines
   converge row-for-row. All content passes the ingest redaction gate
   (derive-over-redacted invariant). New `/api/knowledge/append` is the local
   commit path; the `/api/knowledge/graph` fallback now serves the local
   graph instead of an empty one (an empty store keeps the historical
-  response — the pinned contract survives unchanged), and
+  response â€” the pinned contract survives unchanged), and
   `/api/knowledge/stats` reports entity/relation/observation counts.
   Learned the hard way: name-only references (observations/relations carry
   no type) must bind to existing entities by name or they fork same-name
-  shadow rows — a 2-entity graph reported 4 before the fix. Tests: store
+  shadow rows â€” a 2-entity graph reported 4 before the fix. Tests: store
   idempotence + redaction + graph depth (`kg_test.go`) and the end-to-end
-  append→fallback contract (`TestKnowledgeAppendThenGraphFallback`); all
+  appendâ†’fallback contract (`TestKnowledgeAppendThenGraphFallback`); all
   pre-existing knowledge tests pass untouched.
 
 ## [1.0.111] - 2026-12-09
 
 ### Added
 
-- **`go/cmd/secretaudit` — read-only credential-shape auditor + remediation.**
+- **`go/cmd/secretaudit` â€” read-only credential-shape auditor + remediation.**
   Answers "do secrets sit in vault content that predates the ingest gate?"
   over any .db/.json store (mode=ro + query_only against a live kernel;
-  output is shape counts and row ids only — never content). Explicit
+  output is shape counts and row ids only â€” never content). Explicit
   `--redact-strong` mode applies the same strong-tier rewrite the ingest and
   export gates enforce, in place, ids untouched. First run against the live
-  stores: `l2_vault` (78k rows) held **17 strong credential shapes** —
-  pre-gate leaks — remediated in place (FTS mirrors sync via triggers);
+  stores: `l2_vault` (78k rows) held **17 strong credential shapes** â€”
+  pre-gate leaks â€” remediated in place (FTS mirrors sync via triggers);
   100 named-shape rows preserved by tier policy; `hypernexus.db`,
   `l3_cold_archive.db`, `sectioned_memory.json`, `memories.json` and the
   whole `.memdb` family clean. Verified after remediation: strong-hits=0.
@@ -318,15 +338,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Secret hygiene for the memory stack (secrets/PII scanning + redaction
   policy).** Credentials could sit in the vault in plaintext until export
   time, and a latent export-order bug derived record ids from RAW content
-  while shipping redacted text — so a secret-bearing memory got id H(raw)
+  while shipping redacted text â€” so a secret-bearing memory got id H(raw)
   across one machine and H(redacted) across another, silently forking the
   cross-machine merge dedupe (concatenation + id collision drop). Now:
-  `controlplane/secretredact.go` owns one two-tier policy — strong credential
+  `controlplane/secretredact.go` owns one two-tier policy â€” strong credential
   shapes (AWS/sk-/GitHub/bearer/PEM/Slack) are stripped at every ingest path
   (`handleMemoryAdd`, `handleProjectAppend`, `Manager.AddMemory`,
   `localAddAgentMemoryEntry`) BEFORE `DeriveMemID`, keeping the invariant
   "every id derives over redacted content"; named key=value shapes are
-  observed-but-preserved at ingest (they match code — `apiKey = getEnv()`)
+  observed-but-preserved at ingest (they match code â€” `apiKey = getEnv()`)
   and redacted at export/import trust boundaries. Export now redacts before
   deriving. Regression: `TestPortability_RoundTrip_SecretContent` (the
   cross-machine fork case) + 5 tier-policy tests in
@@ -358,7 +378,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Vector matrix idle-reload + re-index staleness.** ReEmbedAll wrote vectors
   to SQLite but never refreshed the in-process matrix (re-indexed rows stayed
-  invisible to search until cache expiry) — now refreshes per-row via
+  invisible to search until cache expiry) â€” now refreshes per-row via
   vecCacheRefresh, the same contract the commit path honours. With all
   in-band write paths refreshing per-row, vecCacheTTL is no longer a
   correctness bound: raised 30s -> 5min as a safety net for out-of-band DB
@@ -373,7 +393,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   billing fallback (`buildLocalBillingStatusResponse`) FABRICATED a paid
   subscription whenever config was absent: `"Commercial Cloud SaaS" /
   "ACTIVE (PAID)" / "$499.00 / month" / "Visa ending in 4242"` and invented
-  customer IDs — rendered on the dashboard as real revenue state, contradicting
+  customer IDs â€” rendered on the dashboard as real revenue state, contradicting
   both the consensus honesty rule and ground-truth pricing (docs/PRICING.md:
   $5/seat/mo). Absent config now reports explicit UNKNOWN; the block carries
   `available: false` + `source: "local-preview-unverified"`; seeded fiction keys
@@ -384,14 +404,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `localConfigList` issued two WRITE statements per READ
   (`PRAGMA journal_mode=WAL` + `CREATE TABLE IF NOT EXISTS`) before their SELECT,
   so every config read queued behind the kernel's memory/tab-state write traffic
-  on `busy_timeout=5000` — stacking `/api/billing/status` into 10-30s (measured
+  on `busy_timeout=5000` â€” stacking `/api/billing/status` into 10-30s (measured
   30s request timeouts under concurrent load). Schema init is now one-time
   (`ensureConfigSchema`, per-DB-path so per-test DBs still initialize); reads
   are pure SELECTs that under WAL never block behind writers. Live on v1.0.107:
-  3.7s / 3.5s / 2.9s, all 200 (was 13.5s → 19.9s → 30s timeout).
+  3.7s / 3.5s / 2.9s, all 200 (was 13.5s â†’ 19.9s â†’ 30s timeout).
 
 - **Upstream probe bound.** `callUpstreamJSON` now caps the entire upstream
-  phase at 4s (`context.WithTimeout`) before the honest local fallback —
+  phase at 4s (`context.WithTimeout`) before the honest local fallback â€”
   dead-sidecar candidates previously stacked their per-attempt 2s timeouts into
   13.5s+ before falling back.
 
@@ -402,7 +422,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Embed pipeline revived (semantic vector search was silently dead).**
 
   Root cause: the memory-stall fix passed `options.WithIntraOpNumThreads` to
-  `hugot.NewGoSession` — but every hugot option is **ORT-backend-only**, so
+  `hugot.NewGoSession` â€” but every hugot option is **ORT-backend-only**, so
   session creation failed on every call and the failure was cached behind a
   bare `modelLoaded: false` boolean. The Go backend needs no options and no
   `onnxruntime.dll`. Fixed in `local_embed.go`; the CPU-saturation cap the
@@ -411,12 +431,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   embed returns 384-dim vectors, semantic query over the 39,855-row store
   returns ranked results.
 
-- **The missing 90MB model was also never installed** — `model.onnx`
+- **The missing 90MB model was also never installed** â€” `model.onnx`
 
   (all-MiniLM-L6-v2) downloaded via `scripts/download-embed-model.mjs`
-  (tokenizer.json had been present since Nov 27 — a partial setup).
+  (tokenizer.json had been present since Nov 27 â€” a partial setup).
 
-- **`EmbedderError()` honesty fix** — the cached loader failure is now
+- **`EmbedderError()` honesty fix** â€” the cached loader failure is now
 
   surfaced verbatim as `embedError` in the memory/compat/overview stats
   payloads instead of dying silently behind a boolean. This exact error
@@ -424,13 +444,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **`local_embed_integration_test.go`** — the test that unmasked the bug:
+- **`local_embed_integration_test.go`** â€” the test that unmasked the bug:
 
   loads the real model, asserts a warm embed, and reports loader failures
   VERBATIM (skips when the model is absent). The ONNX path previously had
   zero test coverage.
 
-- **`onnxruntime.dll` (bin/, untracked)** — Microsoft ORT 1.18.1 from the
+- **`onnxruntime.dll` (bin/, untracked)** â€” Microsoft ORT 1.18.1 from the
 
   official NuGet package; not required by the Go backend but enables the
   ORT backend path if ever switched.
@@ -441,18 +461,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Crash-capture workspace resolver hardened.** `installCrashCapture` no
 
-  longer falls back to "whatever CWD happens to be" — the 2026-12-06 watchdog
+  longer falls back to "whatever CWD happens to be" â€” the 2026-12-06 watchdog
   bug left the kernel's CWD at `C:\WINDOWS\system32` and the old fallback
   created `.hypernexus\` inside system32 and registered crash fatals there.
-  Resolution order is now: `HYPERNEXUS_WORKSPACE_ROOT` env → marker walk up
-  from CWD → marker walk up from the **executable's directory** → loud
+  Resolution order is now: `HYPERNEXUS_WORKSPACE_ROOT` env â†’ marker walk up
+  from CWD â†’ marker walk up from the **executable's directory** â†’ loud
   refusal (`[CrashCapture] DISABLED: ...`) instead of writing anywhere
   arbitrary. 4 unit tests in `cmd/nexus/main_test.go`, including the exact
   system32 shape.
 
 ### Added
 
-- **`scripts/soak-trpc.cjs`** — the long-pending sustained-load soak for the
+- **`scripts/soak-trpc.cjs`** â€” the long-pending sustained-load soak for the
 
   tRPC compat layer and the 1.0.101 batch-cache-key fix: rotating inputs
   across `mcp.searchTools` and `billing.getCostHistory`, single + batch
@@ -467,13 +487,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Verified live: sweep healed the backlog (`updated: 175, errors: 0`, 95s); the embedding gap the honesty fields exposed (371 rows) closed to ~11 (remainder = honest embed skips + live vault churn).
 
 ### Notes
-- `bin/swap-kernel.ps1` has a `-Start` switch that starts the kernel after the swap — the earlier "restart trap" was a call-site omission of the flag, not a missing feature. Use `swap-kernel.ps1 -Start`.
+- `bin/swap-kernel.ps1` has a `-Start` switch that starts the kernel after the swap â€” the earlier "restart trap" was a call-site omission of the flag, not a missing feature. Use `swap-kernel.ps1 -Start`.
 - Full web vitest suite (all files) timed out past 400s in this environment; targeted suites (metrics: 6 files / 24 tests) run green in 1.7s via `node node_modules/vitest/vitest.mjs run <path>`. Tracked for investigation.
 
 
 
 ### Added
-- **Vector-cache boot pre-warm** (`VectorStore.Warm`, called at server start in a background goroutine): the first semantic query after boot no longer pays the multi-second lazy matrix load (39k+ rows) on top of model warm-up — the cause of the addon's `HTTP 0 ... Retry` cold-start timeouts.
+- **Vector-cache boot pre-warm** (`VectorStore.Warm`, called at server start in a background goroutine): the first semantic query after boot no longer pays the multi-second lazy matrix load (39k+ rows) on top of model warm-up â€” the cause of the addon's `HTTP 0 ... Retry` cold-start timeouts.
 - **Honest cache telemetry**: `VecCacheTelemetry` now reports `storeRows` (embedded rows, `vec_l2_vault`) and `vaultRows` (total records, `l2_vault`) beside `rows` (in-memory matrix), ending the "39,855 stored vs 0 cached" misread that masked the dead embed pipeline. Unknown counts report `-1`/`null`, never a fake zero.
 - **Re-index UI wiring**: dashboard metrics page gains an embedder status chip (Loaded/Off + error tooltip), store/embedded/cached row counts, and a "Re-index vectors" button driving `POST /api/memory/re-embed` with busy state + per-run result note (Section 5: backend features must be wired to the frontend).
 - Coverage: `vector_warm_test.go` (Warm idempotence, telemetry honesty, CHECK-constrained `memory_type` fixture); normalizer honesty-field assertions.
@@ -483,33 +503,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Verified (v1.0.104 live)
 - Cold-start semantic query: **3.0s with real results** on a 14-second-old boot (previously timed out past the addon's 8s budget).
-- Honest telemetry live: `embedError:""`, `modelLoaded:true`, `storeRows: 41010`, `vaultRows: 41379` — the 369-row embedding gap is now observable instead of hidden behind a cache-row counter.
+- Honest telemetry live: `embedError:""`, `modelLoaded:true`, `storeRows: 41010`, `vaultRows: 41379` â€” the 369-row embedding gap is now observable instead of hidden behind a cache-row counter.
 
 ### Notes
 - `vecCacheTTL` is 30s: a query after >30s idle re-pays the matrix load (~3.4s at 39k rows, within the addon's 8s timeout but slow). Logged as P3.
-- vitest is currently missing from `apps/web/node_modules` (hoisted to root; local npx resolution fails) — environment churn from concurrent lanes, tracked for recovery.
+- vitest is currently missing from `apps/web/node_modules` (hoisted to root; local npx resolution fails) â€” environment churn from concurrent lanes, tracked for recovery.
 
 
 
-Catch-up entry for the 1.0.90 → 1.0.100 development sweep (previously unlogged;
-recorded 2026-12-06). Versions 1.0.90–1.0.100 shipped as a continuous
+Catch-up entry for the 1.0.90 â†’ 1.0.100 development sweep (previously unlogged;
+recorded 2026-12-06). Versions 1.0.90â€“1.0.100 shipped as a continuous
 hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Added
 
-- **A2A kernel contract K1–K6** — signed Ed25519 envelope ingress, deliveredVia
+- **A2A kernel contract K1â€“K6** â€” signed Ed25519 envelope ingress, deliveredVia
 
   policy gates, hierarchical observation with cross-tenant denial,
   mutual-fingerprint pairing, forward-only delivery state machine,
   least-privilege manifest validation (19/19 tests, 7/7 conformance vs the
   AngelAgent reference).
 
-- **Session-replay proof surface** — `/api/replay/timeline` + `/activation`
+- **Session-replay proof surface** â€” `/api/replay/timeline` + `/activation`
 
   (TTFO onboarding metric), `/dashboard/session-replay` page, demo kit +
   trace-arm scripts.
 
-- **Pull-based deploy kit** (`scripts/deploy/`) — server pulls, builds natively,
+- **Pull-based deploy kit** (`scripts/deploy/`) â€” server pulls, builds natively,
 
   health-gates the swap, auto-rolls back (sim drill 3/3 green). SSH-independent
   by design; runbook `docs/ops/PULL_DEPLOY.md`.
@@ -518,17 +538,17 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Changed
 
-- **tRPC honesty sweep** — ~35 procedures forwarded to live REST via
+- **tRPC honesty sweep** â€” ~35 procedures forwarded to live REST via
 
-  `getCompatRoute` (supported 128→154/174); unsupported ones fail loudly with
+  `getCompatRoute` (supported 128â†’154/174); unsupported ones fail loudly with
   honest UNAVAILABLE states. "Empty is not an error" adopted as policy
   (200 + `degraded` field).
 
-- **QA/console sweep** — CDP audit across 102 dashboard routes cut findings
+- **QA/console sweep** â€” CDP audit across 102 dashboard routes cut findings
 
-  46 → 5 (remainder honest states).
+  46 â†’ 5 (remainder honest states).
 
-- **Site copy** (marketing_agent) — consensus cut-list batch: MCP-count claims
+- **Site copy** (marketing_agent) â€” consensus cut-list batch: MCP-count claims
 
   neutralized, trial CTA mislabels + phrasing fixed, version chaos defused
   (published release = v1.0.0), README claims LOCAL-qualified and stale pricing
@@ -536,64 +556,64 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Fixed
 
-- **Dashboard outage (102 routes silently serving 200 + 404 static assets)** —
+- **Dashboard outage (102 routes silently serving 200 + 404 static assets)** â€”
 
   three stacked causes: dual-brand launcher racing for :7779, shallow watchdog
   health check, and a build-time `distDirRoot` baked into the standalone
   `server.js` never populated at merge-back. Canonical launcher, deep asset
   health check, build-time static merge.
 
-- **Supervision** — wedge-aware watchdog (force-kill port owner before
+- **Supervision** â€” wedge-aware watchdog (force-kill port owner before
 
   restart), persistent kernel stdout/stderr logs, port-based dashboard kill on
   shutdown, systray silent-failure now logs loudly.
 
-- **Kernel hardening** — version drift (fixed swap script), CORS wildcard leaks
+- **Kernel hardening** â€” version drift (fixed swap script), CORS wildcard leaks
 
   (single policy owner), tRPC search input forwarding, embedder warmup at
   startup, fact read-after-write retry.
 
-- **Git hygiene** — LFS-blob corruption healed via scoped history rewrite; lost
+- **Git hygiene** â€” LFS-blob corruption healed via scoped history rewrite; lost
 
   blob `02e0053a` reachable from zero refs; stray `gitlab/HEAD` deleted.
 
-- **tRPC cache correctness (2026-12-06)** — batch cache keys were derived from
+- **tRPC cache correctness (2026-12-06)** â€” batch cache keys were derived from
 
   the batch slot index, so different inputs at the same slot shared one entry
   (`mcp.searchTools{query:"memory"}` poisoned the next `{query:"billing"}` for
-  the TTL — silently wrong search results). Keys now canonicalize the caller's
-  input; the cache is also bounded (1024 entries, expired-sweep on insert) —
+  the TTL â€” silently wrong search results). Keys now canonicalize the caller's
+  input; the cache is also bounded (1024 entries, expired-sweep on insert) â€”
   previously a burst of unique inputs pinned every payload forever. Regression
   tests: `trpc_cache_test.go` (2). Also verified the previously suspected
   `audit.query`/`mcp.getToolSchema` input-forwarding bugs were already fixed.
 
-- **Version governance (2026-12-06)** — `VERSION` is the single source: bumped
+- **Version governance (2026-12-06)** â€” `VERSION` is the single source: bumped
 
   to **1.0.101** and synced across 41 manifests (root was stale at 1.0.70;
-  commit messages had drifted ahead — they now reference the file's value).
+  commit messages had drifted ahead â€” they now reference the file's value).
   Kernel built + swapped via the sanctioned `swap-kernel.ps1`; live-verified
   on :7778 at 1.0.101.
 
-- **Two racing-lane merge splices repaired (2026-12-06)** —
+- **Two racing-lane merge splices repaired (2026-12-06)** â€”
 
   `apps/nexus-extension/packages/hmr/package.json` and
   `go/agents/maestro/package.json` each carried a concatenated devDeps block
   (duplicate `rollup`/`ts-node`/`ws` and `ws` keys) with a comma lost at the
-  splice point → invalid JSON that broke `sync-versions.mjs` and any parser.
+  splice point â†’ invalid JSON that broke `sync-versions.mjs` and any parser.
   Kept the newer of each duplicated key. Sweep: 593 package.json files parse.
 
-- **Watchdog CWD fix (2026-12-06)** — the kernel inherited `system32` as its
+- **Watchdog CWD fix (2026-12-06)** â€” the kernel inherited `system32` as its
 
   working directory (scheduled-task default), misresolving every relative path
   (crash log landed in system32; memdb import path doubled). `Start-Process`
   now sets `-WorkingDirectory` to the repo root. Exposed by the newly active
-  stderr capture — the observability fix paid for itself on day one.
+  stderr capture â€” the observability fix paid for itself on day one.
 
 ## [1.0.89] - 2026-12-01
 
 ### Fixed
 
-- CORS: the tRPC and SSE handlers emitted `Access-Control-Allow-Origin: *`, overriding the kernel's loopback-only CORS policy — any website could read kernel data cross-site. Origins are now enforced centrally (loopback + browser extensions only); pinned by tests.
+- CORS: the tRPC and SSE handlers emitted `Access-Control-Allow-Origin: *`, overriding the kernel's loopback-only CORS policy â€” any website could read kernel data cross-site. Origins are now enforced centrally (loopback + browser extensions only); pinned by tests.
 
 - The test-only `Handler()` chain now matches the live `ListenAndServe()` chain (panic recovery + CORS middleware were live-only).
 
@@ -651,127 +671,127 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Changed (2026-11-16, Muse)
 
-- **tRPC bridge compat round three (supported 100 → 128 of 144)**: agent tool dispatch, agent-memory stats, memory writes/reads (addFact, timeline window, cross-session links, relations), autonomy set/activate, commands execute, darwin evolve/experiment, director-config test/update, expert status, namespaces update, shell system history, MCP traffic, registry snapshot, server update, JSONC editor, tests start/stop, supervisor decompose/supervise, suggestions list, and tools.setAlwaysOn. Final unsupported set is 11 genuine live-LLM/subscription procedures (agent.chat, swarm transcripts/events, council.runSession, director.chat, swarm.startSwarm, healer.subscribe, healer vault reads, suggestions resolve/clear) plus 5 grep artifacts of hook names whose real procedures are supported. Day's arc: 27 → 128 supported, all measured by live census.
+- **tRPC bridge compat round three (supported 100 â†’ 128 of 144)**: agent tool dispatch, agent-memory stats, memory writes/reads (addFact, timeline window, cross-session links, relations), autonomy set/activate, commands execute, darwin evolve/experiment, director-config test/update, expert status, namespaces update, shell system history, MCP traffic, registry snapshot, server update, JSONC editor, tests start/stop, supervisor decompose/supervise, suggestions list, and tools.setAlwaysOn. Final unsupported set is 11 genuine live-LLM/subscription procedures (agent.chat, swarm transcripts/events, council.runSession, director.chat, swarm.startSwarm, healer.subscribe, healer vault reads, suggestions resolve/clear) plus 5 grep artifacts of hook names whose real procedures are supported. Day's arc: 27 â†’ 128 supported, all measured by live census.
 
-- **tRPC bridge compat round two (supported 66 → 100 of 144)**: MCP tool ops and working set (searchTools with query baking, callTool, getToolSchema, preferences, working-set load/unload/evictions), config list/update, corporate settings (the missing billing pair from round one), OAuth exchange, marketplace list/install, browser status/close-all, pulse, council sessions, hypernexusContext CRUD, settings get/update/provider-key, squad list/spawn/kill, and executeTool. What remains unsupported (44) is dominated by live-LLM chat operations (agent/director/council.run/swarm) and TS-only stores with no local engine — still honest `-32601`. Input shapes were verified against the handlers before mapping (the tool-call handler already translates toolName/arguments ↔ name/args).
+- **tRPC bridge compat round two (supported 66 â†’ 100 of 144)**: MCP tool ops and working set (searchTools with query baking, callTool, getToolSchema, preferences, working-set load/unload/evictions), config list/update, corporate settings (the missing billing pair from round one), OAuth exchange, marketplace list/install, browser status/close-all, pulse, council sessions, hypernexusContext CRUD, settings get/update/provider-key, squad list/spawn/kill, and executeTool. What remains unsupported (44) is dominated by live-LLM chat operations (agent/director/council.run/swarm) and TS-only stores with no local engine â€” still honest `-32601`. Input shapes were verified against the handlers before mapping (the tool-call handler already translates toolName/arguments â†” name/args).
 
-- **tRPC bridge compat expansion (supported procedures 27 → 66 of 144)**: a fresh census of dashboard-referenced procedures showed 117 returning `-32601`. Every procedure with a first-class local REST handler is now mapped in `getCompatRoute` (workflow list/executions/graph/start/pause/resume, supervisor session state/start/stop/restart, research queue/enqueue, autonomy level, metrics, audit, apiKeys, skills, MCP tools, namespaces, endpoints, MCP servers, healer history, tests, darwin, knowledge graph, logs, server health, billing routing mutations, Stripe subscribe, settings test-connection) — queries to GET routes, mutations to POST routes with the input forwarded. Procedures with no local equivalent (agent/council/squad/swarm chat-ops, marketplace, config/settings stores, OAuth, suggestions, MCP working-set internals) keep the honest `-32601`. Mapping pinned by `trpc_compat_test.go`; live census re-measured after deploy.
+- **tRPC bridge compat expansion (supported procedures 27 â†’ 66 of 144)**: a fresh census of dashboard-referenced procedures showed 117 returning `-32601`. Every procedure with a first-class local REST handler is now mapped in `getCompatRoute` (workflow list/executions/graph/start/pause/resume, supervisor session state/start/stop/restart, research queue/enqueue, autonomy level, metrics, audit, apiKeys, skills, MCP tools, namespaces, endpoints, MCP servers, healer history, tests, darwin, knowledge graph, logs, server health, billing routing mutations, Stripe subscribe, settings test-connection) â€” queries to GET routes, mutations to POST routes with the input forwarded. Procedures with no local equivalent (agent/council/squad/swarm chat-ops, marketplace, config/settings stores, OAuth, suggestions, MCP working-set internals) keep the honest `-32601`. Mapping pinned by `trpc_compat_test.go`; live census re-measured after deploy.
 
-- **Workflow executions/graph/history actually work now (was 100% errors)**: route metrics showed `GET /api/workflows/executions` at 5,568 requests / 5,568 errors — the handlers 503'd claiming "the local workflow engine is not initialized" while the engine is always initialized with built-ins. The dashboard polls that route every 2s, so the false 503 also flooded error metrics. All four read routes now fall back to real local run state: executions list (workflow id/status/currentNode/steps), single execution, step history, and the DAG graph (nodes/edges from `DependsOn`), with unknown ids reporting 404. Reads go through a new thread-safe `Workflow.Snapshot()` (the engine mutates workflows in place while running). The pre-existing zero-state contract test was updated to the new behavior with the reason recorded, plus new handler/snapshot tests. Live-verified on the deployed kernel (4 executions, graph 3 nodes/1 edge, history 3 steps).
+- **Workflow executions/graph/history actually work now (was 100% errors)**: route metrics showed `GET /api/workflows/executions` at 5,568 requests / 5,568 errors â€” the handlers 503'd claiming "the local workflow engine is not initialized" while the engine is always initialized with built-ins. The dashboard polls that route every 2s, so the false 503 also flooded error metrics. All four read routes now fall back to real local run state: executions list (workflow id/status/currentNode/steps), single execution, step history, and the DAG graph (nodes/edges from `DependsOn`), with unknown ids reporting 404. Reads go through a new thread-safe `Workflow.Snapshot()` (the engine mutates workflows in place while running). The pre-existing zero-state contract test was updated to the new behavior with the reason recorded, plus new handler/snapshot tests. Live-verified on the deployed kernel (4 executions, graph 3 nodes/1 edge, history 3 steps).
 
-- **Supported-path spot verification**: billing tRPC through the dashboard proxy returns live provider state (the supported views' transport is healthy), the swarm `/api/sse` stream opens with its endpoint event, and the extension pairing flow works as designed — `connector`-scope capability issued, register accepted with it, bogus token served-but-audited in audit mode (`auth.reject` in the enclave log), cleanup verified.
+- **Supported-path spot verification**: billing tRPC through the dashboard proxy returns live provider state (the supported views' transport is healthy), the swarm `/api/sse` stream opens with its endpoint event, and the extension pairing flow works as designed â€” `connector`-scope capability issued, register accepted with it, bogus token served-but-audited in audit mode (`auth.reject` in the enclave log), cleanup verified.
 
 - **OpenCode e2e battery fixed at the right layer (11/11)**: `hn-store` executed and stored in both failing runs (fresh kernel facts proved it), but OpenCode persists only the first command's synthetic output per session, so the battery's "confirmation text in the message list" assumption was false for commands 2..n; its kernel check also matched stale probe facts from prior runs. The battery now proves this run's store via its unique timestamped probe fact (synthetic text still accepted), and its failure debug dump goes to the OS temp dir instead of polluting `bin/`. Full battery matrix is now green in this arc (every `bin/test-*.mjs` except owner-gated reasonix and honestly-stale prime-agent).
 
-- **Enforce-mode auth proven end to end on a throwaway kernel**: a disposable kernel on :7790 with `HYPERNEXUS_API_AUTH=enforce` (temp workspace, killed after) verified the full matrix live — anonymous 401, read-scoped key 200 on reads, read-scoped key 401 on writes, bogus key 401, enclave management still loopback-local, and rejections visible in the enclave audit log. Remaining batteries also green: mcp-tools 23/23, mcp-sweep 70 pass / 11 graceful-soft / 0 fail, maki 63, meta-muse-key 52, muse-code-ext 48.
+- **Enforce-mode auth proven end to end on a throwaway kernel**: a disposable kernel on :7790 with `HYPERNEXUS_API_AUTH=enforce` (temp workspace, killed after) verified the full matrix live â€” anonymous 401, read-scoped key 200 on reads, read-scoped key 401 on writes, bogus key 401, enclave management still loopback-local, and rejections visible in the enclave audit log. Remaining batteries also green: mcp-tools 23/23, mcp-sweep 70 pass / 11 graceful-soft / 0 fail, maki 63, meta-muse-key 52, muse-code-ext 48.
 
-- **Race-detector pass over the new surfaces**: `go vet ./...` is clean, and `-race` over the connector/federation/enclave-middleware tests found one race — in the stream *test* (concurrent `httptest.ResponseRecorder` reads while the handler goroutine wrote), not in production code. The test now uses a mutex-guarded writer; the race run is clean.
+- **Race-detector pass over the new surfaces**: `go vet ./...` is clean, and `-race` over the connector/federation/enclave-middleware tests found one race â€” in the stream *test* (concurrent `httptest.ResponseRecorder` reads while the handler goroutine wrote), not in production code. The test now uses a mutex-guarded writer; the race run is clean.
 
-- **Connector history now lands in memory search**: history ingest records a (timestamp-free, coalescing) observation memory per snapshot batch, so web-chat history is discoverable through the normal memory search — not only the connector REST read. Live-verified: one ingested probe message → memory search returns "Web session … history snapshot updated".
+- **Connector history now lands in memory search**: history ingest records a (timestamp-free, coalescing) observation memory per snapshot batch, so web-chat history is discoverable through the normal memory search â€” not only the connector REST read. Live-verified: one ingested probe message â†’ memory search returns "Web session â€¦ history snapshot updated".
 
 - **Dashboard: Web Sessions & Federation console**: the connector/federation features had no UI representation. A new Connectors tab on the consolidated MCP page (10 tabs) mounts `mcp/connectors/view.tsx`: web sessions with online state and per-session history reading, federation peer register/remove (token sealed into the enclave via the form, optional Ed25519 pubkey requirement), a bus send box (auto-relay aware), and this kernel's Ed25519 public key for peer registration. Aliases `connectors`/`federation`/`web-sessions` resolve to it; sweep pins added (31/31, TypeScript clean). Rides the next dashboard rebuild like the other rewired pages; all backing endpoints were live-verified in prior cycles.
 
-- **Native tools for connector/federation discovery**: agents can now find web sessions and federation state without HTTP spelunking — `connector_sessions` (web-client sessions + online state) and `federation_status` (peer/envelope counts) join the native registry (85 stdio tools total, both verified live through `/api/mcp/tools/call`). Also: connector/federation tests were made hermetic against the shared global vector store (full-suite runs leaked "database is closed" from sibling tests' closed stores); and the `TestPreindexedAgentMemorySearchAndIncrementalWrite` latency failure seen under load was proven a load flake, not a regression — clean-base worktree and main tree both pass at normal CPU load (54%+ box load pushes the 250ms budget over; no code or test change made).
+- **Native tools for connector/federation discovery**: agents can now find web sessions and federation state without HTTP spelunking â€” `connector_sessions` (web-client sessions + online state) and `federation_status` (peer/envelope counts) join the native registry (85 stdio tools total, both verified live through `/api/mcp/tools/call`). Also: connector/federation tests were made hermetic against the shared global vector store (full-suite runs leaked "database is closed" from sibling tests' closed stores); and the `TestPreindexedAgentMemorySearchAndIncrementalWrite` latency failure seen under load was proven a load flake, not a regression â€” clean-base worktree and main tree both pass at normal CPU load (54%+ box load pushes the 250ms budget over; no code or test change made).
 
-- **Ed25519 federation identity signatures**: each kernel now holds an Ed25519 identity whose private seed exists only inside the enclave vault; `GET /api/federation/identity` publishes the public key. Outbound envelopes are identity-signed when available (shared-token HMAC remains the fallback), and a receiver that registers a peer's public key requires Ed25519 from that peer — HMAC downgrade attempts and wrong-key signatures are rejected (unit-tested, including identity stability across calls). Live-verified: the identity endpoint returns a stable key across calls on the deployed kernel. This completes the connector v1.1 queue (auto-relay, four platform adapters, SSE push, asymmetric signing).
+- **Ed25519 federation identity signatures**: each kernel now holds an Ed25519 identity whose private seed exists only inside the enclave vault; `GET /api/federation/identity` publishes the public key. Outbound envelopes are identity-signed when available (shared-token HMAC remains the fallback), and a receiver that registers a peer's public key requires Ed25519 from that peer â€” HMAC downgrade attempts and wrong-key signatures are rejected (unit-tested, including identity stability across calls). Live-verified: the identity endpoint returns a stable key across calls on the deployed kernel. This completes the connector v1.1 queue (auto-relay, four platform adapters, SSE push, asymmetric signing).
 
 - **Connector SSE push replaces polling as the primary path**: `GET /api/connector/stream` streams directed requests to a connected web session as they arrive (2s server-side tick, heartbeat, ack-on-emit, same directed-only rule as poll). The extension now streams per session and keeps its 30s alarm poll purely as fallback (kernel acks make overlap a no-op; MV3 suspension just drops back to poll). Unit-tested (stream pushes a directed request after connect) and live-verified (ready + request events received by a probe client on the deployed kernel).
 
 - **Web Connector adapters for ChatGPT, Gemini, and Grok**: the extension now ships content-script adapters for all four web clients behind the fixed adapter interface (thread detection, history read, composer send with post-send verification, BLOCKED-with-reason on UI obstruction). Send mechanics were verified against the live sites during the CDP coordination lanes (ProseMirror + Send button for ChatGPT, rich-textarea + "Send message" for Gemini, defensive dual-mode composer for Grok). Manifest registers all four; the background worker and kernel protocol are unchanged.
 
-- **Federation auto-relay for bus sends (connector v1.1)**: a normal bus send addressed `session@peer` now delivers through federation (HMAC-signed envelope, peer receipt returned as `relayed`/`via: federation`) instead of being stored as local mail for a session that does not exist here; unknown `@suffixes` keep local behavior so local ids containing `@` are unaffected. Delivery logic was extracted into `deliverFederated`, shared by `/api/federation/send` and the bus relay. Verified by unit test (signed envelope captured at a test peer, no local leak, unknown-peer fallback) and a live self-loop probe (bus send → mirrored `sender@laptop-self` in the target inbox → full cleanup, peers back to 0).
+- **Federation auto-relay for bus sends (connector v1.1)**: a normal bus send addressed `session@peer` now delivers through federation (HMAC-signed envelope, peer receipt returned as `relayed`/`via: federation`) instead of being stored as local mail for a session that does not exist here; unknown `@suffixes` keep local behavior so local ids containing `@` are unaffected. Delivery logic was extracted into `deliverFederated`, shared by `/api/federation/send` and the bus relay. Verified by unit test (signed envelope captured at a test peer, no local leak, unknown-peer fallback) and a live self-loop probe (bus send â†’ mirrored `sender@laptop-self` in the target inbox â†’ full cleanup, peers back to 0).
 
-- **Session Connector + cross-machine federation (owner design+build request)**: `docs/SESSION_CONNECTOR_DESIGN.md` specifies the architecture on top of the existing bus/CDP-bridge/enclave prior art. Kernel v1.0.88 adds `/api/connector/*` (register/heartbeat/poll/report/history/sessions): browser extensions register web-client sessions as first-class bus sessions; any bus participant sends them requests with the normal bus send; the extension executes in the real web UI and reports back as bus replies. Poll delivers only directed requests (broadcasts never execute as requests — caught in the first live probe). History ingest is content-hash deduplicated and readable via REST. Federation (`/api/federation/*`) gives secure kernel-to-kernel session messaging: peers authenticated by enclave capability tokens (scope `federation`), HMAC-SHA256-signed envelopes with 5-minute timestamp window and replay dedupe, tokens stored only as enclave secrets, received messages mirrored into the local bus as `from@peer`. New `apps/web-connector-extension/` (MV3, no build step): popup pairing (scoped revocable capability), background poll/heartbeat/history worker, and a muse.ai content-script adapter using the proven in-page send mechanics. Verified: handler unit tests (round trip, broadcast exclusion, history dedupe, federation signature/replay/staleness), live self-loop federation delivery into a local bus inbox, and a live connector round trip (register → history → bus send → poll → report → CLI inbox). Note: sibling lanes renamed the kernel main package to `go/cmd/nexus`.
+- **Session Connector + cross-machine federation (owner design+build request)**: `docs/SESSION_CONNECTOR_DESIGN.md` specifies the architecture on top of the existing bus/CDP-bridge/enclave prior art. Kernel v1.0.88 adds `/api/connector/*` (register/heartbeat/poll/report/history/sessions): browser extensions register web-client sessions as first-class bus sessions; any bus participant sends them requests with the normal bus send; the extension executes in the real web UI and reports back as bus replies. Poll delivers only directed requests (broadcasts never execute as requests â€” caught in the first live probe). History ingest is content-hash deduplicated and readable via REST. Federation (`/api/federation/*`) gives secure kernel-to-kernel session messaging: peers authenticated by enclave capability tokens (scope `federation`), HMAC-SHA256-signed envelopes with 5-minute timestamp window and replay dedupe, tokens stored only as enclave secrets, received messages mirrored into the local bus as `from@peer`. New `apps/web-connector-extension/` (MV3, no build step): popup pairing (scoped revocable capability), background poll/heartbeat/history worker, and a muse.ai content-script adapter using the proven in-page send mechanics. Verified: handler unit tests (round trip, broadcast exclusion, history dedupe, federation signature/replay/staleness), live self-loop federation delivery into a local bus inbox, and a live connector round trip (register â†’ history â†’ bus send â†’ poll â†’ report â†’ CLI inbox). Note: sibling lanes renamed the kernel main package to `go/cmd/nexus`.
 
-- **Full Go suite green + stale prime-agent battery made honest**: `go test ./...` passes all 45 test-bearing packages with zero failures (run BelowNormal). `bin/test-prime-agent-ext.mjs` spawned Python against `addons/prime-agent/tests/test_prime_agent_ext.py`, which has never existed in this repo (no tests/ dir, no git history) — it now fails closed with a clear BATTERY STALE diagnostic and exit 2 instead of a raw ENOENT crash that read like a product failure.
+- **Full Go suite green + stale prime-agent battery made honest**: `go test ./...` passes all 45 test-bearing packages with zero failures (run BelowNormal). `bin/test-prime-agent-ext.mjs` spawned Python against `addons/prime-agent/tests/test_prime_agent_ext.py`, which has never existed in this repo (no tests/ dir, no git history) â€” it now fails closed with a clear BATTERY STALE diagnostic and exit 2 instead of a raw ENOENT crash that read like a product failure.
 
-- **Dashboard consolidation: MCP feature views are actually mounted now**: the REST-rewired Enclave, Namespaces, Endpoints, Policies, Tool Sets, and Saved Scripts views were unreachable — their subpages redirect to `/dashboard/mcp?tab=…`, but the MCP page only had overview/tools/traffic tabs, so every deep link silently landed on overview. The consolidated MCP page now has 9 labeled tabs mounting those views, with aliases mapping each legacy name to its feature (`api-keys` → Enclave & Keys, etc.). The redirect-sweep contract test was updated to the expanded tab set with the reason recorded. Dashboard 155/155, TypeScript clean. System tray audited for the same tasking: the tray ships inside the kernel binary (`go/internal/systray`, started with the server, activity-notified), with version/status header, recent log lines, Open Dashboard (:7779), Open Kernel API Index (:7778), log window, autostart toggle, and a confirm-gated "Exit All" full shutdown — sensible features, quit path present; it rides the elevated watchdog kernel process, and Exit All was not clicked during verification (it would stop the servers).
+- **Dashboard consolidation: MCP feature views are actually mounted now**: the REST-rewired Enclave, Namespaces, Endpoints, Policies, Tool Sets, and Saved Scripts views were unreachable â€” their subpages redirect to `/dashboard/mcp?tab=â€¦`, but the MCP page only had overview/tools/traffic tabs, so every deep link silently landed on overview. The consolidated MCP page now has 9 labeled tabs mounting those views, with aliases mapping each legacy name to its feature (`api-keys` â†’ Enclave & Keys, etc.). The redirect-sweep contract test was updated to the expanded tab set with the reason recorded. Dashboard 155/155, TypeScript clean. System tray audited for the same tasking: the tray ships inside the kernel binary (`go/internal/systray`, started with the server, activity-notified), with version/status header, recent log lines, Open Dashboard (:7779), Open Kernel API Index (:7778), log window, autostart toggle, and a confirm-gated "Exit All" full shutdown â€” sensible features, quit path present; it rides the elevated watchdog kernel process, and Exit All was not clicked during verification (it would stop the servers).
 
-- **Enclave tenant deletion + stdio verification**: tenants can now be deleted when they hold no live credentials (active keys/secrets/unrevoked capabilities block; revoked history does not), via `/api/enclave/tenants/delete` and the Enclave console. The verification probe tenant was deleted live — vault back to 0 tenants. MCP stdio surface re-verified after the swaps: initialize OK, 83 tools listed (incl. `enclave_status`/`enclave_audit`), `enclave_status` call succeeds. Hax battery 69 pass / 0 fail.
+- **Enclave tenant deletion + stdio verification**: tenants can now be deleted when they hold no live credentials (active keys/secrets/unrevoked capabilities block; revoked history does not), via `/api/enclave/tenants/delete` and the Enclave console. The verification probe tenant was deleted live â€” vault back to 0 tenants. MCP stdio surface re-verified after the swaps: initialize OK, 83 tools listed (incl. `enclave_status`/`enclave_audit`), `enclave_status` call succeeds. Hax battery 69 pass / 0 fail.
 
 - **Test contract updated for the masked-key security rule**: `TestAPIKeysGetFallsBackToLocalDB` asserted the legacy plaintext key echo; it now asserts the masked form and that plaintext never appears in the response (the owner-directed enclave contract). Full verification this cycle: dashboard 155/155, Go enclave/config/mcp/cache/orchestration/tools packages green, full `internal/httpapi` suite green (33.6s).
 
-- **Legacy API keys migrated to hash-at-rest + broad live verification (16/16)**: legacy `api_keys` rows held plaintext (and new keys were `hn_key-<unixnano>`, i.e. predictable). Creation now uses crypto/rand, stores only the masked form plus a SHA-256 `key_hash`, validation compares hashes, and an idempotent migration (`key_hash` backfill + key column masked, UNIQUE-collision safe) runs on every legacy key access — existing keys keep validating. Unit tests pin migration, idempotency, and key randomness. Verification battery against the deployed kernel: health, observability summary, MCP status (83 tools incl. the 2 enclave tools), native tool calls, tool-selection telemetry (5 recorded events), audit list, memory search, agent-memory stats, RepoGraph (1646 files, repo root), enclave status, legacy key lifecycle (create → hash-validate → masked list → delete), research queue, supervisor sessions (4), autonomy level HIGH — 16/16 OK. A full dead-contract audit also confirms every live dashboard view is now on REST or bridge-supported tRPC; the remaining tRPC files are unmounted orphan views.
+- **Legacy API keys migrated to hash-at-rest + broad live verification (16/16)**: legacy `api_keys` rows held plaintext (and new keys were `hn_key-<unixnano>`, i.e. predictable). Creation now uses crypto/rand, stores only the masked form plus a SHA-256 `key_hash`, validation compares hashes, and an idempotent migration (`key_hash` backfill + key column masked, UNIQUE-collision safe) runs on every legacy key access â€” existing keys keep validating. Unit tests pin migration, idempotency, and key randomness. Verification battery against the deployed kernel: health, observability summary, MCP status (83 tools incl. the 2 enclave tools), native tool calls, tool-selection telemetry (5 recorded events), audit list, memory search, agent-memory stats, RepoGraph (1646 files, repo root), enclave status, legacy key lifecycle (create â†’ hash-validate â†’ masked list â†’ delete), research queue, supervisor sessions (4), autonomy level HIGH â€” 16/16 OK. A full dead-contract audit also confirms every live dashboard view is now on REST or bridge-supported tRPC; the remaining tRPC files are unmounted orphan views.
 
-- **Owner-gated roast criticisms corrected where they were real**: (1) **Observation emission wired** (Bobbi Fix 3 remainder): native MCP tool executions now emit structured observation memories off the request path (timestamp-free content so repeats coalesce); live-verified — a `system_status` call is searchable as an observation seconds later. (2) **Last live dead contracts rewired**: Cloud Orchestrator's Super tab (`tools.list`/`skills.list` returned -32601 in a 200 body) now reads `/api/mcp/tools`, `/api/mcp/servers/configured`, `/api/skills/summary`; the Manual page's queue/autonomy/version-fallback now use `/api/research/queue`, `/api/autonomy/get-level`, `/api/mcp/tools/call`. Billing was audited and is bridge-supported (not dead). Sweep 30/30. (3) **Ceremony overhead reduced**: `scripts/changelog-draft.mjs` derives a grouped, commit-linked CHANGELOG draft from git log (curators edit instead of retyping); the curated files stay, per governance. (4) **Authoritative upstream designated**: DEPLOY.md now names GitLab the single source of truth and GitHub an explicitly quarantined non-authoritative mirror. Verified non-issues, no action taken: submodule "sprawl" is 3 pinned root submodules (flattening would break vendor tracking); the TS packages are live workspace members the dashboard builds against (deleting them would break the product, not fix it).
+- **Owner-gated roast criticisms corrected where they were real**: (1) **Observation emission wired** (Bobbi Fix 3 remainder): native MCP tool executions now emit structured observation memories off the request path (timestamp-free content so repeats coalesce); live-verified â€” a `system_status` call is searchable as an observation seconds later. (2) **Last live dead contracts rewired**: Cloud Orchestrator's Super tab (`tools.list`/`skills.list` returned -32601 in a 200 body) now reads `/api/mcp/tools`, `/api/mcp/servers/configured`, `/api/skills/summary`; the Manual page's queue/autonomy/version-fallback now use `/api/research/queue`, `/api/autonomy/get-level`, `/api/mcp/tools/call`. Billing was audited and is bridge-supported (not dead). Sweep 30/30. (3) **Ceremony overhead reduced**: `scripts/changelog-draft.mjs` derives a grouped, commit-linked CHANGELOG draft from git log (curators edit instead of retyping); the curated files stay, per governance. (4) **Authoritative upstream designated**: DEPLOY.md now names GitLab the single source of truth and GitHub an explicitly quarantined non-authoritative mirror. Verified non-issues, no action taken: submodule "sprawl" is 3 pinned root submodules (flattening would break vendor tracking); the TS packages are live workspace members the dashboard builds against (deleting them would break the product, not fix it).
 
-- **Secure Enclave integrated from HyperNexus-VRL-1 (candlestixxx), native Go port**: new `internal/enclave` vault in the kernel — radial-ring tenants with deterministic (r, θ, z) coordinates, API keys stored only as SHA-256 hashes (plaintext shown once at issuance), tenant secrets under AES-256-GCM envelope encryption (per-secret data key wrapped by a master key from `HYPERNEXUS_ENCLAVE_KEY` or a generated 0600 key file), capability tokens with scope/expiry/max-use caveats consumed atomically, fail-closed source lockout after 5 failed authentications in a minute, and a persistent enclave audit log. REST surface `/api/enclave/*` (status, tenants, keys, secrets, capabilities, audit), native MCP tools `enclave_status`/`enclave_audit`, and an auth middleware on the real serving path: audit mode by default (validate presented credentials, audit failures, block nothing), `HYPERNEXUS_API_AUTH=enforce` requires X-API-Key/Bearer capability with read/write scope split (enclave management stays loopback-local). Legacy `/api/api-keys` list/get no longer echo plaintext keys (masked; create still returns once). The API Keys dashboard page is now the full Enclave console (tenants, keys, secrets with audited reveal, capabilities, audit log; sweep 28/28). Verified: enclave unit tests (hash-only lifecycle, envelope roundtrip + cross-tenant/wrong-master rejection, capability caveats, lockout), middleware tests (audit consumption + enforce 401/200/scope split), and a live probe on the deployed kernel (tenant ring 1, key validate, authed MCP status, secret reveal match, capability use consumed 0→1, cleanup to zero). Also ran the full observability/MCP/memory verification pass: observability summary, MCP status/tools/call, memory search all live.
+- **Secure Enclave integrated from HyperNexus-VRL-1 (candlestixxx), native Go port**: new `internal/enclave` vault in the kernel â€” radial-ring tenants with deterministic (r, Î¸, z) coordinates, API keys stored only as SHA-256 hashes (plaintext shown once at issuance), tenant secrets under AES-256-GCM envelope encryption (per-secret data key wrapped by a master key from `HYPERNEXUS_ENCLAVE_KEY` or a generated 0600 key file), capability tokens with scope/expiry/max-use caveats consumed atomically, fail-closed source lockout after 5 failed authentications in a minute, and a persistent enclave audit log. REST surface `/api/enclave/*` (status, tenants, keys, secrets, capabilities, audit), native MCP tools `enclave_status`/`enclave_audit`, and an auth middleware on the real serving path: audit mode by default (validate presented credentials, audit failures, block nothing), `HYPERNEXUS_API_AUTH=enforce` requires X-API-Key/Bearer capability with read/write scope split (enclave management stays loopback-local). Legacy `/api/api-keys` list/get no longer echo plaintext keys (masked; create still returns once). The API Keys dashboard page is now the full Enclave console (tenants, keys, secrets with audited reveal, capabilities, audit log; sweep 28/28). Verified: enclave unit tests (hash-only lifecycle, envelope roundtrip + cross-tenant/wrong-master rejection, capability caveats, lockout), middleware tests (audit consumption + enforce 401/200/scope split), and a live probe on the deployed kernel (tenant ring 1, key validate, authed MCP status, secret reveal match, capability use consumed 0â†’1, cleanup to zero). Also ran the full observability/MCP/memory verification pass: observability summary, MCP status/tools/call, memory search all live.
 
-- **Research page rewired + local retry fallback (new kernel code)**: the page used unsupported `research.*` tRPC. The kernel's queue endpoint already had a local file fallback, but retry/retry-all were upstream-only 503s; they now move failed entries back to pending in the same `scripts/ingestion-status.json` the queue reads (unknown fields preserved, unit-tested). The page polls `/api/research/queue`, retries via REST, and conducts via `/api/research/conduct` — which still needs the upstream engine and now renders a truthful "Research engine unavailable" state instead of spinning forever. Live-probed on the deployed kernel: probe failed entry 1 → retry moved=1 → pending 1 → probe file removed, queue back to 0/0/0. Sweep 27/27.
+- **Research page rewired + local retry fallback (new kernel code)**: the page used unsupported `research.*` tRPC. The kernel's queue endpoint already had a local file fallback, but retry/retry-all were upstream-only 503s; they now move failed entries back to pending in the same `scripts/ingestion-status.json` the queue reads (unknown fields preserved, unit-tested). The page polls `/api/research/queue`, retries via REST, and conducts via `/api/research/conduct` â€” which still needs the upstream engine and now renders a truthful "Research engine unavailable" state instead of spinning forever. Live-probed on the deployed kernel: probe failed entry 1 â†’ retry moved=1 â†’ pending 1 â†’ probe file removed, queue back to 0/0/0. Sweep 27/27.
 
-- **Bobbi (muse.ai) roast triage — three verified fixes, deployed**: (1) **Dead learning loop wired**: `ToolSelectionStore` had no write method and `ToolSelectionTelemetry.Record` had zero callers, so tool-selection telemetry could only ever read empty. The store now has a persisting `Record`, native tool calls record executed selections with response times, and predictor results record candidates. Live proof: telemetry 0 → 1 event (`system_status`, go-native) after one real call. (2) **Constructor-order nil fixed**: `New()` built the pair orchestrator with the not-yet-assigned (nil) consensus engine, so `RunTask` would panic at its consensus step; the real engine is now wired via `SetConsensus` and the step fails closed with an error instead of a panic. (3) **Supervisor accepts shell-style commands**: session create now splits `codex --full-auto`-style strings (quote-aware) instead of trying to exec a binary named with its flags; live-probed (`powershell -NoProfile -Command "echo …"` split correctly). New unit tests pin all three. Triage notes: repricing stays Robert-gated; the observation endpoint exists and persists on the laptop (auto-emission on every tool call not wired — spam/perf call, box-grind scope); no `10,796`/simulated claims exist in this tree (box content); embeddings/semantic memory search verified working locally (bundled MiniLM), the Ollama wire is box-side.
+- **Bobbi (muse.ai) roast triage â€” three verified fixes, deployed**: (1) **Dead learning loop wired**: `ToolSelectionStore` had no write method and `ToolSelectionTelemetry.Record` had zero callers, so tool-selection telemetry could only ever read empty. The store now has a persisting `Record`, native tool calls record executed selections with response times, and predictor results record candidates. Live proof: telemetry 0 â†’ 1 event (`system_status`, go-native) after one real call. (2) **Constructor-order nil fixed**: `New()` built the pair orchestrator with the not-yet-assigned (nil) consensus engine, so `RunTask` would panic at its consensus step; the real engine is now wired via `SetConsensus` and the step fails closed with an error instead of a panic. (3) **Supervisor accepts shell-style commands**: session create now splits `codex --full-auto`-style strings (quote-aware) instead of trying to exec a binary named with its flags; live-probed (`powershell -NoProfile -Command "echo â€¦"` split correctly). New unit tests pin all three. Triage notes: repricing stays Robert-gated; the observation endpoint exists and persists on the laptop (auto-emission on every tool call not wired â€” spam/perf call, box-grind scope); no `10,796`/simulated claims exist in this tree (box content); embeddings/semantic memory search verified working locally (bundled MiniLM), the Ollama wire is box-side.
 
-- **RepoGraph no longer indexes the OS when the kernel starts from a foreign cwd (found via the three-lane roast)**: `DefaultWorkspaceRoot()` fell back to the process cwd verbatim, so the watchdog/elevated kernel (cwd `C:\WINDOWS\system32`) built its RepoGraph over Windows system files — codebase search answered about `golang.org/x/sys` instead of this repo (live evidence: rootPath system32, `SavedScript` → 0 hits). The fallback now walks up from the executable for a real workspace (VERSION + .git) before settling for cwd; new `internal/config` tests pin both the nested-`bin/` discovery and the non-workspace rejection. Deployed via sanctioned swap; live-verified: rootPath = repo, `SavedScript`/`handleSupervisorSessionStart` now resolve to project files.
+- **RepoGraph no longer indexes the OS when the kernel starts from a foreign cwd (found via the three-lane roast)**: `DefaultWorkspaceRoot()` fell back to the process cwd verbatim, so the watchdog/elevated kernel (cwd `C:\WINDOWS\system32`) built its RepoGraph over Windows system files â€” codebase search answered about `golang.org/x/sys` instead of this repo (live evidence: rootPath system32, `SavedScript` â†’ 0 hits). The fallback now walks up from the executable for a real workspace (VERSION + .git) before settling for cwd; new `internal/config` tests pin both the nested-`bin/` discovery and the non-workspace rejection. Deployed via sanctioned swap; live-verified: rootPath = repo, `SavedScript`/`handleSupervisorSessionStart` now resolve to project files.
 
 - **Code Intelligence page rewired to RepoGraph REST**: `lsp.getSymbols/searchSymbols/indexProject` tRPC never existed in the Go kernel. The view now searches `/api/code/symbols` and rebuilds via `POST /api/repograph/build`, rendering RepoGraph rows (name/type/package/path:line) with an unavailable state instead of a permanent spinner. Sweep 26/26.
 
-- **Roast triage (Gemini + ChatGPT delivered; muse.ai pending)**: verified-and-fixed above; already-done items confirmed (owner deleted both cron loops — scheduler empty). Owner-gated, not auto-fixed: monorepo flattening, TS-core deletion/branding, harness/tool pruning, OpenAPI-generated client, release-ceremony automation, Mailroom token hardening (other lane's repo), and the GitHub authoritative-upstream call.
+- **Roast triage (Gemini + ChatGPT delivered; muse.ai pending)**: verified-and-fixed above; already-done items confirmed (owner deleted both cron loops â€” scheduler empty). Owner-gated, not auto-fixed: monorepo flattening, TS-core deletion/branding, harness/tool pruning, OpenAPI-generated client, release-ceremony automation, Mailroom token hardening (other lane's repo), and the GitHub authoritative-upstream call.
 
 - **Session Control page rewired to supervisor REST**: the swarm-embedded Execution Session Control view used unsupported `session.*` tRPC for state, supervised-session list/catalog, and start/stop/restart/update-state/clear. It now polls `/api/sessions/supervisor/state|list` (3s) and `catalog` (15s) through `/api/go`, runs all actions through the supervisor REST endpoints, and renders the harness catalog as "unavailable" (its endpoint returns a structured upstream 503) instead of a false `0/0 detected`. Live-verified: state read, update-state round-trip preserving the active goal, list returning 3 supervised sessions. Sweep 25/25, TypeScript clean.
 
-- **Saved Scripts page rewired to `/api/scripts*` REST**: the orphaned MCP subview used unsupported `savedScripts.list/create/delete/execute` tRPC and could never work in Go-kernel mode. It now lists, creates, deletes, and executes through the kernel REST surface (upstream-first with local file-store fallback) with loading/empty/unavailable states. Live-verified CRUD (probe script created, deleted, list back to 0); sweep 24/24, TypeScript clean. Note the kernel's script mutations can exceed 15s client-side while the dead upstream is probed — the page surfaces failures honestly rather than rendering them as empty.
+- **Saved Scripts page rewired to `/api/scripts*` REST**: the orphaned MCP subview used unsupported `savedScripts.list/create/delete/execute` tRPC and could never work in Go-kernel mode. It now lists, creates, deletes, and executes through the kernel REST surface (upstream-first with local file-store fallback) with loading/empty/unavailable states. Live-verified CRUD (probe script created, deleted, list back to 0); sweep 24/24, TypeScript clean. Note the kernel's script mutations can exceed 15s client-side while the dead upstream is probed â€” the page surfaces failures honestly rather than rendering them as empty.
 
-- **CDP clients fail closed on missing explicit targets**: `bin/cdp.mjs` (and its mini-swe-agent duplicate) silently fell back to the first muse.ai tab when an explicitly requested page was not open — a dashboard probe in this session evaluated inside a chat page instead of the dashboard. Explicit non-Muse targets now exit `cdp tab not found` without evaluating anything; Muse-target fallback behavior is unchanged. Verified both ways (negative target exits 1, `muse.ai` still resolves) and the home MCP tab itself renders cleanly once actually opened.
+- **CDP clients fail closed on missing explicit targets**: `bin/cdp.mjs` (and its mini-swe-agent duplicate) silently fell back to the first muse.ai tab when an explicitly requested page was not open â€” a dashboard probe in this session evaluated inside a chat page instead of the dashboard. Explicit non-Muse targets now exit `cdp tab not found` without evaluating anything; Muse-target fallback behavior is unchanged. Verified both ways (negative target exits 1, `muse.ai` still resolves) and the home MCP tab itself renders cleanly once actually opened.
 
 - **Library hub counts rewired to REST**: the Resource Library's Saved Scripts and Skills badges used unsupported `savedScripts.list`/`skills.list` tRPC, so they could only ever spin or omit. They now count from `/api/scripts` (0) and `/api/skills/summary` (20), with a failed count simply omitting its badge rather than rendering a false zero. Sweep 23/23, TypeScript clean.
 
 - **Settings page rewired to `/api/settings`**: the Raw JSON Config tab used unsupported `settings.get/update` tRPC and could never load or save in Go-kernel mode. It now loads from and saves to the kernel's local settings endpoints with real loading/saving states and the same success/error log line. OAuth was audited alongside: there is no OAuth management page (only kernel auth routes and a truthful "No global OAuth clients registered" billing note), so nothing was invented there. Sweep 22/22, TypeScript clean; no save was fired live against the user's config during verification.
 
-- **Plans page rewired to the existing `/api/plan/*` REST surface**: mode, diffs, checkpoints, approve/reject, apply-all, rollback, and create-checkpoint previously went through unsupported `planService.*` tRPC even though the kernel already serves the full local plan sandbox over REST. The page now uses those endpoints with refresh-after-action and visible toast errors, and normalizes checkpoint `createdAt` onto the timestamp the cards render. Mode-set and checkpoint creation were verified live (probe checkpoint created, counted, then removed — sandbox back to 0). Sweep 21/21, TypeScript clean; no kernel change needed.
+- **Plans page rewired to the existing `/api/plan/*` REST surface**: mode, diffs, checkpoints, approve/reject, apply-all, rollback, and create-checkpoint previously went through unsupported `planService.*` tRPC even though the kernel already serves the full local plan sandbox over REST. The page now uses those endpoints with refresh-after-action and visible toast errors, and normalizes checkpoint `createdAt` onto the timestamp the cards render. Mode-set and checkpoint creation were verified live (probe checkpoint created, counted, then removed â€” sandbox back to 0). Sweep 21/21, TypeScript clean; no kernel change needed.
 
 - **Endpoints now work locally end-to-end (new kernel REST + page rewiring)**: endpoints previously had only unsupported dashboard tRPC calls and no kernel REST surface. The kernel now exposes upstream-first `/api/endpoints` list/get/create/update/delete with local SQLite records that validate the target namespace, normalize methods, enforce unique path+method, and derive auth config from either canonical `auth_config` or the page's legacy auth booleans. The Endpoints page consumes those endpoints (and namespaces for its picker, now correctly preselecting after async load). Verified with focused Go CRUD tests, sweep 20/20, TypeScript, and a deployed namespace+endpoint create/list/update/delete cleanup probe.
 
-- **Namespaces now work locally end-to-end (new kernel REST + page rewiring)**: namespaces previously had only unsupported dashboard tRPC calls and no kernel REST surface. The kernel now exposes upstream-first `/api/namespaces` list/get/create/update/delete with local SQLite fallback records, and the Namespaces page consumes them with pending states and preserved toast behavior. Verified with focused Go CRUD tests, the sweep pin (19/19), TypeScript, and a deployed create → list (1) → update → delete → list (0) probe.
+- **Namespaces now work locally end-to-end (new kernel REST + page rewiring)**: namespaces previously had only unsupported dashboard tRPC calls and no kernel REST surface. The kernel now exposes upstream-first `/api/namespaces` list/get/create/update/delete with local SQLite fallback records, and the Namespaces page consumes them with pending states and preserved toast behavior. Verified with focused Go CRUD tests, the sweep pin (19/19), TypeScript, and a deployed create â†’ list (1) â†’ update â†’ delete â†’ list (0) probe.
 
-- **Tool Sets now work locally end-to-end (kernel + dashboard)**: create/update/delete previously delegated only to the absent TypeScript upstream. The kernel now applies local SQLite tool-set mutations (reusing the existing `tool_sets`/`tool_set_items` schema), and the Tool Sets page lists from `/api/tool-sets`, selects tools from `/api/mcp/tools`, and creates/deletes through REST. Verified with focused Go CRUD tests, the sweep pin (18/18), TypeScript, and a deployed create → list (1) → update → delete → list (0) probe.
+- **Tool Sets now work locally end-to-end (kernel + dashboard)**: create/update/delete previously delegated only to the absent TypeScript upstream. The kernel now applies local SQLite tool-set mutations (reusing the existing `tool_sets`/`tool_set_items` schema), and the Tool Sets page lists from `/api/tool-sets`, selects tools from `/api/mcp/tools`, and creates/deletes through REST. Verified with focused Go CRUD tests, the sweep pin (18/18), TypeScript, and a deployed create â†’ list (1) â†’ update â†’ delete â†’ list (0) probe.
 
-- **Policies now work locally end-to-end (kernel + dashboard)**: the policies REST list/get already read the SQLite policy table, but create/delete only delegated to the missing TypeScript upstream (503). The Go kernel now falls back to local SQLite create/delete mutations with a shared upstream-first policy mutation helper, and the orphaned Access Policies page lists, creates, and deletes through `/api/policies*` instead of unsupported tRPC. Verified with focused Go tests, the redirect-sweep pin (17/17), TypeScript, and a deployed create → list (1) → delete → list (0) probe.
+- **Policies now work locally end-to-end (kernel + dashboard)**: the policies REST list/get already read the SQLite policy table, but create/delete only delegated to the missing TypeScript upstream (503). The Go kernel now falls back to local SQLite create/delete mutations with a shared upstream-first policy mutation helper, and the orphaned Access Policies page lists, creates, and deletes through `/api/policies*` instead of unsupported tRPC. Verified with focused Go tests, the redirect-sweep pin (17/17), TypeScript, and a deployed create â†’ list (1) â†’ delete â†’ list (0) probe.
 
 - **Registry snapshot absent-index fallback**: `GET /api/mcp/servers/registry-snapshot` no longer returns a raw filesystem 503 when `HYPERNEXUS_MASTER_INDEX.jsonc` is absent. That absence is a valid local state, so the kernel returns `200` with an empty snapshot and `go-master-index-empty` bridge metadata saying no live registry snapshot exists; malformed/unreadable indexes still surface errors. Existing populated-index behavior and its test remain unchanged, with a new absent-index regression test.
 
 - **Home MCP registry rewired to REST**: the consolidated MCP section used unsupported `mcpServers.list`, `registrySnapshot`, and `create` tRPC procedures, so installed badges were inert and the install button could only fail silently. It now loads configured servers and the registry snapshot from `/api/mcp/servers/configured` and `/registry-snapshot`, installs through `/api/mcp/servers/create`, refreshes after success, and surfaces install success/failure inline while preserving the honestly labeled fallback templates when the live index is unavailable. Pinned in `redirect-sweep.test.ts`; focused sweep and home-view suites plus `tsc` pass.
 
-- **Manual mirrors the dashboard honesty model**: the Operator Manual's Omni-Console architecture section now documents the per-card filters (Skill/Workflow/Audit/Server-Health, with live X-of-Y counts) and the loading/empty/unavailable state rule — an error is never rendered as an empty list, and capabilities with no backing in this deployment say so. Operator APIs page browser-verified: 7 families `ok`, Secrets + Per-Server Health `skipped` by design.
+- **Manual mirrors the dashboard honesty model**: the Operator Manual's Omni-Console architecture section now documents the per-card filters (Skill/Workflow/Audit/Server-Health, with live X-of-Y counts) and the loading/empty/unavailable state rule â€” an error is never rendered as an empty list, and capabilities with no backing in this deployment say so. Operator APIs page browser-verified: 7 families `ok`, Secrets + Per-Server Health `skipped` by design.
 
-- **Per-harness bin batteries swept; three fixed, reasonix inventoried**: claude-code 85/85 and crush 83/83 after CRLF-tolerant frontmatter regexes and dual-model-aware mint checks (batteries predated CRLF checkouts and the `$Model`/apiKey renames — launchers were right); jcode **110/110** after running its own project+global installers (installed state had drifted: missing global MCP server, stale global skills). Reasonix manifest version stamped 1.0.49 → 1.0.84 (67 pass); its remaining 58 failures are a battery-vs-runtime host-contract disagreement plus a never-set-up reasonix app — inventoried in TODO for the owner, deliberately not forced. prime-agent battery fails to start (its python test file no longer exists in the addon).
+- **Per-harness bin batteries swept; three fixed, reasonix inventoried**: claude-code 85/85 and crush 83/83 after CRLF-tolerant frontmatter regexes and dual-model-aware mint checks (batteries predated CRLF checkouts and the `$Model`/apiKey renames â€” launchers were right); jcode **110/110** after running its own project+global installers (installed state had drifted: missing global MCP server, stale global skills). Reasonix manifest version stamped 1.0.49 â†’ 1.0.84 (67 pass); its remaining 58 failures are a battery-vs-runtime host-contract disagreement plus a never-set-up reasonix app â€” inventoried in TODO for the owner, deliberately not forced. prime-agent battery fails to start (its python test file no longer exists in the addon).
 
-- **Pi battery layer fixed (test-side, three distinct causes)**: `test-pi-ext-execute/hooks/edge` couldn't run at all — they import a `$TEMP/pi_ext_bundle.mjs` that no repo script builds; bundled `addons/pi/hypernexus.ts` with esbuild (`--alias:typebox=$HOME/.pi/agent/npm/node_modules/typebox`, 323kb) and all three pass (execute 32/32 probe + 6/6 lifecycle, hooks 16+14 with 0 throws, edge 210 calls 0 throws). `test-pi-ext-execute`'s one failure and `test-pi-tools-all`'s three were the same two stale-test shapes as the reality/desktop fixes: probes missing required args, and substring error-hunting (`TypeError`, `Cannot read`) false-positiving on source code inside real payloads — both now judge error shape / pass valid args, and the pipeline validator recognizes real Actions YAML (`runs-on:`). `test-pi-tools-all` 39/39. `test-opencode-e2e` completes at 10/11; the one failure is a live-LLM confirmation check (138s first token on this saturated box), not a product defect.
+- **Pi battery layer fixed (test-side, three distinct causes)**: `test-pi-ext-execute/hooks/edge` couldn't run at all â€” they import a `$TEMP/pi_ext_bundle.mjs` that no repo script builds; bundled `addons/pi/hypernexus.ts` with esbuild (`--alias:typebox=$HOME/.pi/agent/npm/node_modules/typebox`, 323kb) and all three pass (execute 32/32 probe + 6/6 lifecycle, hooks 16+14 with 0 throws, edge 210 calls 0 throws). `test-pi-ext-execute`'s one failure and `test-pi-tools-all`'s three were the same two stale-test shapes as the reality/desktop fixes: probes missing required args, and substring error-hunting (`TypeError`, `Cannot read`) false-positiving on source code inside real payloads â€” both now judge error shape / pass valid args, and the pipeline validator recognizes real Actions YAML (`runs-on:`). `test-pi-tools-all` 39/39. `test-opencode-e2e` completes at 10/11; the one failure is a live-LLM confirmation check (138s first token on this saturated box), not a product defect.
 
-- **MiMo Desktop tools rebuilt + two battery fixes**: `test-desktop-tools` was 10/16 because `addons/mimo/tools/dist` bundles were stale (calling retired `/api/code/search`) — rebuilt with `node addons/mimo/build-tools.mjs` (dist is git-ignored; persists locally, build documented in the mimo README). Its remaining `session_search` failure was a test false positive: excerpts of imported transcripts legitimately contain "404 page not found"/"ERR_MODULE", so the check is now anchored to the response shape. And `test-reality`'s stub-honesty probes omitted required args, judging the kernel's (deliberate) missing-arg 400 instead of stub labeling — probes now pass minimal valid args. Results: desktop **16/16**, reality **33/33**, mcp-sweep 66 pass / 11 soft / 0 fail, core 18/18, tui 22/22, drift 112/112, extensions 51/51, meta-muse-key 52/52.
+- **MiMo Desktop tools rebuilt + two battery fixes**: `test-desktop-tools` was 10/16 because `addons/mimo/tools/dist` bundles were stale (calling retired `/api/code/search`) â€” rebuilt with `node addons/mimo/build-tools.mjs` (dist is git-ignored; persists locally, build documented in the mimo README). Its remaining `session_search` failure was a test false positive: excerpts of imported transcripts legitimately contain "404 page not found"/"ERR_MODULE", so the check is now anchored to the response shape. And `test-reality`'s stub-honesty probes omitted required args, judging the kernel's (deliberate) missing-arg 400 instead of stub labeling â€” probes now pass minimal valid args. Results: desktop **16/16**, reality **33/33**, mcp-sweep 66 pass / 11 soft / 0 fail, core 18/18, tui 22/22, drift 112/112, extensions 51/51, meta-muse-key 52/52.
 
-- **Data race in `MetricsService` fixed (found by `go test -race`)**: `IncCounter` and `IncGauge` read `lv.value` for their event callback *after* unlocking, racing the next locked increment — two sleep-cycle goroutines sharing the singleton metrics service tripped the detector (`metrics.go:192` vs `:194`). Both now capture the value under the lock. Full `internal/httpapi` race suite: **0 races, 0 failures** (131s); race runs over cache/tools/mcp/repograph are also clean. Deployed via sanctioned swap.
+- **Data race in `MetricsService` fixed (found by `go test -race`)**: `IncCounter` and `IncGauge` read `lv.value` for their event callback *after* unlocking, racing the next locked increment â€” two sleep-cycle goroutines sharing the singleton metrics service tripped the detector (`metrics.go:192` vs `:194`). Both now capture the value under the lock. Full `internal/httpapi` race suite: **0 races, 0 failures** (131s); race runs over cache/tools/mcp/repograph are also clean. Deployed via sanctioned swap.
 
-- **Singleflight moved into `cache.Cached` itself**: the per-handler status mutex was the wrong layer — `harness:doctor` and `mcp:servers` shared the same expiry-stampede shape. `Cached` now holds a per-key flight lock (double-checked), so every present and future caller builds exactly once per expiry and shares the result or error; the handler-level mutex was removed in favor of the layer fix. New `internal/cache` test package pins it (24 concurrent misses → 1 build; failed builds are not cached and retry). Verified live: 24-way bursts at a cache expiry return 24×200 in ~0.4–0.5s on both `mcp/status` and `mcp/servers`.
+- **Singleflight moved into `cache.Cached` itself**: the per-handler status mutex was the wrong layer â€” `harness:doctor` and `mcp:servers` shared the same expiry-stampede shape. `Cached` now holds a per-key flight lock (double-checked), so every present and future caller builds exactly once per expiry and shares the result or error; the handler-level mutex was removed in favor of the layer fix. New `internal/cache` test package pins it (24 concurrent misses â†’ 1 build; failed builds are not cached and retry). Verified live: 24-way bursts at a cache expiry return 24Ã—200 in ~0.4â€“0.5s on both `mcp/status` and `mcp/servers`.
 
-- **`/api/mcp/status` singleflight build**: the 30s status cache had no stampede protection — at each expiry, dozens of concurrent harness pollers each ran the heavy local summary build, and the tail failures landed in the route's error count (15 errors / 622 calls post-swap). The handler now double-checks the cache under `mcpStatusBuildMu` so exactly one build runs per expiry. Verified live: a 30-way concurrent burst fired precisely at a cache expiry returns 30×200 in 1.2s. (One full-suite run flaked on an unrelated temp-dir cleanup race in `TestStartupStatusStaleWhileRevalidateAndFastSessionContext`; the test passes alone ×2 and the full suite passes on rerun.)
+- **`/api/mcp/status` singleflight build**: the 30s status cache had no stampede protection â€” at each expiry, dozens of concurrent harness pollers each ran the heavy local summary build, and the tail failures landed in the route's error count (15 errors / 622 calls post-swap). The handler now double-checks the cache under `mcpStatusBuildMu` so exactly one build runs per expiry. Verified live: a 30-way concurrent burst fired precisely at a cache expiry returns 30Ã—200 in 1.2s. (One full-suite run flaked on an unrelated temp-dir cleanup race in `TestStartupStatusStaleWhileRevalidateAndFastSessionContext`; the test passes alone Ã—2 and the full suite passes on rerun.)
 
-- **`/api/mcp/status` upstream-probe cooldown**: every 30s cache miss re-probed the dead TS core (full dial/probe penalty, ~0.5–1.4s, occasionally timing out into the route's error count) before falling back to the local summary. `buildMCPStatus` now records an upstream failure in a per-server 60s cooldown (`mcpStatusUpstreamDownUntil`) and skips straight to the local path inside it — the same circuit-breaker shape as the v79 predictor. Verified live after swap: first cold call 17.6s (one-time local inventory build), cache-miss inside cooldown 318ms, `internal/httpapi` suite green (61s).
+- **`/api/mcp/status` upstream-probe cooldown**: every 30s cache miss re-probed the dead TS core (full dial/probe penalty, ~0.5â€“1.4s, occasionally timing out into the route's error count) before falling back to the local summary. `buildMCPStatus` now records an upstream failure in a per-server 60s cooldown (`mcpStatusUpstreamDownUntil`) and skips straight to the local path inside it â€” the same circuit-breaker shape as the v79 predictor. Verified live after swap: first cold call 17.6s (one-time local inventory build), cache-miss inside cooldown 318ms, `internal/httpapi` suite green (61s).
 
-- **New native MCP tools `server_health_check`, `skills_summary`, `skills_read`, `audit_query`**: second bridge batch in the workflow-tools pattern — each bridges a kernel REST family that previously had no MCP-native tool (`/api/server-health/check`, `/api/skills/summary`, `/api/skills/read`, `/api/audit/query` with action/agent/level/limit filters). Required-arg contracts return 400; schemas registered so semantic discovery finds them (live: `server health` → `server_health_check` first, `read skill` → `skills_read` first, `audit log` → `audit_query` first). Bridge-test coverage extended; tools suite + vet green; deployed via sanctioned swap.
+- **New native MCP tools `server_health_check`, `skills_summary`, `skills_read`, `audit_query`**: second bridge batch in the workflow-tools pattern â€” each bridges a kernel REST family that previously had no MCP-native tool (`/api/server-health/check`, `/api/skills/summary`, `/api/skills/read`, `/api/audit/query` with action/agent/level/limit filters). Required-arg contracts return 400; schemas registered so semantic discovery finds them (live: `server health` â†’ `server_health_check` first, `read skill` â†’ `skills_read` first, `audit log` â†’ `audit_query` first). Bridge-test coverage extended; tools suite + vet green; deployed via sanctioned swap.
 
-- **New native MCP tools `workflow_list`, `workflow_executions`, `workflow_start`**: the workflow engine had a full REST surface but no MCP-native tools, so agents could not discover or run workflows through the tool router — semantic search for "workflow" returned 0 tools. The three tools bridge to `/api/workflows*` (60s start timeout for cold engine starts), with schemas, registry entries, and bridge-test coverage (including the missing-`workflowId` 400 contract). Live after sanctioned swap: `workflow_list` returns the local definitions, and `tools/search?query=workflow` now returns the three new tools with `workflow_list` first.
+- **New native MCP tools `workflow_list`, `workflow_executions`, `workflow_start`**: the workflow engine had a full REST surface but no MCP-native tools, so agents could not discover or run workflows through the tool router â€” semantic search for "workflow" returned 0 tools. The three tools bridge to `/api/workflows*` (60s start timeout for cold engine starts), with schemas, registry entries, and bridge-test coverage (including the missing-`workflowId` 400 contract). Live after sanctioned swap: `workflow_list` returns the local definitions, and `tools/search?query=workflow` now returns the three new tools with `workflow_list` first.
 
-- **Brain (Cognition) page rewired section-by-section**: the last home-embedded view on dead transports. Graph now renders the kernel RepoGraph via `/api/repograph/graph` (9k+ nodes capped to 300 with in-cap edges), agent stats via `/api/agent-memory/stats` (mapped onto session/working/long-term/observation counts), Add Fact via the canonical `POST /api/memory/facts/add`, and URL ingest via the POST-only `/api/knowledge/ingest`. Timeline-window and cross-session-links have no kernel equivalent (404) and no longer fire dead queries (their sections fall back to locally computed related records), and the expert research/coder controls — unsupported with no REST backing — now surface a truthful unavailable toast. Supported tRPC (memory recent/search, knowledge resources) is untouched. Pinned in `redirect-sweep.test.ts`.
+- **Brain (Cognition) page rewired section-by-section**: the last home-embedded view on dead transports. Graph now renders the kernel RepoGraph via `/api/repograph/graph` (9k+ nodes capped to 300 with in-cap edges), agent stats via `/api/agent-memory/stats` (mapped onto session/working/long-term/observation counts), Add Fact via the canonical `POST /api/memory/facts/add`, and URL ingest via the POST-only `/api/knowledge/ingest`. Timeline-window and cross-session-links have no kernel equivalent (404) and no longer fire dead queries (their sections fall back to locally computed related records), and the expert research/coder controls â€” unsupported with no REST backing â€” now surface a truthful unavailable toast. Supported tRPC (memory recent/search, knowledge resources) is untouched. Pinned in `redirect-sweep.test.ts`.
 
-- **Healer and Command pages rewired to REST**: Healer's L2 Vault panel used unsupported `healer.vaultRecords` and always rendered "VAULT IS EMPTY" — it now reads `/api/agent-memory/recent` (the same 1,000+ L2 records, camelCase mapped onto the panel's shape, 5s poll). Command Center used unsupported `commands.*` — it now lists via `/api/commands` (local registry currently empty, shown truthfully) and executes via `/api/commands/execute`, surfacing the kernel's current 503 in both toast and history instead of a dead tRPC call. Pinned in `redirect-sweep.test.ts`; vitest 14/14 sweep, tsc clean. Remaining home-embedded view on unsupported procedures: Brain (large; inventoried in TODO).
+- **Healer and Command pages rewired to REST**: Healer's L2 Vault panel used unsupported `healer.vaultRecords` and always rendered "VAULT IS EMPTY" â€” it now reads `/api/agent-memory/recent` (the same 1,000+ L2 records, camelCase mapped onto the panel's shape, 5s poll). Command Center used unsupported `commands.*` â€” it now lists via `/api/commands` (local registry currently empty, shown truthfully) and executes via `/api/commands/execute`, surfacing the kernel's current 503 in both toast and history instead of a dead tRPC call. Pinned in `redirect-sweep.test.ts`; vitest 14/14 sweep, tsc clean. Remaining home-embedded view on unsupported procedures: Brain (large; inventoried in TODO).
 
-- **Full tRPC procedure audit + Metrics/Security fixes**: probed all 177 dashboard tRPC procedures against the Go bridge — 24 supported, 142 return `-32601 not supported natively`, 11 error for other reasons (missing params / upstream). Metrics page dropped its unsupported `metrics.getStats` (its REST fallback already served the data; the permanent error banner is gone), and Security page now reads audit logs via `/api/audit` while its Autonomy controls — which have no kernel backing at all (`autonomy.*` unsupported, `/api/autonomy*` 404) — render truthfully **Unavailable** with disabled controls instead of firing dead mutations. Pinned in `redirect-sweep.test.ts`; vitest 27/27, tsc clean. Legacy direct-URL subpages still on unsupported procedures are inventoried in HANDOFF/TODO as the next lane.
+- **Full tRPC procedure audit + Metrics/Security fixes**: probed all 177 dashboard tRPC procedures against the Go bridge â€” 24 supported, 142 return `-32601 not supported natively`, 11 error for other reasons (missing params / upstream). Metrics page dropped its unsupported `metrics.getStats` (its REST fallback already served the data; the permanent error banner is gone), and Security page now reads audit logs via `/api/audit` while its Autonomy controls â€” which have no kernel backing at all (`autonomy.*` unsupported, `/api/autonomy*` 404) â€” render truthfully **Unavailable** with disabled controls instead of firing dead mutations. Pinned in `redirect-sweep.test.ts`; vitest 27/27, tsc clean. Legacy direct-URL subpages still on unsupported procedures are inventoried in HANDOFF/TODO as the next lane.
 
-- **Workflows, Audit, and Health pages rewired to working endpoints**: the same unsupported-tRPC pattern (`-32601`) also broke `workflow.*`, `audit.list`, `mcpServers.list`, `serverHealth.*`, and `tools.detectInstallSurfaces` — those pages masked procedure errors as empty lists. They now use the kernel REST surface: Workflows list/graph/executions/start/pause/resume via `/api/workflows*`, Audit via `/api/audit` (kernel `userId/result/resource/metadata` mapped onto the table fields), Health server list via `/api/mcp/servers` and per-row health via `/api/server-health/check|reset`. Real data confirmed live (workflow definitions incl. `full-build`, audit `EXECUTE_TOOL` entries, MCP harness inventory). Pinned in `redirect-sweep.test.ts`; vitest 26/26, tsc clean. Deploys with the pending elevated `:7779` rebuild.
+- **Workflows, Audit, and Health pages rewired to working endpoints**: the same unsupported-tRPC pattern (`-32601`) also broke `workflow.*`, `audit.list`, `mcpServers.list`, `serverHealth.*`, and `tools.detectInstallSurfaces` â€” those pages masked procedure errors as empty lists. They now use the kernel REST surface: Workflows list/graph/executions/start/pause/resume via `/api/workflows*`, Audit via `/api/audit` (kernel `userId/result/resource/metadata` mapped onto the table fields), Health server list via `/api/mcp/servers` and per-row health via `/api/server-health/check|reset`. Real data confirmed live (workflow definitions incl. `full-build`, audit `EXECUTE_TOOL` entries, MCP harness inventory). Pinned in `redirect-sweep.test.ts`; vitest 26/26, tsc clean. Deploys with the pending elevated `:7779` rebuild.
 
 - **Dashboard Skills page rewired to working endpoints**: `trpc.skills.list` and `trpc.skills.assimilate` both return `-32601 Procedure not supported natively` from the kernel, so the Skill Library always rendered empty and the New Skill form always failed. The page now lists from `GET /api/go/api/skills/summary` (20 local skill folders serve correctly), assimilates via `POST /api/go/api/skills/assimilate` with a truthful 503 surface when the upstream skill service is down, and distinguishes registry-unavailable from empty. Pinned in `redirect-sweep.test.ts` (no `trpc.skills` may return); vitest 14/14, tsc clean. Deploys with the pending elevated `:7779` rebuild.
 
-- **`codebase_search` phrase queries fixed**: multi-token queries (`"plugin hooks"`) always returned `[]` because `SearchSymbols` substring-matched the whole phrase against single symbol names. It now tokenizes and ranks by per-token name/path hits (most hits first, deterministic), with single-token behavior unchanged — pinned by `TestRepoGraphSearchMultiTokenPhrase`; live phrase search returns results and the MCP battery goes 22/23 → **23/23**. Browser-verified on `:7779` via Edge CDP: all consolidated sections render, `skill-library-filter`/`workflow-library-filter`/`audit-filter` present in the DOM, no Next error overlay.
+- **`codebase_search` phrase queries fixed**: multi-token queries (`"plugin hooks"`) always returned `[]` because `SearchSymbols` substring-matched the whole phrase against single symbol names. It now tokenizes and ranks by per-token name/path hits (most hits first, deterministic), with single-token behavior unchanged â€” pinned by `TestRepoGraphSearchMultiTokenPhrase`; live phrase search returns results and the MCP battery goes 22/23 â†’ **23/23**. Browser-verified on `:7779` via Edge CDP: all consolidated sections render, `skill-library-filter`/`workflow-library-filter`/`audit-filter` present in the DOM, no Next error overlay.
 
-- **`session_context` cold-start timeout fixed**: the native tool bridged to `GET /api/sessions/context` with the generic 15s `kernelGet` timeout, but a cold bootstrap (embedding model + vecCache load) takes ~10s and exceeded it under load — the tool returned HTTP 500 while the direct endpoint succeeded in 9.6s. `HandleSessionContext` now uses a dedicated `kernelGetTimeout(path, 60s)`; verified live after a sanctioned kernel swap (cold `session_context` call succeeds). Also this pass: native-tool sweep via `/api/agent/tool` (9 read-only tools green; error contracts 400 missing-name, 400 missing-arg, 503 unknown-tool) and all 24 CLI extension batteries pass (incl. droid 77 checks).
+- **`session_context` cold-start timeout fixed**: the native tool bridged to `GET /api/sessions/context` with the generic 15s `kernelGet` timeout, but a cold bootstrap (embedding model + vecCache load) takes ~10s and exceeded it under load â€” the tool returned HTTP 500 while the direct endpoint succeeded in 9.6s. `HandleSessionContext` now uses a dedicated `kernelGetTimeout(path, 60s)`; verified live after a sanctioned kernel swap (cold `session_context` call succeeds). Also this pass: native-tool sweep via `/api/agent/tool` (9 read-only tools green; error contracts 400 missing-name, 400 missing-arg, 503 unknown-tool) and all 24 CLI extension batteries pass (incl. droid 77 checks).
 
 - **Archive batch 3**: `scripts/deploy-v1011.sh` (v1.0.11 one-off) and `scripts/deploy-restart-kernel.sh` (`pkill -9` restart, contradicts exact-swap discipline) moved via `git mv` to `scripts/archive/2026-11/` with `SCRIPTS_INDEX.md` supersession notes; zero code references confirmed, benchmark scripts kept (still referenced from `artifacts/`).
 
 - **Governance doc sync**: `DEPLOY.md` ops notes refreshed to v1.0.84 (sanctioned `swap-kernel.ps1` path, watchdog duties, GitHub divergence warning, elevated dashboard-rebuild procedure for the `EBUSY` standalone lock; 2026-11-13 notes kept as labeled history) and `MEMORY.md` gained the elevated-dashboard/score-once-ranking/load-timeout lessons. Sync audit: gitlab 0/0, local feature branches 0 unique commits (cloud-dashboard branch stays archived), submodules at recorded commits.
 
-- **Combined Go test timeout root-caused**: the 600s combined `go test ./internal/mcp/ ./internal/httpapi/` timeout from the swap window was load contention (multiple stale kernels + concurrent builds), not a defect — the same combined run now passes in 34.6s at BelowNormal (`internal/mcp` 0.98s, `internal/httpapi` 31.3s; the previously dumped race test passes in 0.12s in isolation). No code change.
+- **Combined Go test timeout root-caused**: the 600s combined `go test ./internal/mcp/ ./internal/httpapi/` timeout from the swap window was load contention (multiple stale kernels + concurrent builds), not a defect â€” the same combined run now passes in 34.6s at BelowNormal (`internal/mcp` 0.98s, `internal/httpapi` 31.3s; the previously dumped race test passes in 0.12s in isolation). No code change.
 
-- **GUI harness battery sweep green**: all 15 GUI harness batteries (`addons/*-gui/bin/test-*-ext.mjs`: antigravity, claude, codex, conductor, cursor-glass, deepseek-harness, juggler, mimocode, omnigent, openchamber, opencode, openwebui, paradev, paseo, t3code) pass 8/8 each (120 checks) at BelowNormal priority, on top of `/api/harness/doctor` at 39/39 ok, 33/33 matrix. These are install/config/swarm smokes; literal GUI window launches remain unexercised (several need interactive logins — owner-gated).
+- **GUI harness battery sweep green**: all 15 GUI harness batteries (`addons/*-gui/bin/test-*-ext.mjs`: antigravity, claude, codex, conductor, cursor-glass, deepseek-harness, juggler, mimocode, omnigent, openchamber, opencode, openwebui, paradev, paseo, t3code) pass 8/8 each (120 checks) at BelowNormal priority, on top of `/api/harness/doctor` at 39/39 ok, 33/33 matrix. These are install/config/swarm smokes; literal GUI window launches remain unexercised (several need interactive logins â€” owner-gated).
 
 - **MCP Server Health filter on the consolidated home section**: the Health card's server list gained a labeled, tooltip-bearing filter (`health-server-filter`) over name/config-key/transport via `filterHealthServers` in `health-server-list.ts` (unit-tested in the existing helper suite), with a live X-of-Y count and a distinct no-match state; pinned in `redirect-sweep.test.ts` (vitest 25/25 across the five filter/sweep files, tsc clean). Deploy via the same elevated `:7779` rebuild used for the first three filters.
 
@@ -787,7 +807,7 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 - **Dashboard Milestone 7 completed**: MCP `?tab=` deep links honored (`resolveMcpTab` in `mcp/page.tsx`), 17 dead home-tab redirects retargeted to real anchors, new `/dashboard/operator-apis` read-only page covering 9 previously unrepresented kernel API families (tool-chains, browser-controls, code-mode, secrets, open-webui, clouddev, autodev, director-config, server-health), all pinned by `redirect-sweep.test.ts` (vitest 44/44, tsc clean).
 
-- **Nondestructive scripts/bin archive**: 64 renames, zero deletions — 14 unreferenced outreach data artifacts to `scripts/archive/data-2026-11/`, 50 one-off `bin/` scratch helpers to `bin/archive/2026-11/` (repo-wide `git grep` confirmed no code references); batteries, kernel binaries, and live-read data files kept in place. Noted in `scripts/SCRIPTS_INDEX.md`.
+- **Nondestructive scripts/bin archive**: 64 renames, zero deletions â€” 14 unreferenced outreach data artifacts to `scripts/archive/data-2026-11/`, 50 one-off `bin/` scratch helpers to `bin/archive/2026-11/` (repo-wide `git grep` confirmed no code references); batteries, kernel binaries, and live-read data files kept in place. Noted in `scripts/SCRIPTS_INDEX.md`.
 
 - **Site QA fixes deployed** (marketing_agent): nginx extensionless `.html` resolution + real 404s on hypernexus.site, TormentNexus blog created (5 posts + index), finalized pricing copy and working download links on both sites, durable `scripts/check-site-qa.mjs` there.
 
@@ -893,7 +913,7 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 - **Startup RAM & circuit-breaker pre-warming (`go/internal/httpapi/server.go`, `go/internal/ai/predictive_injector.go`, `go/internal/mcp/conversational_predictor.go`)**:
 
-  - Extended `PreWarmCaches()` with `ai.WarmPredictEndpoints()`, `mcp.WarmOllamaEndpoint()`, `s.localAgentMemoriesView()`, `loadCatalogSearchEntries("catalog.db")`, and `s.localDBTools()` so request #1 after a kernel restart hits warm RAM caches and pre-probed local predictor circuit-breakers instead of incurring `2.0s–3.3s` cold-load spikes.
+  - Extended `PreWarmCaches()` with `ai.WarmPredictEndpoints()`, `mcp.WarmOllamaEndpoint()`, `s.localAgentMemoriesView()`, `loadCatalogSearchEntries("catalog.db")`, and `s.localDBTools()` so request #1 after a kernel restart hits warm RAM caches and pre-probed local predictor circuit-breakers instead of incurring `2.0sâ€“3.3s` cold-load spikes.
 
 - **Enriched RepoGraph & `catalogSearchCache` observability (`go/internal/repograph/graph.go`, `go/internal/httpapi/compat_routes.go`, `apps/web/src/app/dashboard/metrics/metrics-page-normalizers.ts`)**:
 
@@ -937,7 +957,7 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 - **Pre-indexed `memories.json` search, `O(1)` sort-time cache & incremental `rawJSON` writer (`go/internal/httpapi/server.go`, `agent_memory_local.go`, `memory_context_local.go`, `compat_routes.go`, `system_overview_handler.go`)**:
 
-  - Live HTTP latency profiling (`/api/observability/latency`) against the `85,125`-entry (`61.37 MB`) `.hypernexus/agent_memory/memories.json` store surfaced three dominant bottlenecks: `GET /api/memory/search` (`avgMs: 1,417ms` from `170,250` `cloneMap` allocations + `85,125` `json.Marshal` + `strings.ToLower` calls per query), `GET /api/agent/session/context` (`avgMs: 201ms` from `~1.4M` `time.Parse(time.RFC3339, ...)` calls inside `sort.Slice`), and `POST /api/memory/facts/add|store|purge` (`avgMs: 853ms–1,492ms` from reflecting `json.Marshal` over all `85,125` records on every write).
+  - Live HTTP latency profiling (`/api/observability/latency`) against the `85,125`-entry (`61.37 MB`) `.hypernexus/agent_memory/memories.json` store surfaced three dominant bottlenecks: `GET /api/memory/search` (`avgMs: 1,417ms` from `170,250` `cloneMap` allocations + `85,125` `json.Marshal` + `strings.ToLower` calls per query), `GET /api/agent/session/context` (`avgMs: 201ms` from `~1.4M` `time.Parse(time.RFC3339, ...)` calls inside `sort.Slice`), and `POST /api/memory/facts/add|store|purge` (`avgMs: 853msâ€“1,492ms` from reflecting `json.Marshal` over all `85,125` records on every write).
   - Precomputed `lowerDoc`, `sortTime`/`sortTimeSet`, `rawJSON`, and `rawJSONSig` (`json:"-"`) once on cache hydration (preserving original `json.RawMessage` slices from disk on load), added zero-copy `localAgentMemoriesView()`, cached `stats` inside `agentMemoryCache` (`<1ms`), rewrote `localMemoryQueryResults` and `localSearchAgentMemoryRecords` to score pre-lowered documents with `0` map clones on non-matching records (`cloneMap` runs only on top-`limit` winners), and rewrote `localWriteAgentMemories` to stream cached `rawJSON` slices into a pre-sized `bytes.Buffer` (marshaling only newly added or mutated records).
 
 - **Full-verb Next.js `/api/go/[...path]` reverse proxy (`apps/web/src/app/api/go/[...path]/route.ts` & `route.test.ts`)**: added `PUT`, `PATCH`, and `DELETE` exports alongside `GET`/`POST`, fixed `Headers` forwarding (`request.headers.get(...)` for `authorization`, `cookie`, `x-api-key`, and `x-hypernexus-token`, replacing `Object.entries(request.headers)` which always evaluated to `{}` on `Headers` instances), added `HYPERNEXUS_GO_API_BASE` support and loopback `NO_PROXY` hardening, and added Vitest unit coverage (`route.test.ts`).
@@ -984,7 +1004,7 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 - **9 native kernel compatibility & observability routes (`go/internal/httpapi/compat_routes.go`)**: cross-referencing all `748` Go kernel routes against every `/api/*` reference across `addons/`, `extensions/`, `.claude/`, `.cursor/`, and `.agents/` uncovered `9` unregistered (`404`) endpoints actively called by extensions and skill overlays. Implemented and registered:
 
-  - `GET /api/routes` (`?category=&q=` filterable catalog merging `handleAPIIndex` + native RepoGraph, session-bus, FTS5, and observability routes — lighting up `pi`, `maki`, `mimo` TUI, and `hax` `hn.mjs routes`),
+  - `GET /api/routes` (`?category=&q=` filterable catalog merging `handleAPIIndex` + native RepoGraph, session-bus, FTS5, and observability routes â€” lighting up `pi`, `maki`, `mimo` TUI, and `hax` `hn.mjs routes`),
   - `GET /api/observability/summary` (`<2ms` unified health + `l2Vault`/`ftsIndexed`/`scratchpadKeys` counts + `repograph` summary + `memoriesJson`/`embedCache`/`vecCache` hit-rate stats + top-route `latency` histograms),
   - `GET /api/memory/stats`, `POST|PUT /api/memory/update` (in-place update across both `l2_vault`+`FTS5` and `memories.json` preserving wrapped JSON metadata), `DELETE|POST /api/memory/delete` (by `id` or `tag` across `l2_vault`, `FTS5`, `scratchpad`, and `memories.json`), `POST /api/memory/extract-relations`, `GET|POST /api/memory/handoff`, `GET /api/code/symbols`, and `GET|POST /api/code/repomap`.
 
@@ -1048,7 +1068,7 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Added
 
-- **Unified 33-harness × 2-model fleet controller & matrix battery**: added `addons/shared/fleet-ctl.mjs` (`matrix`, `doctor`, `register`, `sessions`, `assign`, `broadcast`, `inbox`, `report`, `collect`, `self-test`) and `addons/shared/bin/test-33-harnesses.mjs` (`100` hermetic + `6` live checks) covering all 18 CLI/TUI harnesses and 15 GUI harnesses across both `meta/muse-wonder-1.0-contributor` and `meta/muse-spark-1.3-contributor`.
+- **Unified 33-harness Ã— 2-model fleet controller & matrix battery**: added `addons/shared/fleet-ctl.mjs` (`matrix`, `doctor`, `register`, `sessions`, `assign`, `broadcast`, `inbox`, `report`, `collect`, `self-test`) and `addons/shared/bin/test-33-harnesses.mjs` (`100` hermetic + `6` live checks) covering all 18 CLI/TUI harnesses and 15 GUI harnesses across both `meta/muse-wonder-1.0-contributor` and `meta/muse-spark-1.3-contributor`.
 
 - **`pi-cli` & `antigravity-gui` full surface parity**: added `hypernexus_session_bus` tool + `/tn-swarm` & `/tn-report` commands + `swarm-prompt-block.md` + `bin/meta-muse-key.mjs` shim to `addons/pi/`, and upgraded `addons/antigravity-gui/install.mjs` to wire Antigravity's real `.agents/mcp_config.json`, `.agents/rules/hypernexus-parity.md`, and `.agents/hooks/{hooks.json,hn-hook.mjs}` (plus `~/.gemini/config/mcp_config.json` on `--global`).
 
@@ -1194,7 +1214,7 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Added
 
-- **Nexus Mailroom**: named the Zero-Exposure Key Vault as a Managed Hub feature (decision: feature, not a new product) and documented the postal/safety-deposit-box story in IDEAS.md — Drop-Box, Shredder, Claim Ticket, Couriers, Sorting Facility, Postmaster. Pitch-ready; build remains gated on Invoice #001.
+- **Nexus Mailroom**: named the Zero-Exposure Key Vault as a Managed Hub feature (decision: feature, not a new product) and documented the postal/safety-deposit-box story in IDEAS.md â€” Drop-Box, Shredder, Claim Ticket, Couriers, Sorting Facility, Postmaster. Pitch-ready; build remains gated on Invoice #001.
 
 ## [1.0.68] - 2026-11-13
 
@@ -1212,7 +1232,7 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Fixed
 
-- **System tray ghosts**: every kernel instance registered its tray icon by (HWND, UID) with no GUID, and force-killed kernels (exact-PID swaps) never removed theirs — Explorer accumulated one ghost per dead kernel. All kernels now share one fixed GUID icon slot, and startup deletes any stale GUID icon before adding, so replacements clean up killed predecessors. Existing guideless ghosts clear on tray hover/Explorer restart.
+- **System tray ghosts**: every kernel instance registered its tray icon by (HWND, UID) with no GUID, and force-killed kernels (exact-PID swaps) never removed theirs â€” Explorer accumulated one ghost per dead kernel. All kernels now share one fixed GUID icon slot, and startup deletes any stale GUID icon before adding, so replacements clean up killed predecessors. Existing guideless ghosts clear on tray hover/Explorer restart.
 
 ## [Unreleased]
 
@@ -1228,55 +1248,55 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Added
 
-- **Harness doctor endpoint** (`GET /api/harness/doctor`): read-only layout scan of every `addons/` harness (install, battery, meta doc, MCP config, swarm surface, connection pin) with ok/partial counts — live result 37 ok / 3 partial of 40 (partials are the non-harness `copilot`, `mimo`, `shared` dirs). New `scanHarnessAddons` + unit test; kernel swapped (pid 21912). Batteries themselves still run per-harness; this is the fast inventory the batteries assert against.
+- **Harness doctor endpoint** (`GET /api/harness/doctor`): read-only layout scan of every `addons/` harness (install, battery, meta doc, MCP config, swarm surface, connection pin) with ok/partial counts â€” live result 37 ok / 3 partial of 40 (partials are the non-harness `copilot`, `mimo`, `shared` dirs). New `scanHarnessAddons` + unit test; kernel swapped (pid 21912). Batteries themselves still run per-harness; this is the fast inventory the batteries assert against.
 
 ### Notes
 
-- Dashboard died on the kernel swap again (third time) and was restarted (pid 52268). Correlation with swaps is now consistent — treat dashboard restart as a required step after every kernel swap until root-caused.
+- Dashboard died on the kernel swap again (third time) and was restarted (pid 52268). Correlation with swaps is now consistent â€” treat dashboard restart as a required step after every kernel swap until root-caused.
 
 ## [1.0.51] - 2026-11-13
 
 ### Added
 
-- **GUI kernel-path live smoke** (`addons/shared/bin/test-gui-live-smoke.mjs`): for all 15 GUI addons, verifies the pinned model on both `/v1/chat/completions` and `/v1/responses` through the kernel proxy with the parity `code_interpreter` tool attached and an exact-token reply — 30/30 pass. Scope is explicit: this proves the wiring each GUI uses; launching each GUI app itself remains unverified per-harness.
+- **GUI kernel-path live smoke** (`addons/shared/bin/test-gui-live-smoke.mjs`): for all 15 GUI addons, verifies the pinned model on both `/v1/chat/completions` and `/v1/responses` through the kernel proxy with the parity `code_interpreter` tool attached and an exact-token reply â€” 30/30 pass. Scope is explicit: this proves the wiring each GUI uses; launching each GUI app itself remains unverified per-harness.
 
 ### Notes
 
-- CodeWhale install payload (`.codewhale/`, workspace-local) installed and check-green. Swarm bus re-confirmed 11/11 (one earlier assign abort under load was a flake). Dashboard process has died around kernel swaps twice; restarted (pid 14620) — root cause unconfirmed, watch it.
+- CodeWhale install payload (`.codewhale/`, workspace-local) installed and check-green. Swarm bus re-confirmed 11/11 (one earlier assign abort under load was a flake). Dashboard process has died around kernel swaps twice; restarted (pid 14620) â€” root cause unconfirmed, watch it.
 
 ## [1.0.50] - 2026-11-13
 
 ### Changed
 
-- **Dashboard lazy loading**: the eight below-fold home sections (memory, MCP, research-workflows, governance-security, system-recovery, prompts-deployments, workflow-orchestration, integrations) now load via `next/dynamic` with a shared loading placeholder, so the initial bundle only parses Mission Control + consolidated sections; anchors resolve as sections mount in order. The two SSR render test files gained a settled-stream render helper (waits for dynamic chunks, strips `<!-- -->` SSR text separators) plus a `next/dynamic`→`React.lazy` vitest mock. Suite: 107/107, tsc + `next build` green; dashboard restarted (pid 32600).
+- **Dashboard lazy loading**: the eight below-fold home sections (memory, MCP, research-workflows, governance-security, system-recovery, prompts-deployments, workflow-orchestration, integrations) now load via `next/dynamic` with a shared loading placeholder, so the initial bundle only parses Mission Control + consolidated sections; anchors resolve as sections mount in order. The two SSR render test files gained a settled-stream render helper (waits for dynamic chunks, strips `<!-- -->` SSR text separators) plus a `next/dynamic`â†’`React.lazy` vitest mock. Suite: 107/107, tsc + `next build` green; dashboard restarted (pid 32600).
 
 ## [1.0.49] - 2026-11-13
 
 ### Fixed
 
-- **Kernel memory write hang (P0)**: `POST /api/memory/facts/add` blocked >120s under multi-agent load — the L2 dual-write `VectorStore.Commit` ran inline under the store-wide mutex that semantic searches hold while embedding, behind the durable local write. The dual-write is now async with a 30s bounded context; the endpoint answers in ~2s (the 41MB `memories.json` rewrite dominates). This unblocks the Codex swarm bus (live legs 11/11 again), droid memory writes (battery 68/4 → 74/2), and MCP `add_memory`.
+- **Kernel memory write hang (P0)**: `POST /api/memory/facts/add` blocked >120s under multi-agent load â€” the L2 dual-write `VectorStore.Commit` ran inline under the store-wide mutex that semantic searches hold while embedding, behind the durable local write. The dual-write is now async with a 30s bounded context; the endpoint answers in ~2s (the 41MB `memories.json` rewrite dominates). This unblocks the Codex swarm bus (live legs 11/11 again), droid memory writes (battery 68/4 â†’ 74/2), and MCP `add_memory`.
 
-- **Attestation strip coverage (P1)**: `stripAttestationTools` only read the top-level tool `name`, missing the Chat Completions shape (`function.name`) — shell-named chat tools now strip on the denial-retry path too (name match already case-insensitive). New regression test `TestStripAttestationToolsChatShapeAndCase`; full `internal/httpapi` suite green.
+- **Attestation strip coverage (P1)**: `stripAttestationTools` only read the top-level tool `name`, missing the Chat Completions shape (`function.name`) â€” shell-named chat tools now strip on the denial-retry path too (name match already case-insensitive). New regression test `TestStripAttestationToolsChatShapeAndCase`; full `internal/httpapi` suite green.
 
-- **`/v1/models`** now lists `muse-wonder-1.0-contributor` (+ `meta/` alias) — it was served (200) but unlisted.
+- **`/v1/models`** now lists `muse-wonder-1.0-contributor` (+ `meta/` alias) â€” it was served (200) but unlisted.
 
 ### Added
 
-- **Hermetic batteries for the 10 battery-less CLI harnesses** (`addons/<h>/bin/test-<h>-ext.mjs`: codewhale, jcode, maki, prime-agent, freebuff, crush, hax, reasonix, open-interpreter, grok) — layout, dual-model pin, shared-minter shim, swarm floor, no-shell-tools policy. All pass.
+- **Hermetic batteries for the 10 battery-less CLI harnesses** (`addons/<h>/bin/test-<h>-ext.mjs`: codewhale, jcode, maki, prime-agent, freebuff, crush, hax, reasonix, open-interpreter, grok) â€” layout, dual-model pin, shared-minter shim, swarm floor, no-shell-tools policy. All pass.
 
-- **Session-bus swarm floor** (`swarm-prompt-block.md`) for the 13 harnesses that had no session-control surface, plus bus sections appended to the crush/freebuff blocks; `preferred-tools.md` for hax, open-interpreter, grok. `reasonix-plugin.json` 1.0.28 → 1.0.49.
+- **Session-bus swarm floor** (`swarm-prompt-block.md`) for the 13 harnesses that had no session-control surface, plus bus sections appended to the crush/freebuff blocks; `preferred-tools.md` for hax, open-interpreter, grok. `reasonix-plugin.json` 1.0.28 â†’ 1.0.49.
 
 ### Notes
 
-- Harness-matrix workflow (33 harnesses × wonder/spark): 20 WORKING / 13 PARTIAL / 0 MISSING. All four model×endpoint parity combos return 200 with the exact token; the 403 root cause is upstream Meta attestation on shell-named tools, neutralized by parity tools (`code_interpreter`) + kernel stripping. Remaining reds are owner-gated (pi Meta session expired — `/login meta` in pi) or user-pinned choices (droid session default).
+- Harness-matrix workflow (33 harnesses Ã— wonder/spark): 20 WORKING / 13 PARTIAL / 0 MISSING. All four modelÃ—endpoint parity combos return 200 with the exact token; the 403 root cause is upstream Meta attestation on shell-named tools, neutralized by parity tools (`code_interpreter`) + kernel stripping. Remaining reds are owner-gated (pi Meta session expired â€” `/login meta` in pi) or user-pinned choices (droid session default).
 
 ## [1.0.48] - 2026-11-12
 
 ### Changed
 
-- **Win32 systray polish (`go/internal/systray/systray_windows.go`)**: tray menu now opens with a grayed status header (`<product> v<version> — Kernel :7778`, version from `internal/buildinfo`), adds an "Open Kernel API Index (:7778)" item, renders recent-log items from a lock-safe snapshot with rune-boundary truncation (no split UTF-8 glyphs), and shows an explicit empty-state line. Full-shutdown cleanup now uses a scoped PowerShell CIM sweep (`buildBackgroundCleanupScript`) instead of `wmic` (removed in Windows 11 24H2), targeting only HyperNexus Python workers + the :7779 dashboard and leaving sibling `hypernexus.exe mcp` stdio sessions intact; kernel-only exit removes the tray icon first (no ghost icon). `Start` also guards a nil EventBus. Started by the Antigravity/Gemini lane (session `ff90f2fd`, quota-interrupted) and finished/verified here.
+- **Win32 systray polish (`go/internal/systray/systray_windows.go`)**: tray menu now opens with a grayed status header (`<product> v<version> â€” Kernel :7778`, version from `internal/buildinfo`), adds an "Open Kernel API Index (:7778)" item, renders recent-log items from a lock-safe snapshot with rune-boundary truncation (no split UTF-8 glyphs), and shows an explicit empty-state line. Full-shutdown cleanup now uses a scoped PowerShell CIM sweep (`buildBackgroundCleanupScript`) instead of `wmic` (removed in Windows 11 24H2), targeting only HyperNexus Python workers + the :7779 dashboard and leaving sibling `hypernexus.exe mcp` stdio sessions intact; kernel-only exit removes the tray icon first (no ghost icon). `Start` also guards a nil EventBus. Started by the Antigravity/Gemini lane (session `ff90f2fd`, quota-interrupted) and finished/verified here.
 
-- **Deployment**: kernel rebuilt from `go/cmd/nexus` and swapped live by exact PID (18336 → 30676, BelowNormal); `:7778/health` reports v1.0.48.
+- **Deployment**: kernel rebuilt from `go/cmd/nexus` and swapped live by exact PID (18336 â†’ 30676, BelowNormal); `:7778/health` reports v1.0.48.
 
 ## [1.0.47] - 2026-11-12
 
@@ -1296,13 +1316,13 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 - **Live diagnostics & schema sync probes (`dashboard-home-view.tsx`)**: replaced simulated `setTimeout` placeholder banners with live `/api/go/health` + `/api/go/api/mcp/status` and `/api/go/api/mcp/servers` kernel probes.
 
-- **Next.js tRPC upstream resolution & route test suite (`apps/web/src/lib/trpc-upstream.ts`, `apps/web/src/app/api/trpc/[trpc]/route.ts`, `route.test.ts`, `apps/web/vitest.config.ts`)**: replaced dummy `resolveUpstreamBases` stub with real ordered upstream/Go-API resolution (`HYPERNEXUS_*` + `TORMENTNEXUS_*` env support), isolated `vitest.config.ts` to `root: webRoot` (excluding `archive/` and `deploy-artifacts/`), and updated `route.test.ts` for the Go-native kernel proxy contract — bringing the full dashboard test suite to **15/15 files, 107/107 tests green**.
+- **Next.js tRPC upstream resolution & route test suite (`apps/web/src/lib/trpc-upstream.ts`, `apps/web/src/app/api/trpc/[trpc]/route.ts`, `route.test.ts`, `apps/web/vitest.config.ts`)**: replaced dummy `resolveUpstreamBases` stub with real ordered upstream/Go-API resolution (`HYPERNEXUS_*` + `TORMENTNEXUS_*` env support), isolated `vitest.config.ts` to `root: webRoot` (excluding `archive/` and `deploy-artifacts/`), and updated `route.test.ts` for the Go-native kernel proxy contract â€” bringing the full dashboard test suite to **15/15 files, 107/107 tests green**.
 
 ### Changed
 
-- **Completed `dashboard-home-view.tsx` decomposition**: reduced `dashboard-home-view.tsx` from `1,883` lines to `760` lines, updated top-nav branding (`⚡ HyperNexus`), and wired all 13 sticky-header quick-jump anchors with `title` tooltips.
+- **Completed `dashboard-home-view.tsx` decomposition**: reduced `dashboard-home-view.tsx` from `1,883` lines to `760` lines, updated top-nav branding (`âš¡ HyperNexus`), and wired all 13 sticky-header quick-jump anchors with `title` tooltips.
 
-- **Version sync**: `VERSION` `1.0.46` → `1.0.47` across all workspace manifests + Go `buildinfo`.
+- **Version sync**: `VERSION` `1.0.46` â†’ `1.0.47` across all workspace manifests + Go `buildinfo`.
 
 ## [1.0.46] - 2026-11-12
 
@@ -1316,7 +1336,7 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 - **Root build & launch scripts**:
 
-  - `start.sh`: fixed silent Go kernel build target (`./cmd/hypernexus` → `./cmd/nexus`).
+  - `start.sh`: fixed silent Go kernel build target (`./cmd/hypernexus` â†’ `./cmd/nexus`).
   - `start.bat`: launches Go sidecar (`:7778`) and Next.js dashboard (`:7779`) with `/BELOWNORMAL` priority per standing host stability rule.
   - `build-editions.bat`: fixed unreachable `:build_corporate` menu target (`CHOICE==2` previously jumped to `:build_hypernexus`).
   - `commit-and-push.bat` & `push-to-gitlab.bat`: switched push target from legacy `clean-main` to `main` and added explicit `git reset HEAD` exclusions for live runtime SQLite churn (`catalog.db`, `hypernexus.db`, `.tormentnexus/skills.db`), >100MB `data/tormentnexus.db`, `data/provider_metrics.db*`, and Windows `go/NUL`.
@@ -1325,29 +1345,29 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Changed
 
-- **Repository synchronization (Session SYNC5)**: fetched `--all --tags` across root (`gitlab`, `github`, `origin`) and all 3 submodules (`vendor/deepseek-harness` `e8f7b93a34`, `vendor/grok-build` `2bdd1d6a`, `lumbros.me` `16261e0`). Audited divergent `github/main` (`b37ca5bf08` / `e3fc22dc84`): verified all `alpha.251–253` code commits (`swarm_v7.py`, UDP gossip, Win32 systray, deep-link actions, Chrome extension icons, Reddit tools) are already present in `main`, merged `b37ca5bf08`'s finalized Pricing/Status/License updates into `README.md` without importing `a64d2a842b`'s 3,550 `..go_backup_old/` + 1,823 `third_party/` files, and fast-forwarded `clean-main`, `feat/mimo-plugin-max-surface`, `fix/functionality-hardening`, and `fix/test-local-embed` to `main`.
+- **Repository synchronization (Session SYNC5)**: fetched `--all --tags` across root (`gitlab`, `github`, `origin`) and all 3 submodules (`vendor/deepseek-harness` `e8f7b93a34`, `vendor/grok-build` `2bdd1d6a`, `lumbros.me` `16261e0`). Audited divergent `github/main` (`b37ca5bf08` / `e3fc22dc84`): verified all `alpha.251â€“253` code commits (`swarm_v7.py`, UDP gossip, Win32 systray, deep-link actions, Chrome extension icons, Reddit tools) are already present in `main`, merged `b37ca5bf08`'s finalized Pricing/Status/License updates into `README.md` without importing `a64d2a842b`'s 3,550 `..go_backup_old/` + 1,823 `third_party/` files, and fast-forwarded `clean-main`, `feat/mimo-plugin-max-surface`, `fix/functionality-hardening`, and `fix/test-local-embed` to `main`.
 
 - **Nondestructive root cleanup**: moved 19 tracked `_tmp_*` debug scratch files from repository root into `archive/root-tmp-2026-11-12/` via `git mv`.
 
-- **Version sync**: `VERSION` `1.0.45` → `1.0.46` across 35 manifests + Go `buildinfo`.
+- **Version sync**: `VERSION` `1.0.45` â†’ `1.0.46` across 35 manifests + Go `buildinfo`.
 
 ## [1.0.45] - 2026-11-12
 
 ### Changed
 
-- **Dashboard decomposition (per-section)**: extracted the Commercial Security & Auditing section (license authority, SSO setup, RBAC governance matrix, cryptographic audit logs) from `dashboard-home-view.tsx` (2267→1883 lines) into `dashboard-governance-security-section.tsx`. The whole enterprise-security logic block (state, `fetchCommercial`, `saveSSO`, role editors, `saveRoles`) moved into the component with its own mount effect after static analysis proved no identifier was used outside the logic block + section JSX; the parent's shared mount effect now only fetches imported sessions. This retires the earlier reverted governance extraction. tsc + `next build` green, 97 dashboard tests still pass, dashboard restarted.
+- **Dashboard decomposition (per-section)**: extracted the Commercial Security & Auditing section (license authority, SSO setup, RBAC governance matrix, cryptographic audit logs) from `dashboard-home-view.tsx` (2267â†’1883 lines) into `dashboard-governance-security-section.tsx`. The whole enterprise-security logic block (state, `fetchCommercial`, `saveSSO`, role editors, `saveRoles`) moved into the component with its own mount effect after static analysis proved no identifier was used outside the logic block + section JSX; the parent's shared mount effect now only fetches imported sessions. This retires the earlier reverted governance extraction. tsc + `next build` green, 97 dashboard tests still pass, dashboard restarted.
 
 ## [1.0.44] - 2026-11-12
 
 ### Changed
 
-- **Dashboard decomposition (per-section)**: extracted the Autonomous Swarm Workflows & Pipelines section (`#research-workflows`: Topic Research Center, swarm code-generation queue, live multi-agent swarm topology) from `dashboard-home-view.tsx` (2451→2267 lines) into `dashboard-research-workflows-section.tsx`; shared swarm state (`swarmRunning`, `triggerSwarmGen`) stays in the parent and is passed as props, same pattern as the MCP/memory extractions. tsc + `next build` green, dashboard restarted on the new build; the 97 previously-green dashboard tests still pass (8 failures in `api/trpc/[trpc]/route.test.ts` are pre-existing and environmental — upstream :3100 down, file untouched since v1.0.4).
+- **Dashboard decomposition (per-section)**: extracted the Autonomous Swarm Workflows & Pipelines section (`#research-workflows`: Topic Research Center, swarm code-generation queue, live multi-agent swarm topology) from `dashboard-home-view.tsx` (2451â†’2267 lines) into `dashboard-research-workflows-section.tsx`; shared swarm state (`swarmRunning`, `triggerSwarmGen`) stays in the parent and is passed as props, same pattern as the MCP/memory extractions. tsc + `next build` green, dashboard restarted on the new build; the 97 previously-green dashboard tests still pass (8 failures in `api/trpc/[trpc]/route.test.ts` are pre-existing and environmental â€” upstream :3100 down, file untouched since v1.0.4).
 
 ## [1.0.43] - 2026-11-11
 
 ### Deployment
 
-- **Kernel swap (owner-authorized)**: live :7778 kernel replaced — the installed `%LOCALAPPDATA%\HyperNexus\hypernexus.exe` build (v1.0.0-b1, pid 31112) was stopped by exact PID and the repo build started from `bin/hypernexus-new.exe serve`. The sanctioned `bin/swap-kernel.ps1` was deliberately not used: it kills every `hypernexus` process, including other sessions' `mcp` stdio servers. Git for Windows also reinstalled (2.56.0) after the old install was found gutted.
+- **Kernel swap (owner-authorized)**: live :7778 kernel replaced â€” the installed `%LOCALAPPDATA%\HyperNexus\hypernexus.exe` build (v1.0.0-b1, pid 31112) was stopped by exact PID and the repo build started from `bin/hypernexus-new.exe serve`. The sanctioned `bin/swap-kernel.ps1` was deliberately not used: it kills every `hypernexus` process, including other sessions' `mcp` stdio servers. Git for Windows also reinstalled (2.56.0) after the old install was found gutted.
 
 ## [1.0.42] - 2026-11-11
 
@@ -1391,7 +1411,7 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Changed
 
-- **Legacy dashboard retirement**: the last 10 byte-identical `GenericDashboardPage` JSON viewers (`browser`, `browser-extension`, `cli-harnesses`, `cloud-dev`, `deerflow`, `healer`, `imports`, `logs-metrics`, `observability`, `runtime`) are now `RedirectPage` stubs deep-linking to their consolidated home sections (`#integrations`, `#research-workflows`, `#healer-cognition`, `#memory-graphrag`, `#health-metrics`, `#mission-control`). No unique functionality lost — each was the same generic `/api/go/api/<name>` dump. tsc + 97 dashboard tests + build green; routes verified 200 (client redirect).
+- **Legacy dashboard retirement**: the last 10 byte-identical `GenericDashboardPage` JSON viewers (`browser`, `browser-extension`, `cli-harnesses`, `cloud-dev`, `deerflow`, `healer`, `imports`, `logs-metrics`, `observability`, `runtime`) are now `RedirectPage` stubs deep-linking to their consolidated home sections (`#integrations`, `#research-workflows`, `#healer-cognition`, `#memory-graphrag`, `#health-metrics`, `#mission-control`). No unique functionality lost â€” each was the same generic `/api/go/api/<name>` dump. tsc + 97 dashboard tests + build green; routes verified 200 (client redirect).
 
 ## [1.0.35] - 2026-11-11
 
@@ -1413,23 +1433,23 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Changed
 
-- **Dashboard decomposition (continued)**: extracted the 17 startup-blocking-reason helpers (~390 lines) from `dashboard-home-view.tsx` into `dashboard-startup-blocking.ts`; home view re-exports them so existing imports/tests are unchanged. `tsc --noEmit` and `next build` green; dashboard restarted on the new build. Note: `dashboard-home-view.test.tsx` fails identically on pristine HEAD (stale `packages/ui/dist` + duplicate `.next-build` test copy) — pre-existing, not a regression.
+- **Dashboard decomposition (continued)**: extracted the 17 startup-blocking-reason helpers (~390 lines) from `dashboard-home-view.tsx` into `dashboard-startup-blocking.ts`; home view re-exports them so existing imports/tests are unchanged. `tsc --noEmit` and `next build` green; dashboard restarted on the new build. Note: `dashboard-home-view.test.tsx` fails identically on pristine HEAD (stale `packages/ui/dist` + duplicate `.next-build` test copy) â€” pre-existing, not a regression.
 
 ## [1.0.32] - 2026-11-11
 
 ### Changed
 
-- **Repository synchronization (Session SYNC4)**: full fetch; all named feature branches (`feat/mimo-plugin-max-surface`, `fix/functionality-hardening`, `fix/test-local-embed`, `clean-main`) confirmed fully merged into `main`; unrelated-history `feature/cloud-dashboard-mcp-sse-3898…` archive and `gh-pages-*` deploy branches retained untouched; upstream dependabot branch ignored per protocol.
+- **Repository synchronization (Session SYNC4)**: full fetch; all named feature branches (`feat/mimo-plugin-max-surface`, `fix/functionality-hardening`, `fix/test-local-embed`, `clean-main`) confirmed fully merged into `main`; unrelated-history `feature/cloud-dashboard-mcp-sse-3898â€¦` archive and `gh-pages-*` deploy branches retained untouched; upstream dependabot branch ignored per protocol.
 
 - **Submodule**: `vendor/deepseek-harness` advanced 923 commits to upstream master `e8f7b93a34` (dsh v0.2.2-rc.2); untracked HyperNexus overlays retained. `vendor/grok-build` and `lumbros.me` unchanged.
 
-- **Ops findings**: system Git for Windows install is gutted (`mingw64/bin` reduced to one file; wrapper fails with `BUG (fork bomb)`) — sync performed with GitHub Desktop's bundled git 2.56.1. Running kernel is now the installed build (`%LOCALAPPDATA%\HyperNexus\hypernexus.exe`, reports v1.0.0-b1, no `/api/system/status` route); dashboard :7779 restarted from `apps/web`.
+- **Ops findings**: system Git for Windows install is gutted (`mingw64/bin` reduced to one file; wrapper fails with `BUG (fork bomb)`) â€” sync performed with GitHub Desktop's bundled git 2.56.1. Running kernel is now the installed build (`%LOCALAPPDATA%\HyperNexus\hypernexus.exe`, reports v1.0.0-b1, no `/api/system/status` route); dashboard :7779 restarted from `apps/web`.
 
 ## [1.0.31] - 2026-11-08
 
 ### Changed
 
-- **Repository synchronization (Session SYNC3)**: re-ran full fetch/branch/submodule audit at v1.0.30 state — no new remote commits; all feature branches still fully contained in `main` (0 unique) except the unrelated-history cloud archive branch and the two `gh-pages` deploy branches (retained untouched). Submodules at upstream tips (`deepseek-harness` fcc0ad4621, `grok-build` 2bdd1d6a, `lumbros.me` 16261e0), no internal feature branches. Root scripts (`start.bat`/`build.bat`) re-validated against ports 7778/7779 + `cmd/nexus`.
+- **Repository synchronization (Session SYNC3)**: re-ran full fetch/branch/submodule audit at v1.0.30 state â€” no new remote commits; all feature branches still fully contained in `main` (0 unique) except the unrelated-history cloud archive branch and the two `gh-pages` deploy branches (retained untouched). Submodules at upstream tips (`deepseek-harness` fcc0ad4621, `grok-build` 2bdd1d6a, `lumbros.me` 16261e0), no internal feature branches. Root scripts (`start.bat`/`build.bat`) re-validated against ports 7778/7779 + `cmd/nexus`.
 
 - **Visibility**: Muse session-start hook prints a one-line HyperNexus banner (kernel version, bus sessions, open swarm tasks, goal); fixed latent hook KIND bug. Verified in the active Muse plugin cache (hypernexus plugin enabled/active).
 
@@ -1443,7 +1463,7 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Fixed (2026-11-07 sync pass)
 
-- **Working-tree regression repaired**: restored committed 1.0.29 state over regressed 1.0.28 working copy, retained `DashboardConsolidatedSections` extraction and `claude-code` → `claude` supervisor mapping, added `.claude-flow/` to `.gitignore`, and fast-forwarded all 4 active feature branches (`clean-main`, `feat/mimo-plugin-max-surface`, `fix/functionality-hardening`, `fix/test-local-embed`) to `main` while leaving live-kernel SQLite/archive churn unstaged.
+- **Working-tree regression repaired**: restored committed 1.0.29 state over regressed 1.0.28 working copy, retained `DashboardConsolidatedSections` extraction and `claude-code` â†’ `claude` supervisor mapping, added `.claude-flow/` to `.gitignore`, and fast-forwarded all 4 active feature branches (`clean-main`, `feat/mimo-plugin-max-surface`, `fix/functionality-hardening`, `fix/test-local-embed`) to `main` while leaving live-kernel SQLite/archive churn unstaged.
 
 ## [1.0.29] - 2026-11-05
 
@@ -1451,11 +1471,11 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 - **Repository synchronization (Session SYNC2)**: merged remote `main` (5 commits: cross-session bus, CDP bridge, native Go `POST /api/agent/orchestrate`, reasonix/freebuff/maki fixes) into local `main`; only conflict was `HANDOFF.md` (both session blocks retained). Local coordination + dashboard work preserved on top.
 
-- **Dashboard decomposition (step 1)**: extracted the 4 consolidated sections (health-metrics, skills-workflows, security-audit, healer-cognition) from `dashboard-home-view.tsx` (4698→4631 lines) into `dashboard-consolidated-sections.tsx`; `tsc` + `next build` green.
+- **Dashboard decomposition (step 1)**: extracted the 4 consolidated sections (health-metrics, skills-workflows, security-audit, healer-cognition) from `dashboard-home-view.tsx` (4698â†’4631 lines) into `dashboard-consolidated-sections.tsx`; `tsc` + `next build` green.
 
 - **Feature-branch audit (re-verified)**: all branches except `feature/cloud-dashboard-mcp-sse-389806464713532918` and the two `gh-pages` deploy branches have 0 unique commits vs `main` (fully merged). Cloud branch confirmed unrelated history (no merge base, 7,298 branch-only files in superseded layout); headline features verified present in `main`; branch retained unmerged on both remotes. Submodules (`vendor/deepseek-harness` fcc0ad4621, `vendor/grok-build` 2bdd1d6a, `lumbros.me` 16261e0) at upstream tips, no feature branches.
 
-- **Syncthing**: this device's `L:\transcribeme` share set `ignoreDelete=true` — remote-laptop deletions no longer delete files here.
+- **Syncthing**: this device's `L:\transcribeme` share set `ignoreDelete=true` â€” remote-laptop deletions no longer delete files here.
 
 - **Version sync**: VERSION 1.0.28 -> 1.0.29 propagated to 35 references via `scripts/sync-versions.mjs`.
 
@@ -1563,43 +1583,43 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### OpenCode HARNESS applied + verified end-to-end (project `.opencode/` + global `~/.config/opencode/`)
 
-- **Config migrated to the v1.0.24 shape and proven live** — project `.opencode/opencode.jsonc`: `model` = `meta-hn/muse-spark-1.3-contributor`, V2 `providers["meta-hn"]` (`npm` loader, `env: [META_MUSE_API_KEY]`, proxy `baseURL http://127.0.0.1:7778/v1`, models entry WITH `releaseDate 2026-09-02`), `tools.bash = false` attestation guard. Installed plugin copies byte-identical to `addons/` source (`install.mjs --project . --check` PASSED).
+- **Config migrated to the v1.0.24 shape and proven live** â€” project `.opencode/opencode.jsonc`: `model` = `meta-hn/muse-spark-1.3-contributor`, V2 `providers["meta-hn"]` (`npm` loader, `env: [META_MUSE_API_KEY]`, proxy `baseURL http://127.0.0.1:7778/v1`, models entry WITH `releaseDate 2026-09-02`), `tools.bash = false` attestation guard. Installed plugin copies byte-identical to `addons/` source (`install.mjs --project . --check` PASSED).
 
-- **Live proofs (no 403):** pi-OAuth mint `--check` OK; kernel `/v1/models` lists muse-spark; `/v1/chat/completions` 200 for no-tools, parity-tool, `bash`-named AND `powershell`-named payloads (kernel strips attestation-tripping names server-side and retries — prompt_tokens collapse proves the strip); `opencode run --model meta-hn/muse-spark-1.3-contributor` returned exact `E2E-OK`; `opencode mcp list` = hypernexus connected. Static battery `test-opencode-ext.mjs` 9/9.
+- **Live proofs (no 403):** pi-OAuth mint `--check` OK; kernel `/v1/models` lists muse-spark; `/v1/chat/completions` 200 for no-tools, parity-tool, `bash`-named AND `powershell`-named payloads (kernel strips attestation-tripping names server-side and retries â€” prompt_tokens collapse proves the strip); `opencode run --model meta-hn/muse-spark-1.3-contributor` returned exact `E2E-OK`; `opencode mcp list` = hypernexus connected. Static battery `test-opencode-ext.mjs` 9/9.
 
 - **403 root cause (recorded):** Meta subscription attestation denies shell-NAMED tools (`bash`/`powershell`) with `client_attestation_denied`; OpenCode exposes no `powershell` tool (only `bash`), so `tools.bash=false` is the complete client guard; kernel proxy strip+retry is the server backstop.
 
-- **Test note:** `bin/test-mcp-tools.mjs` 21/23 — the 2 FAILs are saturation timeouts (`memory_stats` via `/api/agent/tool` router, `memory_scratchpad_set` passed on retry); direct `/api/agent-memory/stats` is 200. Raw `/api/memory/stats` is 404 on this kernel build (stale — use `/api/agent-memory/stats`, as the opencode plugin already does).
+- **Test note:** `bin/test-mcp-tools.mjs` 21/23 â€” the 2 FAILs are saturation timeouts (`memory_stats` via `/api/agent/tool` router, `memory_scratchpad_set` passed on retry); direct `/api/agent-memory/stats` is 200. Raw `/api/memory/stats` is 404 on this kernel build (stale â€” use `/api/agent-memory/stats`, as the opencode plugin already does).
 
 ## [v1.0.23] - 2026-11-02
 
 ### Codex HARNESS max-extent + native Meta OAuth (`addons/codex/`)
 
-- **13-command parity** — added `hn-plan`, `hn-remember`, `hn-restore`, `hn-auth`, `hn-models` (matching opencode 13); +read-only `hypernexus-researcher` agent (claude-code 2-agent pattern); 18 skills total in `CODEX_HOME`.
+- **13-command parity** â€” added `hn-plan`, `hn-remember`, `hn-restore`, `hn-auth`, `hn-models` (matching opencode 13); +read-only `hypernexus-researcher` agent (claude-code 2-agent pattern); 18 skills total in `CODEX_HOME`.
 
-- **Meta `muse-spark-1.3-contributor` native** — provider `model_providers.meta` via kernel proxy (`http://127.0.0.1:7778/v1`, `env_key MODEL_API_KEY`, `wire_api responses`); thin shim minter over shared canonical (`addons/shared/bin/meta-muse-key.mjs`, pi owns OAuth refresh, never stored); `use-meta-model.ps1` disables `shell_tool`/`unified_exec`/`goals` (verified `codex features list`); kernel strips `request_user_input` on 403 retry as backstop.
+- **Meta `muse-spark-1.3-contributor` native** â€” provider `model_providers.meta` via kernel proxy (`http://127.0.0.1:7778/v1`, `env_key MODEL_API_KEY`, `wire_api responses`); thin shim minter over shared canonical (`addons/shared/bin/meta-muse-key.mjs`, pi owns OAuth refresh, never stored); `use-meta-model.ps1` disables `shell_tool`/`unified_exec`/`goals` (verified `codex features list`); kernel strips `request_user_input` on 403 retry as backstop.
 
-- **Battery 25/25 green** — `bin/test-codex-ext.mjs` expanded (wire_api, no-active-node_repl, 18 sources, overlay-13, MCP probe, live proxy inference 200 no-403). Live end-to-end: `codex exec` on the Meta model returned exact `PONG`.
+- **Battery 25/25 green** â€” `bin/test-codex-ext.mjs` expanded (wire_api, no-active-node_repl, 18 sources, overlay-13, MCP probe, live proxy inference 200 no-403). Live end-to-end: `codex exec` on the Meta model returned exact `PONG`.
 
 ### Codewhale HARNESS max-extent integration + native Meta OAuth via kernel proxy (v1.0.22)
 
-- **Codewhale 11-command parity (`addons/codewhale/`)** — added `hn-plan`, `hn-remember`, `hn-restore` (matching the claude-code plugin); bundle now ships 11 `/hn-*` commands, 4 skills (+`hypernexus-orchestrator`), 2 agents (`hypernexus-orchestrator` + read-only `hypernexus-researcher`), 3 by-convention hooks (`hn-session.mjs` bootstrap, `hn-rbac.mjs` RBAC guard, `hn-pre-tool.mjs` pre-tool gate — 8/8 allow+deny probes green). Manifests declare the agents path (`plugin.json`/`plugin.toml`); installer ships agents/hooks/skills/commands to project + global scopes.
+- **Codewhale 11-command parity (`addons/codewhale/`)** â€” added `hn-plan`, `hn-remember`, `hn-restore` (matching the claude-code plugin); bundle now ships 11 `/hn-*` commands, 4 skills (+`hypernexus-orchestrator`), 2 agents (`hypernexus-orchestrator` + read-only `hypernexus-researcher`), 3 by-convention hooks (`hn-session.mjs` bootstrap, `hn-rbac.mjs` RBAC guard, `hn-pre-tool.mjs` pre-tool gate â€” 8/8 allow+deny probes green). Manifests declare the agents path (`plugin.json`/`plugin.toml`); installer ships agents/hooks/skills/commands to project + global scopes.
 
-- **Meta `muse-spark-1.3-contributor` native in Codewhale** — Codewhale 0.10.2 ships a native `meta` provider route; OAuth login flows through the kernel proxy (`providers.meta.base_url = http://127.0.0.1:7778/v1`, Bearer re-read from pi `auth.json` per request — `codewhale auth external-consent` reports no supported pi credential source, so the proxy is the native path) plus the secret-store fast lane (`scripts/sync-meta-oauth-codewhale.ps1`, verified in-sync). `meta-model.codewhale.md` documents both routes; `use-meta-model.ps1` launches Codewhale on the subscriber model. Live proofs: repeated exact-reply `exec` round-trips on `meta/muse-spark-1.3-contributor` via the proxy.
+- **Meta `muse-spark-1.3-contributor` native in Codewhale** â€” Codewhale 0.10.2 ships a native `meta` provider route; OAuth login flows through the kernel proxy (`providers.meta.base_url = http://127.0.0.1:7778/v1`, Bearer re-read from pi `auth.json` per request â€” `codewhale auth external-consent` reports no supported pi credential source, so the proxy is the native path) plus the secret-store fast lane (`scripts/sync-meta-oauth-codewhale.ps1`, verified in-sync). `meta-model.codewhale.md` documents both routes; `use-meta-model.ps1` launches Codewhale on the subscriber model. Live proofs: repeated exact-reply `exec` round-trips on `meta/muse-spark-1.3-contributor` via the proxy.
 
-- **Battery `bin/test-codewhale-ext.mjs` 99/99 green** — fixed T5 managed-block regex (namespaced `:freebuff`/`:codex` blocks no longer miscounted) and T4 command count 8→11; added 4-skill T3 coverage + agents-path/hooks-byte-identity T4 coverage per independent review; full stdio round-trips, parity, memory features, and core-without-extension HTTP all pass; global bundle re-stamped to VERSION.
+- **Battery `bin/test-codewhale-ext.mjs` 99/99 green** â€” fixed T5 managed-block regex (namespaced `:freebuff`/`:codex` blocks no longer miscounted) and T4 command count 8â†’11; added 4-skill T3 coverage + agents-path/hooks-byte-identity T4 coverage per independent review; full stdio round-trips, parity, memory features, and core-without-extension HTTP all pass; global bundle re-stamped to VERSION.
 
 ### Claude Code HARNESS max-extent integration + kernel Anthropic shim Responses migration (v1.0.22)
 
-- **Claude Code native plugin max-extent (`addons/claude-code/`)** — 11 `/hn-*` commands (+hn-plan/hn-remember/hn-restore), 3 skills, 2 agents (orchestrator + read-only researcher), 7 hook events (SessionStart/UserPromptSubmit/PreToolUse-Bash-RBAC-gate/PostToolUse/PreCompact/Stop/SubagentStop) as dependency-free Node scripts, MCP stdio 58/58 via plugin `.mcp.json` + project `.mcp.json` (`mcpServers` in plugin.json), prompt-overlay + preferred-tools + swarm-prompt docs, idempotent installer (project/global/check/uninstall + installed-copy drift check + minter ship check).
+- **Claude Code native plugin max-extent (`addons/claude-code/`)** â€” 11 `/hn-*` commands (+hn-plan/hn-remember/hn-restore), 3 skills, 2 agents (orchestrator + read-only researcher), 7 hook events (SessionStart/UserPromptSubmit/PreToolUse-Bash-RBAC-gate/PostToolUse/PreCompact/Stop/SubagentStop) as dependency-free Node scripts, MCP stdio 58/58 via plugin `.mcp.json` + project `.mcp.json` (`mcpServers` in plugin.json), prompt-overlay + preferred-tools + swarm-prompt docs, idempotent installer (project/global/check/uninstall + installed-copy drift check + minter ship check).
 
-- **Meta `muse-spark-1.3-contributor` native in Claude Code** — kernel Anthropic shim reads the pi Meta OAuth identity per request (pi owns refresh, nothing stored); `bin/meta-muse-key.mjs` is a thin shim over the shared canonical minter (`addons/shared/bin/meta-muse-key.mjs`) for fresh per-run override keys; `use-meta-model.ps1` launches `claude --plugin-dir ... --model muse-spark-1.3-contributor`. Live proofs: `CLAUDE_META_OK` + `CLAUDE_PLUGIN_OK` exact-reply round-trips.
+- **Meta `muse-spark-1.3-contributor` native in Claude Code** â€” kernel Anthropic shim reads the pi Meta OAuth identity per request (pi owns refresh, nothing stored); `bin/meta-muse-key.mjs` is a thin shim over the shared canonical minter (`addons/shared/bin/meta-muse-key.mjs`) for fresh per-run override keys; `use-meta-model.ps1` launches `claude --plugin-dir ... --model muse-spark-1.3-contributor`. Live proofs: `CLAUDE_META_OK` + `CLAUDE_PLUGIN_OK` exact-reply round-trips.
 
-- **Kernel `go/internal/httpapi/anthropic_compat.go` migrated chat-completions → Responses API (DEPLOYED 2026-10-31)** — Meta now rejects `/v1/chat/completions` for subscription keys (`client_attestation_denied`: subscription covers the Responses API only; pi's own Meta provider uses `openai-responses`). Shim now POSTs `https://api.meta.ai/v1/responses` with Responses input items (`function_call_output`/`function_call`/`output_text`), flat function tools, `max_output_tokens` + `store:false`; response parsed from `output[]` items + Responses `usage`. SSE replay + tool-loop pairing preserved. Regression test `anthropic_responses_test.go` (tool-loop translation + flat-tool shape + text extraction). Swapped live via `bin/swap-kernel.ps1 -Start -Expect "v1/responses"`. Live proofs on the deployed kernel: `CLAUDE_RESP_OK` (non-stream), `STREAM_OK` (valid SSE), tool_use `get_weather{city:Paris}`, `CLIPROOF` (`claude -p` with plugin).
+- **Kernel `go/internal/httpapi/anthropic_compat.go` migrated chat-completions â†’ Responses API (DEPLOYED 2026-10-31)** â€” Meta now rejects `/v1/chat/completions` for subscription keys (`client_attestation_denied`: subscription covers the Responses API only; pi's own Meta provider uses `openai-responses`). Shim now POSTs `https://api.meta.ai/v1/responses` with Responses input items (`function_call_output`/`function_call`/`output_text`), flat function tools, `max_output_tokens` + `store:false`; response parsed from `output[]` items + Responses `usage`. SSE replay + tool-loop pairing preserved. Regression test `anthropic_responses_test.go` (tool-loop translation + flat-tool shape + text extraction). Swapped live via `bin/swap-kernel.ps1 -Start -Expect "v1/responses"`. Live proofs on the deployed kernel: `CLAUDE_RESP_OK` (non-stream), `STREAM_OK` (valid SSE), tool_use `get_weather{city:Paris}`, `CLIPROOF` (`claude -p` with plugin).
 
-- **Battery `bin/test-claude-code-ext.mjs` (88/88 green, live kernel)** — manifest entry + 31 capability bindings, addon sources, 11-command parity, skills/agents, plugin bundle validity (plugin.json schema incl. mcpServers, .mcp.json, 7-event hooks.json, node --check all scripts), hook safety, installer wiring, meta wiring (thin shim -> shared canonical minter, pi auth shape), no-secrets scan. Live leg: mint OK, /health, /v1/models lists muse-spark, MCP stdio 58 tools + system_status round-trip, hook behavior 6/6, installed copy byte-identical (21 files).
+- **Battery `bin/test-claude-code-ext.mjs` (88/88 green, live kernel)** â€” manifest entry + 31 capability bindings, addon sources, 11-command parity, skills/agents, plugin bundle validity (plugin.json schema incl. mcpServers, .mcp.json, 7-event hooks.json, node --check all scripts), hook safety, installer wiring, meta wiring (thin shim -> shared canonical minter, pi auth shape), no-secrets scan. Live leg: mint OK, /health, /v1/models lists muse-spark, MCP stdio 58 tools + system_status round-trip, hook behavior 6/6, installed copy byte-identical (21 files).
 
-- **Shared manifest `claude-code` harness entry** — all 31 capabilities bound to `mcp__hypernexus__*` tool names.
+- **Shared manifest `claude-code` harness entry** â€” all 31 capabilities bound to `mcp__hypernexus__*` tool names.
 
 ### Maki HARNESS full integration + native Meta OAuth (v1.0.21)
 
@@ -1613,45 +1633,45 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Added
 
-- **Jcode HARNESS max-extent integration (native Meta OAuth + full HyperNexus surfaces)** — `meta/muse-spark-1.3-contributor` in jcode via TWO routes, native first: Route 1 = native `jcode login --provider muse-subscription` (device flow, jcode-owned `~/.jcode/muse_subscription.json`, `muse-spark-1.3-contributor` as the deliberate contributor variant; no pi needed); Route 2 = pi-OAuth live-mint bridge (`addons/jcode/bin/meta-muse-key.mjs` replays pi's `POST https://api.meta.ai/muse-code/key` mint → shell-local ~24h key, `--check` verified live) into the BUILT-IN `meta-muse` provider (`jcode auth status`: reads `META_MUSE_API_KEY`, runtime + tool validated — no custom `[providers.meta]` profile needed; `meta-model.jcode.toml` kept as legacy/optional snippet; `use-meta-model.ps1` runs `jcode run -p meta-muse -m muse-spark-1.3-contributor`, verified live with exact-reply BRIDGE-OK turn). HyperNexus extension at max jcode surface: 4 skills, **13** `/hn-*` commands (+hn-remember/hn-plan/hn-restore/hn-auth/hn-models), **4** hooks covering all **8** hook events (hn-observe session_start/end + turn_start/end + post_tool w/ token accounting + touched paths; hn-pre-tool RBAC audit/ask/deny w/ detached audit mirror; hn-post-feedback hyphen-trap note; hn-pre-transform hyphen-query repair), MCP stdio 58/58 merged inventory. `bin/test-jcode-ext.mjs` now **110 checks** (T1-T13 + T14 hooks live-exec + T15 13-command sync + T16 Meta auth incl. built-in-provider assertion), green at normal load; under extreme saturation individual upstream calls can exceed the 60s stdio budget (measured stats 58.9s, 0.7s-59s-refused swings) — same calls pass on retry and via direct HTTP, extension code unchanged. Shared manifest `jcode` entry updated (commands/hooks/meta-model surfaces)
+- **Jcode HARNESS max-extent integration (native Meta OAuth + full HyperNexus surfaces)** â€” `meta/muse-spark-1.3-contributor` in jcode via TWO routes, native first: Route 1 = native `jcode login --provider muse-subscription` (device flow, jcode-owned `~/.jcode/muse_subscription.json`, `muse-spark-1.3-contributor` as the deliberate contributor variant; no pi needed); Route 2 = pi-OAuth live-mint bridge (`addons/jcode/bin/meta-muse-key.mjs` replays pi's `POST https://api.meta.ai/muse-code/key` mint â†’ shell-local ~24h key, `--check` verified live) into the BUILT-IN `meta-muse` provider (`jcode auth status`: reads `META_MUSE_API_KEY`, runtime + tool validated â€” no custom `[providers.meta]` profile needed; `meta-model.jcode.toml` kept as legacy/optional snippet; `use-meta-model.ps1` runs `jcode run -p meta-muse -m muse-spark-1.3-contributor`, verified live with exact-reply BRIDGE-OK turn). HyperNexus extension at max jcode surface: 4 skills, **13** `/hn-*` commands (+hn-remember/hn-plan/hn-restore/hn-auth/hn-models), **4** hooks covering all **8** hook events (hn-observe session_start/end + turn_start/end + post_tool w/ token accounting + touched paths; hn-pre-tool RBAC audit/ask/deny w/ detached audit mirror; hn-post-feedback hyphen-trap note; hn-pre-transform hyphen-query repair), MCP stdio 58/58 merged inventory. `bin/test-jcode-ext.mjs` now **110 checks** (T1-T13 + T14 hooks live-exec + T15 13-command sync + T16 Meta auth incl. built-in-provider assertion), green at normal load; under extreme saturation individual upstream calls can exceed the 60s stdio budget (measured stats 58.9s, 0.7s-59s-refused swings) â€” same calls pass on retry and via direct HTTP, extension code unchanged. Shared manifest `jcode` entry updated (commands/hooks/meta-model surfaces)
 
-- **Droid (Factory HARNESS) full integration (`addons/droid/`)** — Meta `meta/muse-spark-1.3-contributor` runs NATIVELY in Droid via BYOK `apiKeyHelper` (`addons/droid/bin/meta-muse-key.mjs` mints a ~24h Model API key from the pi `~/.pi/agent/auth.json` OAuth identity via `POST https://api.meta.ai/muse-code/key`, mirroring pi-ai's own Meta OAuth flow; static `apiKey` removed from `~/.factory/settings.json`, session default stays `custom:Meta-Muse-Spark-1.3-Contributor-0`). Full HyperNexus plugin v1.2.0 installed + enabled (`hypernexus@marketplace`, user scope): stdio MCP server (58 tools, `droid mcp list` = connected), 3 skills, 11 `/hn-*` commands, 8 lifecycle hooks (SessionStart/UserPromptSubmit/PreToolUse/PostToolUse/Stop/SessionEnd/PreCompact/SubagentStop) as dependency-free Node scripts (no bash on Windows), 2 droids (orchestrator + read-only researcher), 1 output style. RBAC via `HYPERNEXUS_RBAC` (audit/ask/deny) on destructive `Execute` patterns
+- **Droid (Factory HARNESS) full integration (`addons/droid/`)** â€” Meta `meta/muse-spark-1.3-contributor` runs NATIVELY in Droid via BYOK `apiKeyHelper` (`addons/droid/bin/meta-muse-key.mjs` mints a ~24h Model API key from the pi `~/.pi/agent/auth.json` OAuth identity via `POST https://api.meta.ai/muse-code/key`, mirroring pi-ai's own Meta OAuth flow; static `apiKey` removed from `~/.factory/settings.json`, session default stays `custom:Meta-Muse-Spark-1.3-Contributor-0`). Full HyperNexus plugin v1.2.0 installed + enabled (`hypernexus@marketplace`, user scope): stdio MCP server (58 tools, `droid mcp list` = connected), 3 skills, 11 `/hn-*` commands, 8 lifecycle hooks (SessionStart/UserPromptSubmit/PreToolUse/PostToolUse/Stop/SessionEnd/PreCompact/SubagentStop) as dependency-free Node scripts (no bash on Windows), 2 droids (orchestrator + read-only researcher), 1 output style. RBAC via `HYPERNEXUS_RBAC` (audit/ask/deny) on destructive `Execute` patterns
 
-- **`addons/droid/bin/test-droid-ext.mjs` battery (76 checks, 0 fail)** — plugin layout, hooks.json 8 events, `node --check` all hooks, plugin + user mcp.json, kernel surface (`/health` v1.0.21, fts/vector/list, `agent-memory/stats`, system overview, mcp status, billing, scratchpad get/set, facts/add + search round-trip, observations), mint `--check` OK, custom-model `apiKeyHelper` wiring, session default. Live verification: all 8 hooks executed, RBAC deny/ask, `droid exec --auto high` native-model proof (MCP add_memory + search_memory round-trip, L2-confirmed), CDP coordination to muse.ai delivered
+- **`addons/droid/bin/test-droid-ext.mjs` battery (76 checks, 0 fail)** â€” plugin layout, hooks.json 8 events, `node --check` all hooks, plugin + user mcp.json, kernel surface (`/health` v1.0.21, fts/vector/list, `agent-memory/stats`, system overview, mcp status, billing, scratchpad get/set, facts/add + search round-trip, observations), mint `--check` OK, custom-model `apiKeyHelper` wiring, session default. Live verification: all 8 hooks executed, RBAC deny/ask, `droid exec --auto high` native-model proof (MCP add_memory + search_memory round-trip, L2-confirmed), CDP coordination to muse.ai delivered
 
-- **Shared manifest `droid` harness entry** — capability map bound to `mcp__hypernexus__*` tool names + apiKeyHelper note
+- **Shared manifest `droid` harness entry** â€” capability map bound to `mcp__hypernexus__*` tool names + apiKeyHelper note
 
-- **`bin/test-hax-ext.mjs` battery (70 checks)** — provider wiring, presets, installer idempotence, skill byte-identity + frontmatter, overlay presence, all 33 driver verbs incl. store→search→update→delete round-trip (via searchable `facts/add` write path), turn scripts, 5 live hax runs on meta/muse-spark-1.3-contributor (preset, flags, effort, overlay-driven tool use), doc accuracy, kernel-down degradation
+- **`bin/test-hax-ext.mjs` battery (70 checks)** â€” provider wiring, presets, installer idempotence, skill byte-identity + frontmatter, overlay presence, all 33 driver verbs incl. storeâ†’searchâ†’updateâ†’delete round-trip (via searchable `facts/add` write path), turn scripts, 5 live hax runs on meta/muse-spark-1.3-contributor (preset, flags, effort, overlay-driven tool use), doc accuracy, kernel-down degradation
 
-- **Shared manifest `hax` harness entry** — capability map bound to exact `hn.mjs` verbs
+- **Shared manifest `hax` harness entry** â€” capability map bound to exact `hn.mjs` verbs
 
 ### Fixed
 
-- **Stale endpoint references remapped in hax driver** — `/api/memory/stats` -> `/api/agent-memory/stats`, `/api/routes` -> MCP tool inventory fallback, `/api/code/repomap` -> `repomap` via `/api/agent/tool` (relative dirs resolved client-side to absolute; kernel maps CWD-relative paths against its own root), `/api/memory/update` -> delete + re-store (no in-place route published), `/api/memory/delete` -> `delete_memory` via dispatcher (mirrors pi tn-purge), `/api/memory/handoff` (GET+POST) -> `/api/agent-memory/handoff` (POST, payload key `notes`) + `/api/agent-memory/pickup`. Same staleness exists in the pi extension paths; hax driver uses the true published endpoints
+- **Stale endpoint references remapped in hax driver** â€” `/api/memory/stats` -> `/api/agent-memory/stats`, `/api/routes` -> MCP tool inventory fallback, `/api/code/repomap` -> `repomap` via `/api/agent/tool` (relative dirs resolved client-side to absolute; kernel maps CWD-relative paths against its own root), `/api/memory/update` -> delete + re-store (no in-place route published), `/api/memory/delete` -> `delete_memory` via dispatcher (mirrors pi tn-purge), `/api/memory/handoff` (GET+POST) -> `/api/agent-memory/handoff` (POST, payload key `notes`) + `/api/agent-memory/pickup`. Same staleness exists in the pi extension paths; hax driver uses the true published endpoints
 
-- **Saturated-host hardening in hax driver** — `HN_FAST_MS`/`HN_RETRIES` env overrides (battery: 30s/120s/2 retries), one backoff retry on transport timeouts only (4xx/5xx never retried); repomap maps source extensions only (`.go/.ts/.js/.py/…`) so non-source dirs legitimately return an empty map
+- **Saturated-host hardening in hax driver** â€” `HN_FAST_MS`/`HN_RETRIES` env overrides (battery: 30s/120s/2 retries), one backoff retry on transport timeouts only (4xx/5xx never retried); repomap maps source extensions only (`.go/.ts/.js/.py/â€¦`) so non-source dirs legitimately return an empty map
 
-- **Memory-write visibility gap** — `/api/memory/add` appends to the gossip mirror only (visible via `list`, invisible to `search`/`fts`); driver `store`/`observe`/`update` now write via searchable `/api/memory/facts/add` (agent-memory store + vector dual-write), so stored items are recallable immediately
+- **Memory-write visibility gap** â€” `/api/memory/add` appends to the gossip mirror only (visible via `list`, invisible to `search`/`fts`); driver `store`/`observe`/`update` now write via searchable `/api/memory/facts/add` (agent-memory store + vector dual-write), so stored items are recallable immediately
 
 ## [1.0.21] - 2026-10-21
 
 ### Added
 
-- **Codewhale harness integration (`addons/codewhale/`)** — full HyperNexus integration for the Codewhale harness: MCP server registration (`mcpServers` stdio config in `.codewhale/mcp.json` / `~/.codewhale/mcp.json`), Agent Plugins v1.0.0 bundle (`plugin.json` + legacy `plugin.toml`, bundle `mcp.json`, 8 `/hn-*` commands: hn-status/hn-store/hn-search/hn-tools/hn-session/hn-context/hn-summary/hn-purge), 3 skills (bundle + direct mirror), AGENTS.md managed prompt-overlay block (RECALL→DISCOVER→EXECUTE→PERSIST→VERIFY + preferred routing + subagent persistence + degradation contract), and an idempotent installer (`install.mjs`: project/global/check/uninstall; version stamped from `/VERSION` so the bundle cannot drift; uninstall never destroys user-edited skills)
+- **Codewhale harness integration (`addons/codewhale/`)** â€” full HyperNexus integration for the Codewhale harness: MCP server registration (`mcpServers` stdio config in `.codewhale/mcp.json` / `~/.codewhale/mcp.json`), Agent Plugins v1.0.0 bundle (`plugin.json` + legacy `plugin.toml`, bundle `mcp.json`, 8 `/hn-*` commands: hn-status/hn-store/hn-search/hn-tools/hn-session/hn-context/hn-summary/hn-purge), 3 skills (bundle + direct mirror), AGENTS.md managed prompt-overlay block (RECALLâ†’DISCOVERâ†’EXECUTEâ†’PERSISTâ†’VERIFY + preferred routing + subagent persistence + degradation contract), and an idempotent installer (`install.mjs`: project/global/check/uninstall; version stamped from `/VERSION` so the bundle cannot drift; uninstall never destroys user-edited skills)
 
-- **`bin/test-codewhale-ext.mjs` battery (85 checks)** — config shape across 4 locations, installer check + idempotence, skills byte-identity (bundle + mirror × project + global), plugin manifest validity (plugin.json/plugin.toml/commands frontmatter), managed-block balance, stdio MCP via the *configured* command (initialize, 58-tool inventory, memory round-trips with async-delete polling, concurrent dispatch, head-of-line regression), stdio↔router parity + schema parity, memory feature coverage (scratchpad lifecycle, tag filter, relation extraction), doc accuracy (skill/command tool refs all live), and core-WITHOUT-extension HTTP surface
+- **`bin/test-codewhale-ext.mjs` battery (85 checks)** â€” config shape across 4 locations, installer check + idempotence, skills byte-identity (bundle + mirror Ã— project + global), plugin manifest validity (plugin.json/plugin.toml/commands frontmatter), managed-block balance, stdio MCP via the *configured* command (initialize, 58-tool inventory, memory round-trips with async-delete polling, concurrent dispatch, head-of-line regression), stdioâ†”router parity + schema parity, memory feature coverage (scratchpad lifecycle, tag filter, relation extraction), doc accuracy (skill/command tool refs all live), and core-WITHOUT-extension HTTP surface
 
-- **Shared manifest `codewhale` harness entry** — capability map bound to `mcp__hypernexus__*` tool names
+- **Shared manifest `codewhale` harness entry** â€” capability map bound to `mcp__hypernexus__*` tool names
 
 ### Fixed
 
-- **Memory writes failed with SQLITE_BUSY under multi-second cross-process lock contention** (`memorystore commit insert: database is locked (5)`) — `execBusyRetry` window was 3 attempts/350ms against 10s+ lock holds. Now 5 attempts with exponential backoff (~3.1s) and DSN `busy_timeout` 10s→20s. Verified: `go test ./internal/memorystore/` green; MCP tools battery add_memory clean under load
+- **Memory writes failed with SQLITE_BUSY under multi-second cross-process lock contention** (`memorystore commit insert: database is locked (5)`) â€” `execBusyRetry` window was 3 attempts/350ms against 10s+ lock holds. Now 5 attempts with exponential backoff (~3.1s) and DSN `busy_timeout` 10sâ†’20s. Verified: `go test ./internal/memorystore/` green; MCP tools battery add_memory clean under load
 
 ### Changed
 
-- `bin/test-core-noext.mjs` memory-search budget 15s→30s (vector+embed search is ~800ms nominal but observed 6-14s under host CPU saturation from unrelated processes)
+- `bin/test-core-noext.mjs` memory-search budget 15sâ†’30s (vector+embed search is ~800ms nominal but observed 6-14s under host CPU saturation from unrelated processes)
 
-- `docs/UNIVERSAL_LLM_INSTRUCTIONS.md` §6 rewritten for the current CodeWhale integration (58 tools, config paths, plugin bundle activation flow, verification commands)
+- `docs/UNIVERSAL_LLM_INSTRUCTIONS.md` Â§6 rewritten for the current CodeWhale integration (58 tools, config paths, plugin bundle activation flow, verification commands)
 
 ---
 
@@ -1659,33 +1679,33 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Added
 
-- **Jcode harness integration (`addons/jcode/`)** — full HyperNexus integration for the Jcode harness: MCP server registration (`.jcode/mcp.json` / `~/.jcode/mcp.json`, `mcpServers` stdio schema), 3 skills (`hypernexus`, `hypernexus-ops`, `hypernexus-workflows`), prompt overlay (RECALL→DISCOVER→EXECUTE→PERSIST→VERIFY), preferred-tool routing block, swarm-prompt persistence block, and an idempotent installer (`install.mjs`: project/global/check/uninstall, managed-block markers)
+- **Jcode harness integration (`addons/jcode/`)** â€” full HyperNexus integration for the Jcode harness: MCP server registration (`.jcode/mcp.json` / `~/.jcode/mcp.json`, `mcpServers` stdio schema), 3 skills (`hypernexus`, `hypernexus-ops`, `hypernexus-workflows`), prompt overlay (RECALLâ†’DISCOVERâ†’EXECUTEâ†’PERSISTâ†’VERIFY), preferred-tool routing block, swarm-prompt persistence block, and an idempotent installer (`install.mjs`: project/global/check/uninstall, managed-block markers)
 
-- **`bin/test-jcode-ext.mjs` battery (43 checks)** — config shape, installer idempotence, skills byte-identity + frontmatter, managed-block balance, stdio MCP via the *configured* command (initialize, full inventory, memory round-trips add→search→delete with async-propagation polling, concurrent dispatch), stdio↔router parity
+- **`bin/test-jcode-ext.mjs` battery (43 checks)** â€” config shape, installer idempotence, skills byte-identity + frontmatter, managed-block balance, stdio MCP via the *configured* command (initialize, full inventory, memory round-trips addâ†’searchâ†’delete with async-propagation polling, concurrent dispatch), stdioâ†”router parity
 
-- **Shared manifest `jcode` harness entry** — capability map bound to `mcp__hypernexus__*` tool names
+- **Shared manifest `jcode` harness entry** â€” capability map bound to `mcp__hypernexus__*` tool names
 
 ### Fixed
 
-- **MCP stdio `tools/list` degraded under kernel load** — `getMergedTools()` fetched the upstream inventory with a hard 3s timeout and no cache: whenever the kernel was busy (graph builds, sweeps, sibling agents) the fetch timed out and clients saw only the 49-tool static fallback instead of the full 58-tool merged inventory (core memory/search tools missing). Now: 8s fetch timeout + one retry + 15s-TTL last-good cache (stale cache preferred over degraded listing)
+- **MCP stdio `tools/list` degraded under kernel load** â€” `getMergedTools()` fetched the upstream inventory with a hard 3s timeout and no cache: whenever the kernel was busy (graph builds, sweeps, sibling agents) the fetch timed out and clients saw only the 49-tool static fallback instead of the full 58-tool merged inventory (core memory/search tools missing). Now: 8s fetch timeout + one retry + 15s-TTL last-good cache (stale cache preferred over degraded listing)
 
-- **MCP stdio serialized dispatch** — one slow `tools/call` (60s upstream budget) blocked every subsequent request behind it (tools/list, other calls); requests now dispatch concurrently (bounded semaphore, serialized writes) with id-based correlation preserved
+- **MCP stdio serialized dispatch** â€” one slow `tools/call` (60s upstream budget) blocked every subsequent request behind it (tools/list, other calls); requests now dispatch concurrently (bounded semaphore, serialized writes) with id-based correlation preserved
 
-- **MCP stdio schema shadowing** — local-first name collision advertised EMPTY input schemas for 10 arg-taking tools (`code_interpreter`, `jira_create_issue`, `add_bookmark`, `cloud_troubleshoot`, `confluence_search`, `install_mcp_server`, `launch_webview`, `download_llamafile`, `generate_devops_pipeline`, `apply_search_replace`), so model callers could not construct arguments; the strictly richer registry schema/description now wins on collision. `code_interpreter` catalog entry corrected (was "JavaScript", actually `language`+`code` for shell langs)
+- **MCP stdio schema shadowing** â€” local-first name collision advertised EMPTY input schemas for 10 arg-taking tools (`code_interpreter`, `jira_create_issue`, `add_bookmark`, `cloud_troubleshoot`, `confluence_search`, `install_mcp_server`, `launch_webview`, `download_llamafile`, `generate_devops_pipeline`, `apply_search_replace`), so model callers could not construct arguments; the strictly richer registry schema/description now wins on collision. `code_interpreter` catalog entry corrected (was "JavaScript", actually `language`+`code` for shell langs)
 
-- **SQLITE_BUSY memory-write failures under load** — `PRAGMA busy_timeout` was applied via one-shot `db.Exec` to the first pooled connection only; when `database/sql` recycled it, new connections ran with `busy_timeout=0` and concurrent writes failed with `database is locked` (`memorystore commit insert`, `scratchpad set failed`). Now: pragmas embedded in the DSN (`_pragma=busy_timeout(10000)` etc., inherited by every connection) + bounded busy-retry on Commit/scratchpad writes. Verified under 100% CPU: `add_memory` 17ms round-trip
+- **SQLITE_BUSY memory-write failures under load** â€” `PRAGMA busy_timeout` was applied via one-shot `db.Exec` to the first pooled connection only; when `database/sql` recycled it, new connections ran with `busy_timeout=0` and concurrent writes failed with `database is locked` (`memorystore commit insert`, `scratchpad set failed`). Now: pragmas embedded in the DSN (`_pragma=busy_timeout(10000)` etc., inherited by every connection) + bounded busy-retry on Commit/scratchpad writes. Verified under 100% CPU: `add_memory` 17ms round-trip
 
-- **`mcp_list_servers` vs `mcp_server_test` contradiction** — installed harnesses were listed with `status: "available"` (reads like probeable MCP connections) while the probe correctly checked connection config. Harness entries now `status: "installed", kind: "harness"` and the probe error explains the distinction
+- **`mcp_list_servers` vs `mcp_server_test` contradiction** â€” installed harnesses were listed with `status: "available"` (reads like probeable MCP connections) while the probe correctly checked connection config. Harness entries now `status: "installed", kind: "harness"` and the probe error explains the distinction
 
-- **`/api/memory/add` hung indefinitely** — the handler awaited P2P gossip propagation (`IncrementClock` + `BroadcastUpdate`) inline; with the gossip transport in a broken state the request never completed (25s+ hangs while the identical write without gossip returned in ~300ms). Gossip propagation is now fire-and-forget with a 5s bound (side effects must never stall the request path)
+- **`/api/memory/add` hung indefinitely** â€” the handler awaited P2P gossip propagation (`IncrementClock` + `BroadcastUpdate`) inline; with the gossip transport in a broken state the request never completed (25s+ hangs while the identical write without gossip returned in ~300ms). Gossip propagation is now fire-and-forget with a 5s bound (side effects must never stall the request path)
 
-- **`delete_memory` left stale search results** — the handler deleted SQL rows only, but search serves from the in-memory L1 cache first; deleted records kept resurfacing until LRU eviction. New `VectorStore.DeleteMemory` evicts L1 + rows atomically (with busy-retry); verified gone from search in <1s (was resurfacing 15s+)
+- **`delete_memory` left stale search results** â€” the handler deleted SQL rows only, but search serves from the in-memory L1 cache first; deleted records kept resurfacing until LRU eviction. New `VectorStore.DeleteMemory` evicts L1 + rows atomically (with busy-retry); verified gone from search in <1s (was resurfacing 15s+)
 
-- **`search_memory` empty query returned 0** — the schema contract says "empty returns recent" but the FTS path matches nothing for an empty term; empty queries now serve recent vault records via `ListVault` (with tag/category filters and offset/limit honored)
+- **`search_memory` empty query returned 0** â€” the schema contract says "empty returns recent" but the FTS path matches nothing for an empty term; empty queries now serve recent vault records via `ListVault` (with tag/category filters and offset/limit honored)
 
 ### Verified
 
-- Jcode extension battery **51/51** (schema parity, head-of-line ordering, memory features, doc accuracy) · MCP tools **23/23** · MCP sweep **54 invoked (53 pass + 1 load-induced soft, 0 fail)** · core-noext **18/18** · mimo **51/51** · mimo TUI **16/16** · OpenCode plugin battery re-run green on the swapped kernel
+- Jcode extension battery **51/51** (schema parity, head-of-line ordering, memory features, doc accuracy) Â· MCP tools **23/23** Â· MCP sweep **54 invoked (53 pass + 1 load-induced soft, 0 fail)** Â· core-noext **18/18** Â· mimo **51/51** Â· mimo TUI **16/16** Â· OpenCode plugin battery re-run green on the swapped kernel
 
 - Live in this session: Jcode MCP manager connects `hypernexus` (58 tools), `hello_world`/`search_memory` round-trip through the harness's own MCP tool manager
 
@@ -1695,49 +1715,49 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Fixed
 
-- **Kernel tools lied about external side effects (honesty fix, 2026-10-23)** — `jira_create_issue` claimed "Created issue..." when nothing was created, `confluence_search` returned fabricated documents, `cloud_troubleshoot` presented invented root causes as findings — a model would cite these as real. All simulated outputs now **lead with** `[NOT CREATED — ...]` / `[SIMULATED DEMO OUTPUT — ...]` markers (front-loaded so truncation can't hide them); `generate_devops_pipeline` reclassified as a real template generator (positive assertion, not a stub). New `bin/test-reality.mjs` battery (33 checks) executes the plugin's `run()` methods **live against the kernel** (the ext battery only validates shapes in a mock ctx): verified side effects (orchestrate's persisted fact is findable afterwards) + 14 edge cases (unicode, injection-shaped, oversized, path-traversal, scheme-smuggling) + stub-honesty probes. Wired into the gauntlet
+- **Kernel tools lied about external side effects (honesty fix, 2026-10-23)** â€” `jira_create_issue` claimed "Created issue..." when nothing was created, `confluence_search` returned fabricated documents, `cloud_troubleshoot` presented invented root causes as findings â€” a model would cite these as real. All simulated outputs now **lead with** `[NOT CREATED â€” ...]` / `[SIMULATED DEMO OUTPUT â€” ...]` markers (front-loaded so truncation can't hide them); `generate_devops_pipeline` reclassified as a real template generator (positive assertion, not a stub). New `bin/test-reality.mjs` battery (33 checks) executes the plugin's `run()` methods **live against the kernel** (the ext battery only validates shapes in a mock ctx): verified side effects (orchestrate's persisted fact is findable afterwards) + 14 edge cases (unicode, injection-shaped, oversized, path-traversal, scheme-smuggling) + stub-honesty probes. Wired into the gauntlet
 
-- **Crash attribution hardened (2026-10-22)** — `debug.SetCrashOutput` resolved its path relative to cwd, so a kernel spawned from `bin/` by a watchdog scattered crash logs outside `.hypernexus/`. The path now walks up from cwd to the workspace root (`.hypernexus/` or `VERSION` marker) and the startup log names the absolute crash-log location (`[CrashCapture] kernel fatals -> ...`)
+- **Crash attribution hardened (2026-10-22)** â€” `debug.SetCrashOutput` resolved its path relative to cwd, so a kernel spawned from `bin/` by a watchdog scattered crash logs outside `.hypernexus/`. The path now walks up from cwd to the workspace root (`.hypernexus/` or `VERSION` marker) and the startup log names the absolute crash-log location (`[CrashCapture] kernel fatals -> ...`)
 
-- **Kernel swap vs elevated tokens** — the `HyperNexus-KernelWatchdog` scheduled task spawns the kernel with an ELEVATED token that `Stop-Process` cannot touch (Access is denied), so swaps aborted. `bin/swap-kernel.ps1` now requests a graceful `POST /api/shutdown` first (works regardless of token), falls back to kill, and prints an actionable elevation hint on failure; verified: shutdown in 4s, clean swap
+- **Kernel swap vs elevated tokens** â€” the `HyperNexus-KernelWatchdog` scheduled task spawns the kernel with an ELEVATED token that `Stop-Process` cannot touch (Access is denied), so swaps aborted. `bin/swap-kernel.ps1` now requests a graceful `POST /api/shutdown` first (works regardless of token), falls back to kill, and prints an actionable elevation hint on failure; verified: shutdown in 4s, clean swap
 
-- **httpapi test suite outgrew go-test timeouts — root-caused and fixed (900s+ timeout → 34s)**: two compounding problems. (1) `config.Default()` resolved to the real `~/.hypernexus`, so all ~200 tests opened the **production `memory.db`** through a 1-connection sqlite pool while the live kernel wrote to it — 20s busy-waits serialized everything and `TestMemorySearchIntegration` hung 5m+ in `database/sql.(*DB).conn`. `TestMain` now points config/main-config/workspace roots at fresh temp dirs. (2) Every `New()` leaked a full kernel's background loops (mesh ticker, gossip, coder agent, alwaysOn MCP spawner, ONNX preloader, catalog/session/maintenance loops, prompt-evolution ticker, supervisor conversation monitor). New `HYPERNEXUS_DISABLE_BACKGROUND_SERVICES` gate makes those loops exit immediately in tests (constructors still run; handlers see non-nil collaborators). Diagnostic helper: `zz_leak_probe_test.go` (`HN_LEAK_PROBE=1` dumps live goroutine origins)
+- **httpapi test suite outgrew go-test timeouts â€” root-caused and fixed (900s+ timeout â†’ 34s)**: two compounding problems. (1) `config.Default()` resolved to the real `~/.hypernexus`, so all ~200 tests opened the **production `memory.db`** through a 1-connection sqlite pool while the live kernel wrote to it â€” 20s busy-waits serialized everything and `TestMemorySearchIntegration` hung 5m+ in `database/sql.(*DB).conn`. `TestMain` now points config/main-config/workspace roots at fresh temp dirs. (2) Every `New()` leaked a full kernel's background loops (mesh ticker, gossip, coder agent, alwaysOn MCP spawner, ONNX preloader, catalog/session/maintenance loops, prompt-evolution ticker, supervisor conversation monitor). New `HYPERNEXUS_DISABLE_BACKGROUND_SERVICES` gate makes those loops exit immediately in tests (constructors still run; handlers see non-nil collaborators). Diagnostic helper: `zz_leak_probe_test.go` (`HN_LEAK_PROBE=1` dumps live goroutine origins)
 
-- **Dead provider held the session queue hostage (real e2e regression, root-caused)** — a 503 "Endpoint is unavailable" model retried 5+ times in one assistant turn while queued command outputs (`ctx.session.synthetic`) never landed: hn-store **executed** (fact reached the kernel) but its confirmation message vanished. The plugin's `retry` hook now caps retries (2 for hard 5xx/provider.internal failures, 4 otherwise) via `event.decision = { retry: false }` — the turn dies fast, report outputs flow, and the user sees the error instead of a hung session
+- **Dead provider held the session queue hostage (real e2e regression, root-caused)** â€” a 503 "Endpoint is unavailable" model retried 5+ times in one assistant turn while queued command outputs (`ctx.session.synthetic`) never landed: hn-store **executed** (fact reached the kernel) but its confirmation message vanished. The plugin's `retry` hook now caps retries (2 for hard 5xx/provider.internal failures, 4 otherwise) via `event.decision = { retry: false }` â€” the turn dies fast, report outputs flow, and the user sees the error instead of a hung session
 
-- **Third kernel-fatal race (found by completing the shared-state audit)** — `DecisionSystem.SearchTools` read `ds.loaded` (the `IsLoaded` flag) **without** `ds.mu` while `LoadTool`/`UnloadTool`/`evictIfNeededLocked`/`rebuildKnownLocked` write it under lock — the same `fatal error: concurrent map read and map write` class as the advertiser race. Fires whenever `search_and_call` runs while tools load/unload (every battery sweep, plugin storms). Fixed with a standalone `isToolLoaded` helper (self-locking, deadlock-safe); regression `decision_race_test.go` (9 goroutines searchers+loaders+unloaders, 5× repeat)
+- **Third kernel-fatal race (found by completing the shared-state audit)** â€” `DecisionSystem.SearchTools` read `ds.loaded` (the `IsLoaded` flag) **without** `ds.mu` while `LoadTool`/`UnloadTool`/`evictIfNeededLocked`/`rebuildKnownLocked` write it under lock â€” the same `fatal error: concurrent map read and map write` class as the advertiser race. Fires whenever `search_and_call` runs while tools load/unload (every battery sweep, plugin storms). Fixed with a standalone `isToolLoaded` helper (self-locking, deadlock-safe); regression `decision_race_test.go` (9 goroutines searchers+loaders+unloaders, 5Ã— repeat)
 
-- **Flaky advertiser race regression test** — 30s cooldown meant only the first `GetAdvertisements` call returns ads; under load the main goroutine could starve the readers and leave the coverage counter at zero. Test now uses zero cooldown (map read still exercised every call) and counts all callers
+- **Flaky advertiser race regression test** â€” 30s cooldown meant only the first `GetAdvertisements` call returns ads; under load the main goroutine could starve the readers and leave the coverage counter at zero. Test now uses zero cooldown (map read still exercised every call) and counts all callers
 
 ### Added
 
-- **pi-tool parity for the OpenCode extension (2026-10-23)** — `hypernexus_workflow` (list/run kernel workflows via `/api/workflows`), `hypernexus_orchestrate` (one-call RECALL→DISCOVER→PERSIST leg: memory search + tool search + task record; EXECUTE stays with the model), `hypernexus_browser` (scrape/status with graceful degradation when the browser service is down). Plugin is now **33 tools / 11 commands / 3 skills**; `rpc.js` TOOL contract + battery counts updated; drift battery auto-validates the new kernel endpoints (89→95 checks). mimo port still pending
+- **pi-tool parity for the OpenCode extension (2026-10-23)** â€” `hypernexus_workflow` (list/run kernel workflows via `/api/workflows`), `hypernexus_orchestrate` (one-call RECALLâ†’DISCOVERâ†’PERSIST leg: memory search + tool search + task record; EXECUTE stays with the model), `hypernexus_browser` (scrape/status with graceful degradation when the browser service is down). Plugin is now **33 tools / 11 commands / 3 skills**; `rpc.js` TOOL contract + battery counts updated; drift battery auto-validates the new kernel endpoints (89â†’95 checks). mimo port still pending
 
-- **`bin/soak.mjs` — the sustained-load soak test** (the no-`-race` substitute): hammers the exact hot paths that historically raced (tool-suggestion storms, memory writes/searches, `tools/search` + `agent/tool`, stdio round-trips) continuously while detecting kernel death, health gaps, and crash-log growth. `--minutes=N --concurrency=N`; PASS = alive throughout, zero crash-log growth, <2% error rate after warmup. First run: all streams 0% errors, 888 suggestion + 720 decision calls/min
+- **`bin/soak.mjs` â€” the sustained-load soak test** (the no-`-race` substitute): hammers the exact hot paths that historically raced (tool-suggestion storms, memory writes/searches, `tools/search` + `agent/tool`, stdio round-trips) continuously while detecting kernel death, health gaps, and crash-log growth. `--minutes=N --concurrency=N`; PASS = alive throughout, zero crash-log growth, <2% error rate after warmup. First run: all streams 0% errors, 888 suggestion + 720 decision calls/min
 
-- **`bin/test-drift.mjs` (89 checks) — the schema-drift guard** (in the gauntlet): every `/api/...` endpoint the extension references must exist on the live kernel (404 = drift), every `rpc.js` TOOL promise must be registered in `index.js`, every CAPABILITY mapping must resolve, and core registry tools must be live. Siblings rename kernel APIs daily — "extension broke because kernel moved" is now a red line
+- **`bin/test-drift.mjs` (89 checks) â€” the schema-drift guard** (in the gauntlet): every `/api/...` endpoint the extension references must exist on the live kernel (404 = drift), every `rpc.js` TOOL promise must be registered in `index.js`, every CAPABILITY mapping must resolve, and core registry tools must be live. Siblings rename kernel APIs daily â€” "extension broke because kernel moved" is now a red line
 
-- **`bin/verify-all.mjs`** — one-command gauntlet: 8 Node batteries + 5 Go suites + crash-log check, single PASS/FAIL summary, `--fast` for batteries-only. Any agent on the shared branch can now verify in one shot
+- **`bin/verify-all.mjs`** â€” one-command gauntlet: 8 Node batteries + 5 Go suites + crash-log check, single PASS/FAIL summary, `--fast` for batteries-only. Any agent on the shared branch can now verify in one shot
 
-- **`bin/swap-kernel.ps1`** — the one sanctioned kernel swap path: lockfile (with stale-lock steal) → kill → verify gone → copy → verify size → optional **content verification** (`-Expect <fix-unique string literal>`; catches stale pre-commit builds — a real trap hit on 2026-10-21) → delete staged. Kills the multi-agent staged-binary collision class
+- **`bin/swap-kernel.ps1`** â€” the one sanctioned kernel swap path: lockfile (with stale-lock steal) â†’ kill â†’ verify gone â†’ copy â†’ verify size â†’ optional **content verification** (`-Expect <fix-unique string literal>`; catches stale pre-commit builds â€” a real trap hit on 2026-10-21) â†’ delete staged. Kills the multi-agent staged-binary collision class
 
-- **Gauntlet hardening** — `verify-all.mjs` uses `-timeout 30m` for httpapi (goroutine-leak growth documented by the sibling agent); the e2e battery captures full message dumps on store-confirmation failures and polls 20s
+- **Gauntlet hardening** â€” `verify-all.mjs` uses `-timeout 30m` for httpapi (goroutine-leak growth documented by the sibling agent); the e2e battery captures full message dumps on store-confirmation failures and polls 20s
 
 ### Verified
 
-- **Gauntlet ALL GREEN 10/10 in ~3 minutes** (8 batteries incl. the new drift guard = 382 assertions + 5 Go suites + empty crash log) — the go-all step alone went from a 30m timeout to 82s
+- **Gauntlet ALL GREEN 10/10 in ~3 minutes** (8 batteries incl. the new drift guard = 382 assertions + 5 Go suites + empty crash log) â€” the go-all step alone went from a 30m timeout to 82s
 
-- Shared-state race audit now complete: cache ✓, auditor ✓, metrics ✓, PreemptiveAdvertiser ✓, DecisionSystem ✓ (fixed), gossip ✓ (peerKeys/PeerSet guarded), SkillStore ✓ (working-set guarded)
+- Shared-state race audit now complete: cache âœ“, auditor âœ“, metrics âœ“, PreemptiveAdvertiser âœ“, DecisionSystem âœ“ (fixed), gossip âœ“ (peerKeys/PeerSet guarded), SkillStore âœ“ (working-set guarded)
 
-- Batteries 293/293; both race regressions 5× repeat under load; crash log empty
+- Batteries 293/293; both race regressions 5Ã— repeat under load; crash log empty
 
 ## [1.0.20] - 2026-10-20
 
 ### Fixed
 
-- **Second kernel-fatal race (proactively hunted)** — `PreemptiveAdvertiser.GetAdvertisements` read the `injected` cooldown map **outside** `pa.mu` while concurrent calls wrote it under lock; an unlocked map read racing a locked write is still `fatal error: concurrent map read and map write` (process death). This fired whenever parallel tool-suggestion GETs overlapped — exactly what the OpenCode plugin's session hooks and every battery do. Cooldown reads now hold the lock; regression test `preemptive_advertiser_race_test.go` (8 goroutines hammering, 3× repeat, covered filter path)
+- **Second kernel-fatal race (proactively hunted)** â€” `PreemptiveAdvertiser.GetAdvertisements` read the `injected` cooldown map **outside** `pa.mu` while concurrent calls wrote it under lock; an unlocked map read racing a locked write is still `fatal error: concurrent map read and map write` (process death). This fired whenever parallel tool-suggestion GETs overlapped â€” exactly what the OpenCode plugin's session hooks and every battery do. Cooldown reads now hold the lock; regression test `preemptive_advertiser_race_test.go` (8 goroutines hammering, 3Ã— repeat, covered filter path)
 
-- **Silent advertiser history loss** — `OnMessage` window-trim drops zero-timestamp messages instantly, so any caller that forgets `Timestamp` silently disables the suggestion feed; zero timestamps now default to now
+- **Silent advertiser history loss** â€” `OnMessage` window-trim drops zero-timestamp messages instantly, so any caller that forgets `Timestamp` silently disables the suggestion feed; zero timestamps now default to now
 
 ### Verified
 
@@ -1749,15 +1769,15 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Added
 
-- **`recoverMiddleware`** (outermost HTTP layer) — Go's net/http does not recover handler panics, so one buggy route could take down the whole control plane; panics now return 500 with detail + full stack in the log. Tests: `recover_middleware_test.go` (recovery, pass-through, chain wiring)
+- **`recoverMiddleware`** (outermost HTTP layer) â€” Go's net/http does not recover handler panics, so one buggy route could take down the whole control plane; panics now return 500 with detail + full stack in the log. Tests: `recover_middleware_test.go` (recovery, pass-through, chain wiring)
 
-- **Self-diagnosing kernel crashes** — `debug.SetCrashOutput` redirects unrecoverable runtime fatals (map races, OOM) to `.hypernexus/kernel-crash.log` at startup regardless of which parent spawned the process; every future crash is now attributable
+- **Self-diagnosing kernel crashes** â€” `debug.SetCrashOutput` redirects unrecoverable runtime fatals (map races, OOM) to `.hypernexus/kernel-crash.log` at startup regardless of which parent spawned the process; every future crash is now attributable
 
-- **README troubleshooting section** — MCP stale-state recovery (`opencode service restart`), slow-boot expectations, load tolerance, binary-swap trap, BOM trap
+- **README troubleshooting section** â€” MCP stale-state recovery (`opencode service restart`), slow-boot expectations, load tolerance, binary-swap trap, BOM trap
 
 ### Verified
 
-- Go suites green (httpapi full 248s — note: Go's default 10m test timeout trips under load, use `-timeout 25m`), tools, memorystore, repograph
+- Go suites green (httpapi full 248s â€” note: Go's default 10m test timeout trips under load, use `-timeout 25m`), tools, memorystore, repograph
 
 - Batteries 293/293 across 7 runs; crash log stayed empty through full battery load (kernel survives sweep + mimo + e2e + core suites back-to-back)
 
@@ -1765,201 +1785,201 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Fixed
 
-- **Kernel-killing data race (the recurring "kernel dies mid-battery" mystery)** — `RepoGraphService.Build` published the Nodes map after pass 1 while pass 2 kept writing it, racing `SearchSymbols`/`FindReferences` readers into `fatal error: concurrent map iteration and map write` (an UNRECOVERABLE runtime fatal that kills the process instantly). The graph is now published atomically after both passes; import resolvers thread the in-build graph instead of the shared pointer. Regression test: `go/internal/repograph/graph_race_test.go` (concurrent build + search hammering)
+- **Kernel-killing data race (the recurring "kernel dies mid-battery" mystery)** â€” `RepoGraphService.Build` published the Nodes map after pass 1 while pass 2 kept writing it, racing `SearchSymbols`/`FindReferences` readers into `fatal error: concurrent map iteration and map write` (an UNRECOVERABLE runtime fatal that kills the process instantly). The graph is now published atomically after both passes; import resolvers thread the in-build graph instead of the shared pointer. Regression test: `go/internal/repograph/graph_race_test.go` (concurrent build + search hammering)
 
-- **Upstream bridge payloads silently discarded** — 32 bridge-success handlers called `callUpstreamJSON(..., new(any))` and threw the decoded result away, returning empty success envelopes on every upstream-bridged route (autonomy, config, council, settings, workflow, api-keys, UI-helper…). All now decode into a real value and return `data` (fixes 7 failing BridgeRoutes test groups)
+- **Upstream bridge payloads silently discarded** â€” 32 bridge-success handlers called `callUpstreamJSON(..., new(any))` and threw the decoded result away, returning empty success envelopes on every upstream-bridged route (autonomy, config, council, settings, workflow, api-keys, UI-helperâ€¦). All now decode into a real value and return `data` (fixes 7 failing BridgeRoutes test groups)
 
-- **Tool schema authority** — stale MCP inventory-cache entries shadowed correct argument schemas (first-wins merge); the Go-native catalog now overrides schemas/descriptions in every merge pass, and 22 missing catalog entries were added. All arg-taking tools expose real schemas on `/api/mcp/tools`
+- **Tool schema authority** â€” stale MCP inventory-cache entries shadowed correct argument schemas (first-wins merge); the Go-native catalog now overrides schemas/descriptions in every merge pass, and 22 missing catalog entries were added. All arg-taking tools expose real schemas on `/api/mcp/tools`
 
-- **`lightweightSymbolSearch` unbounded repo walk** — the codebase-search fallback walked the entire tree with no skip list growth, no cap, and no context checks (90s+ hangs under load); now skips build/cache dirs, caps at 2000 files, honors ctx
+- **`lightweightSymbolSearch` unbounded repo walk** â€” the codebase-search fallback walked the entire tree with no skip list growth, no cap, and no context checks (90s+ hangs under load); now skips build/cache dirs, caps at 2000 files, honors ctx
 
-- **Stale workflow test** — `TestWorkflowReadRoutesFallBackToEngineZeroState` assumed an empty engine, but built-in workflows (`go/internal/workflow/builtins.go`) seed it; renamed + per-case status/needles
+- **Stale workflow test** â€” `TestWorkflowReadRoutesFallBackToEngineZeroState` assumed an empty engine, but built-in workflows (`go/internal/workflow/builtins.go`) seed it; renamed + per-case status/needles
 
 ### Added
 
-- `go/internal/httpapi/agent_memory_local_test.go` — 5 tests locking in memory-store durability (salvage merge/dedupe, garbage rejection, corrupt-file self-heal to 200, atomic write leaves no `.tmp`, delete keeps store valid)
+- `go/internal/httpapi/agent_memory_local_test.go` â€” 5 tests locking in memory-store durability (salvage merge/dedupe, garbage rejection, corrupt-file self-heal to 200, atomic write leaves no `.tmp`, delete keeps store valid)
 
-- `go/internal/repograph/graph_race_test.go` — concurrent Build+Search regression
+- `go/internal/repograph/graph_race_test.go` â€” concurrent Build+Search regression
 
 - Sweep readiness gate (never race a 15s+ kernel boot) and 90s per-call tolerance for saturated shared boxes
 
 ### Verified
 
-- **Go suites green**: `internal/httpapi` (full), `internal/tools`, `internal/memorystore`, `internal/repograph` — first fully green kernel test run of this series
+- **Go suites green**: `internal/httpapi` (full), `internal/tools`, `internal/memorystore`, `internal/repograph` â€” first fully green kernel test run of this series
 
-- **Batteries green (293)**: OpenCode plugin 120 · E2E 11 · MCP tools 23 · MCP sweep 54 (53 pass + 1 graceful) · core-noext 18 · mimo 51 · mimo TUI 16
+- **Batteries green (293)**: OpenCode plugin 120 Â· E2E 11 Â· MCP tools 23 Â· MCP sweep 54 (53 pass + 1 graceful) Â· core-noext 18 Â· mimo 51 Â· mimo TUI 16
 
 ## [1.0.17] - 2026-10-20
 
 ### Added
 
-- **Complete stdio↔router tool parity** — `go/internal/tools/console_parity.go` ports the 10 stdio-only tools (`billing_status`, `system_status`, `list_accessory_tools`, `update_supervisor_settings`, `click_chat_button`, `click_action_buttons`, `set_chat_input`, `submit_chat_input`, `simulate_input`, `advance_chat`) to the HTTP tool router; all 58 advertised MCP tools now work through both surfaces
+- **Complete stdioâ†”router tool parity** â€” `go/internal/tools/console_parity.go` ports the 10 stdio-only tools (`billing_status`, `system_status`, `list_accessory_tools`, `update_supervisor_settings`, `click_chat_button`, `click_action_buttons`, `set_chat_input`, `submit_chat_input`, `simulate_input`, `advance_chat`) to the HTTP tool router; all 58 advertised MCP tools now work through both surfaces
 
-- **`click_chat_button` actually implemented** — it was advertised in `tools/list` on stdio but had NO dispatch case (fell through to "Unknown tool"); now a real UIAutomation button Invoke on both surfaces
+- **`click_chat_button` actually implemented** â€” it was advertised in `tools/list` on stdio but had NO dispatch case (fell through to "Unknown tool"); now a real UIAutomation button Invoke on both surfaces
 
-- **Sweep parity assertions** — `bin/test-mcp-sweep.mjs` verifies every stdio tool exists in the router inventory and safely exercises the newly-portable tools (SendKeys tools remain call-skipped: input injection is verified via parity + listing only)
+- **Sweep parity assertions** â€” `bin/test-mcp-sweep.mjs` verifies every stdio tool exists in the router inventory and safely exercises the newly-portable tools (SendKeys tools remain call-skipped: input injection is verified via parity + listing only)
 
 ### Fixed
 
-- **Memory store corruption/torn reads** — `memories.json` writes were non-atomic `os.WriteFile`; concurrent read-during-write produced torn JSON that 503'd the ENTIRE memory subsystem (`invalid character '"' after top-level value`). Now: atomic temp+rename writes, an in-process mutex around every read-modify-write, and a **self-healing loader** that salvages balanced JSON documents instead of failing. Repaired the live store with zero data loss (1872 records; original preserved as `memories.json.corrupt.bak`)
+- **Memory store corruption/torn reads** â€” `memories.json` writes were non-atomic `os.WriteFile`; concurrent read-during-write produced torn JSON that 503'd the ENTIRE memory subsystem (`invalid character '"' after top-level value`). Now: atomic temp+rename writes, an in-process mutex around every read-modify-write, and a **self-healing loader** that salvages balanced JSON documents instead of failing. Repaired the live store with zero data loss (1872 records; original preserved as `memories.json.corrupt.bak`)
 
-- **Supervisor settings drift** — `get_supervisor_settings` on the router returned a hardcoded map while stdio read `~/.hypernexus/supervisor-settings.json`; the router version is now file-backed with identical defaults
+- **Supervisor settings drift** â€” `get_supervisor_settings` on the router returned a hardcoded map while stdio read `~/.hypernexus/supervisor-settings.json`; the router version is now file-backed with identical defaults
 
-- **Budget flakes under multi-agent load** — `memory_relate` now uses the slow-write budget; e2e synthetic-persistence poll widened to 10s; sweep tool timeout raised to 40s
+- **Budget flakes under multi-agent load** â€” `memory_relate` now uses the slow-write budget; e2e synthetic-persistence poll widened to 10s; sweep tool timeout raised to 40s
 
 ### Optimized
 
-- **Compact JSON memory writes** — the store is rewritten on every mutation; dropping indent whitespace cuts CPU/IO under write storms
+- **Compact JSON memory writes** â€” the store is rewritten on every mutation; dropping indent whitespace cuts CPU/IO under write storms
 
-- **Batched audit flush** — N plugin events now coalesce into ONE observation write per flush (was 1 write per event), cadence 2s→4s; materially reduces kernel load when several harness plugins run concurrently
+- **Batched audit flush** â€” N plugin events now coalesce into ONE observation write per flush (was 1 write per event), cadence 2sâ†’4s; materially reduces kernel load when several harness plugins run concurrently
 
 ### Verified (293 assertions green across 7 batteries)
 
-- OpenCode plugin 120/120 · OpenCode E2E 11/11 · MCP tools 23/23 · MCP sweep 54/54 (incl. parity) · core-without-extension 18/18 · mimo extension 51/51 · mimo TUI 16/16
+- OpenCode plugin 120/120 Â· OpenCode E2E 11/11 Â· MCP tools 23/23 Â· MCP sweep 54/54 (incl. parity) Â· core-without-extension 18/18 Â· mimo extension 51/51 Â· mimo TUI 16/16
 
 ## [1.0.16] - 2026-10-20
 
 ### Added
 
-- **`hypernexus_memory_relate`** — write knowledge-graph edges (`source_id → relation_type → target_id`, weighted) via `/api/memory/relations/add`
+- **`hypernexus_memory_relate`** â€” write knowledge-graph edges (`source_id â†’ relation_type â†’ target_id`, weighted) via `/api/memory/relations/add`
 
-- **`bin/test-opencode-e2e.mjs`** — REAL end-to-end through the OpenCode HTTP API (no mock, no model): plugin load-state (`GET /api/plugin?location[directory]`), live session creation, `/hn-*` command execution via `POST /api/session/{id}/command`, synthetic-output persistence, and command→kernel fact persistence (11 checks)
+- **`bin/test-opencode-e2e.mjs`** â€” REAL end-to-end through the OpenCode HTTP API (no mock, no model): plugin load-state (`GET /api/plugin?location[directory]`), live session creation, `/hn-*` command execution via `POST /api/session/{id}/command`, synthetic-output persistence, and commandâ†’kernel fact persistence (11 checks)
 
 ### Fixed
 
-- **`memory_store` returned `id: null`** — the kernel wraps the record (`data.memory.id`); id extraction now unwraps the envelope so search results and `memory_delete`/`memory_relate` are actionable
+- **`memory_store` returned `id: null`** â€” the kernel wraps the record (`data.memory.id`); id extraction now unwraps the envelope so search results and `memory_delete`/`memory_relate` are actionable
 
-- **Shared mimo battery stale exact-count** — `bin/test-extensions.mjs` asserted exactly 20 mimo tools and broke when a concurrent harness agent grew the surface to 22; now asserts the floor (≥20) + required core names so additive changes from sibling harness agents don't false-fail
+- **Shared mimo battery stale exact-count** â€” `bin/test-extensions.mjs` asserted exactly 20 mimo tools and broke when a concurrent harness agent grew the surface to 22; now asserts the floor (â‰¥20) + required core names so additive changes from sibling harness agents don't false-fail
 
 ### Optimized
 
-- **Search results surface record ids** (`[id] content [tags]`) across memory_search/list/harvest — delete/relate are directly actionable from output
+- **Search results surface record ids** (`[id] content [tags]`) across memory_search/list/harvest â€” delete/relate are directly actionable from output
 
-- **auto-store dedupe** — identical tool results are stored once (content-hash set)
+- **auto-store dedupe** â€” identical tool results are stored once (content-hash set)
 
-- **Audit flush parallelized** — the 2s observation batch now flushes concurrently
+- **Audit flush parallelized** â€” the 2s observation batch now flushes concurrently
 
 ### Verified (285 assertions green across 7 batteries)
 
-- OpenCode plugin 120/120 · OpenCode E2E (real service) 11/11 · MCP tools 23/23 · MCP sweep 46/46 · core-without-extension 18/18 · mimo extension 51/51 · mimo TUI 16/16
+- OpenCode plugin 120/120 Â· OpenCode E2E (real service) 11/11 Â· MCP tools 23/23 Â· MCP sweep 46/46 Â· core-without-extension 18/18 Â· mimo extension 51/51 Â· mimo TUI 16/16
 
 ## [1.0.15] - 2026-10-19
 
 ### Added
 
-- **`hypernexus_memory_delete`** — full memory lifecycle: delete by id, or tag fan-out (capped) through `/api/agent-memory/delete`
+- **`hypernexus_memory_delete`** â€” full memory lifecycle: delete by id, or tag fan-out (capped) through `/api/agent-memory/delete`
 
-- **`/hn-restore`** — pick up the last session handoff artifact (completes the HANDOFF workflow from the `hypernexus-workflows` skill)
+- **`/hn-restore`** â€” pick up the last session handoff artifact (completes the HANDOFF workflow from the `hypernexus-workflows` skill)
 
-- **Structured file observations** — tool hooks now record `file-change:*` / `file-read:*` observations with `filesModified`/`filesRead` into the kernel knowledge graph (edit/write/multiedit/apply_search_replace + read/grep/glob/ls)
+- **Structured file observations** â€” tool hooks now record `file-change:*` / `file-read:*` observations with `filesModified`/`filesRead` into the kernel knowledge graph (edit/write/multiedit/apply_search_replace + read/grep/glob/ls)
 
-- **Assistant-turn advertiser feed** — both conversation roles now feed the preemptive tool-suggestion monitor (throttled per role)
+- **Assistant-turn advertiser feed** â€” both conversation roles now feed the preemptive tool-suggestion monitor (throttled per role)
 
 ### Fixed
 
-- **`/hn-purge` was inert** — it sent `{tag}` but `/api/agent-memory/delete` reads `{id}`; now id-shaped keys delete directly and other keys fan out over tag matches
+- **`/hn-purge` was inert** â€” it sent `{tag}` but `/api/agent-memory/delete` reads `{id}`; now id-shaped keys delete directly and other keys fan out over tag matches
 
-- **Context-hook assistant feed scope bug** — referenced an undefined `sessionID` local instead of `event.sessionID`
+- **Context-hook assistant feed scope bug** â€” referenced an undefined `sessionID` local instead of `event.sessionID`
 
 ### Optimized
 
-- **Hot-path context injection parallelized** — FTS harvest and suggestion fetch run concurrently inside the 400ms hook budget
+- **Hot-path context injection parallelized** â€” FTS harvest and suggestion fetch run concurrently inside the 400ms hook budget
 
-- **Negative caching** — while the kernel is known-down (status cache), hot-path hooks skip all network attempts instead of re-probing every turn
+- **Negative caching** â€” while the kernel is known-down (status cache), hot-path hooks skip all network attempts instead of re-probing every turn
 
 ### Verified (269 assertions green)
 
-- OpenCode plugin battery 115/115 · MCP tools 23/23 · MCP sweep 46/46 · core-without-extension 18/18 · mimo extension 51/51 · mimo TUI 16/16
+- OpenCode plugin battery 115/115 Â· MCP tools 23/23 Â· MCP sweep 46/46 Â· core-without-extension 18/18 Â· mimo extension 51/51 Â· mimo TUI 16/16
 
 ## [1.0.14] - 2026-10-19
 
 ### Added
 
-- **OpenCode V2 plugin (new)** — `addons/opencode/` full bridge: 28 typed tools (`hypernexus_*` namespace), 10 `/hn-*` commands, 3 skills, session hooks (prompt admission with `@memory:key` expansion + suggestion feed + session priming, per-turn fast-FTS context injection, compaction enrichment, model-request identity headers, retry observability), tool hooks (RBAC pre-check + fire-and-forget audit + result auto-store), permission hook (`HYPERNEXUS_RBAC=audit|ask|deny`), shell env injection, worktree strategy, event-stream turn observation, and auto-registration of the `hypernexus mcp` stdio server. V1 `server()` shim keeps OpenCode 1.x working from the same package. Installer: `addons/opencode/install.mjs` (project/global/uninstall/check)
+- **OpenCode V2 plugin (new)** â€” `addons/opencode/` full bridge: 28 typed tools (`hypernexus_*` namespace), 10 `/hn-*` commands, 3 skills, session hooks (prompt admission with `@memory:key` expansion + suggestion feed + session priming, per-turn fast-FTS context injection, compaction enrichment, model-request identity headers, retry observability), tool hooks (RBAC pre-check + fire-and-forget audit + result auto-store), permission hook (`HYPERNEXUS_RBAC=audit|ask|deny`), shell env injection, worktree strategy, event-stream turn observation, and auto-registration of the `hypernexus mcp` stdio server. V1 `server()` shim keeps OpenCode 1.x working from the same package. Installer: `addons/opencode/install.mjs` (project/global/uninstall/check)
 
-- **OpenCode shared RPC contract** — `addons/opencode/plugin/hypernexus/rpc.js` exposes TOOL/COMMAND/CAPABILITY/KERNEL/BUDGET maps; `addons/shared/hypernexus.manifest.json` now binds all 14 capabilities to `opencode` tool names
+- **OpenCode shared RPC contract** â€” `addons/opencode/plugin/hypernexus/rpc.js` exposes TOOL/COMMAND/CAPABILITY/KERNEL/BUDGET maps; `addons/shared/hypernexus.manifest.json` now binds all 14 capabilities to `opencode` tool names
 
-- **Kernel router parity for 6 stdio-only tools** — `go/internal/tools/kernel_bridge.go` registers `mcp_status`, `mcp_list_servers`, `mcp_list_tools`, `mcp_call_tool`, `mcp_server_test`, `inspect_window_ui` so every advertised MCP tool also works through `POST /api/agent/tool` (previously "not implemented in Go and Node server is unreachable")
+- **Kernel router parity for 6 stdio-only tools** â€” `go/internal/tools/kernel_bridge.go` registers `mcp_status`, `mcp_list_servers`, `mcp_list_tools`, `mcp_call_tool`, `mcp_server_test`, `inspect_window_ui` so every advertised MCP tool also works through `POST /api/agent/tool` (previously "not implemented in Go and Node server is unreachable")
 
-- **Test batteries** — `bin/test-opencode-ext.mjs` (109 checks: registration, tools, commands, hooks, V1 shim, kernel-down degradation), `bin/test-mcp-sweep.mjs` (46 invoked + stdio transport: initialize/tools-list/tools-call; destructive tools documented-skipped)
+- **Test batteries** â€” `bin/test-opencode-ext.mjs` (109 checks: registration, tools, commands, hooks, V1 shim, kernel-down degradation), `bin/test-mcp-sweep.mjs` (46 invoked + stdio transport: initialize/tools-list/tools-call; destructive tools documented-skipped)
 
 ### Fixed
 
-- **Skill registrations must include `path`** — OpenCode V2 `Skill.Info` schema requires `path`; a missing key failed the skill transform and **disabled the entire plugin** ("disabled plugin after transform failure"). Skills now materialize SKILL.md files and register with `path`
+- **Skill registrations must include `path`** â€” OpenCode V2 `Skill.Info` schema requires `path`; a missing key failed the skill transform and **disabled the entire plugin** ("disabled plugin after transform failure"). Skills now materialize SKILL.md files and register with `path`
 
-- **`options.baseUrl` never reached tool executors** — plugin tools fell back to the module-level kernel URL even when a per-instance base was configured; a runtime base now propagates from `setup()`/`server()` to every kernel call
+- **`options.baseUrl` never reached tool executors** â€” plugin tools fell back to the module-level kernel URL even when a per-instance base was configured; a runtime base now propagates from `setup()`/`server()` to every kernel call
 
-- **Adapter endpoint drift** — `skills/search` needs `q` (not `query`), `agent-memory/pickup` is POST-with-JSON-body, `sessions/imported/search` does not exist (list+filter), `cross-session-links` requires a JSON body, `relations/graph` takes `id`
+- **Adapter endpoint drift** â€” `skills/search` needs `q` (not `query`), `agent-memory/pickup` is POST-with-JSON-body, `sessions/imported/search` does not exist (list+filter), `cross-session-links` requires a JSON body, `relations/graph` takes `id`
 
-- **Flaky test regexes** — `bin/test-mcp-tools.mjs` asserted on `/error.*failed/i` inside memory *content* (false positives on real data) and read a non-existent `VERSION.md`; assertions now use the router envelope
+- **Flaky test regexes** â€” `bin/test-mcp-tools.mjs` asserted on `/error.*failed/i` inside memory *content* (false positives on real data) and read a non-existent `VERSION.md`; assertions now use the router envelope
 
 ### Verified (1.0.14 kernel: 196 assertions green)
 
-- OpenCode plugin battery 109/109 · MCP tools 23/23 · MCP sweep 46/46 (6 documented skips) · core-without-extension 18/18 · stdio transport: initialize + 58 tools + tools/call
+- OpenCode plugin battery 109/109 Â· MCP tools 23/23 Â· MCP sweep 46/46 (6 documented skips) Â· core-without-extension 18/18 Â· stdio transport: initialize + 58 tools + tools/call
 
 ## [1.0.13] - 2026-10-06
 
 ### Changed
 
-- **Dual-remote sync** — `clean-main` fast-forwarded to `github/main`/`gitlab/main`; both remotes verified in sync
+- **Dual-remote sync** â€” `clean-main` fast-forwarded to `github/main`/`gitlab/main`; both remotes verified in sync
 
-- **Submodules updated** — `lumbros.me` → 16261e00 (origin/main), `vendor/deepseek-harness` → 5badb150 (dsh-v0.2.1-alpha.1), `vendor/grok-build` → 2bdd1d6a (main)
+- **Submodules updated** â€” `lumbros.me` â†’ 16261e00 (origin/main), `vendor/deepseek-harness` â†’ 5badb150 (dsh-v0.2.1-alpha.1), `vendor/grok-build` â†’ 2bdd1d6a (main)
 
-- **Feature branch audit (HyperNexus)** — `gitlab/feature/cloud-dashboard-mcp-sse-389806464713532918` confirmed fully redundant: orphaned history (2687 commits, alpha.159, no merge base), all unique features already in main under `archive/go_enterprise_sales_bot/borg/` and live SSEPlugin.ts
+- **Feature branch audit (HyperNexus)** â€” `gitlab/feature/cloud-dashboard-mcp-sse-389806464713532918` confirmed fully redundant: orphaned history (2687 commits, alpha.159, no merge base), all unique features already in main under `archive/go_enterprise_sales_bot/borg/` and live SSEPlugin.ts
 
-- **realestatecrm feature branch reconciliation** — reverse-merged `main` into 4 stale AI branches and pushed; leadg `main` fast-forwarded to 2e9feb0
+- **realestatecrm feature branch reconciliation** â€” reverse-merged `main` into 4 stale AI branches and pushed; leadg `main` fast-forwarded to 2e9feb0
 
-- **Workspace branch scan** — only legacy develop/canary branches remain (element-web, hyper, FFmpeg, topaz-ffmpeg, timidity, ArrowVortex); no unmerged AI feature branches under robertpelloni
+- **Workspace branch scan** â€” only legacy develop/canary branches remain (element-web, hyper, FFmpeg, topaz-ffmpeg, timidity, ArrowVortex); no unmerged AI feature branches under robertpelloni
 
 ### Verified
 
-- **Dashboard single-page consolidation** — all features on `/dashboard` with 6 anchored sections (mission-control, memory-graphrag, mcp-registry, research-workflows, governance-billing, integrations); nav-config maps every former subpage with tooltips
+- **Dashboard single-page consolidation** â€” all features on `/dashboard` with 6 anchored sections (mission-control, memory-graphrag, mcp-registry, research-workflows, governance-billing, integrations); nav-config maps every former subpage with tooltips
 
-- **System tray** — `go/internal/systray/systray_windows.go` has activity notification, last-10-log menu, `TriggerFullShutdown()` quit path wired from `httpapi/server.go`
+- **System tray** â€” `go/internal/systray/systray_windows.go` has activity notification, last-10-log menu, `TriggerFullShutdown()` quit path wired from `httpapi/server.go`
 
 ## [1.0.12] - 2026-10-02
 
 ### Fixed
 
-- **Batch scripts** — `build.bat` and `build-editions.bat` now use correct Go entrypoint (`./cmd/nexus`) and module path (`gitlab.com/HyperNexusLLC/HyperNexus`); `push-to-gitlab.bat` and `commit-and-push.bat` now push to `github`/`gitlab` remotes on `clean-main` branch
+- **Batch scripts** â€” `build.bat` and `build-editions.bat` now use correct Go entrypoint (`./cmd/nexus`) and module path (`gitlab.com/HyperNexusLLC/HyperNexus`); `push-to-gitlab.bat` and `commit-and-push.bat` now push to `github`/`gitlab` remotes on `clean-main` branch
 
-- **build-editions.bat** — fixed duplicate `:build_hypernexus` label (second section now `:build_corporate`); `:build_both` correctly calls both editions
+- **build-editions.bat** â€” fixed duplicate `:build_hypernexus` label (second section now `:build_corporate`); `:build_both` correctly calls both editions
 
 ### Changed
 
-- **Feature branch audit** — `gitlab/feature/cloud-dashboard-mcp-sse-389806464713532918` fully analyzed: all 4 unique features (L3 Cold Archive, P2P gossip mesh with AES-GCM encryption, Skill Evolution Engine, MCP SSE remote connectivity) already present in clean-main in equal or superior form. Branch is fully redundant — old TormentNexus/AIOS lineage with independently-merged features.
+- **Feature branch audit** â€” `gitlab/feature/cloud-dashboard-mcp-sse-389806464713532918` fully analyzed: all 4 unique features (L3 Cold Archive, P2P gossip mesh with AES-GCM encryption, Skill Evolution Engine, MCP SSE remote connectivity) already present in clean-main in equal or superior form. Branch is fully redundant â€” old TormentNexus/AIOS lineage with independently-merged features.
 
 ## [1.0.11] - 2026-10-02
 
 ### Added
 
-- **MCP auto-start** — 4 `alwaysOn` servers (filesystem, hypernexus-supervisor, desktop-commander, ripgrep) connect at kernel boot via `autoStartAlwaysOnMCPServers`
+- **MCP auto-start** â€” 4 `alwaysOn` servers (filesystem, hypernexus-supervisor, desktop-commander, ripgrep) connect at kernel boot via `autoStartAlwaysOnMCPServers`
 
-- **MCP Connect All** — `POST /api/mcp/connect-all` connects all 56 enabled servers (56/56 verified)
+- **MCP Connect All** â€” `POST /api/mcp/connect-all` connects all 56 enabled servers (56/56 verified)
 
-- **`Aggregator.ConnectedCount()`** — live stdio connection count in `/api/mcp/status`
+- **`Aggregator.ConnectedCount()`** â€” live stdio connection count in `/api/mcp/status`
 
-- **HTTP fallback hooks** — `use-mcp-http.ts` with 7 read hooks + 8 mutation helpers (tRPC primary + kernel HTTP fallback)
+- **HTTP fallback hooks** â€” `use-mcp-http.ts` with 7 read hooks + 8 mutation helpers (tRPC primary + kernel HTTP fallback)
 
-- **MCP client examples** — Python, TypeScript, Go in `examples/mcp-clients/`
+- **MCP client examples** â€” Python, TypeScript, Go in `examples/mcp-clients/`
 
 ### Fixed
 
-- **`mcp-yfinance-server`** — config updated to use `uvx` (binary not on PATH)
+- **`mcp-yfinance-server`** â€” config updated to use `uvx` (binary not on PATH)
 
-- **All Go tests pass** — 3 pre-existing failures fixed (`TestToolResultSnapshots`, `TestResolveClientTargets`, `TestVerifyLicense`)
+- **All Go tests pass** â€” 3 pre-existing failures fixed (`TestToolResultSnapshots`, `TestResolveClientTargets`, `TestVerifyLicense`)
 
-- **mcpimpl vet errors** — 7 files with `string(int)` conversions → `strconv.Itoa`
+- **mcpimpl vet errors** â€” 7 files with `string(int)` conversions â†’ `strconv.Itoa`
 
-- **ai-tools page** — wired to HTTP fallbacks (was pure tRPC)
+- **ai-tools page** â€” wired to HTTP fallbacks (was pure tRPC)
 
 ### Changed
 
-- **Script cleanup** — archived 16 obsolete one-off deploy scripts and legacy marketing bots to `scripts/archive/` (nondestructive). Active deploy scripts consolidated under `scripts/deploy-hetzner.sh`, `scripts/ci-deploy-hetzner.sh`.
+- **Script cleanup** â€” archived 16 obsolete one-off deploy scripts and legacy marketing bots to `scripts/archive/` (nondestructive). Active deploy scripts consolidated under `scripts/deploy-hetzner.sh`, `scripts/ci-deploy-hetzner.sh`.
 
-- **Dashboard single-page consolidation** — nav-config now uses anchor links (`#mission-control`, `#memory-graphrag`, `#mcp-registry`, `#research-workflows`, `#integrations`, `#governance-billing`) into the unified dashboard home. All 57 subdirectory pages remain accessible as deep links.
+- **Dashboard single-page consolidation** â€” nav-config now uses anchor links (`#mission-control`, `#memory-graphrag`, `#mcp-registry`, `#research-workflows`, `#integrations`, `#governance-billing`) into the unified dashboard home. All 57 subdirectory pages remain accessible as deep links.
 
-- **API docs** — `API_ENDPOINTS.md` MCP section expanded with 15 new endpoints; `QUICKSTART.md` updated with `mcp_servers.json` and connect-all usage
+- **API docs** â€” `API_ENDPOINTS.md` MCP section expanded with 15 new endpoints; `QUICKSTART.md` updated with `mcp_servers.json` and connect-all usage
 
 ### Verified
 
@@ -1977,51 +1997,51 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Fixed
 
-- **Sidebar navigation** — links pointed to `?tab=page-a/b/c/d` but dashboard uses anchor sections. All sidebar clicks now correctly scroll to `#mission-control`, `#memory-graphrag`, `#mcp-registry`, `#research-workflows`, `#integrations`, `#governance-billing`.
+- **Sidebar navigation** â€” links pointed to `?tab=page-a/b/c/d` but dashboard uses anchor sections. All sidebar clicks now correctly scroll to `#mission-control`, `#memory-graphrag`, `#mcp-registry`, `#research-workflows`, `#integrations`, `#governance-billing`.
 
-- **catalog.db corruption** — Git LFS pointer files replaced real SQLite databases. Backed up as `.lfs-pointer.bak`, kernel rebuilds catalog on startup.
+- **catalog.db corruption** â€” Git LFS pointer files replaced real SQLite databases. Backed up as `.lfs-pointer.bak`, kernel rebuilds catalog on startup.
 
-- **Stale kernel binary** — running binary was from Aug 9 (v1.0.0-b1); rebuilt from source (v1.0.8). All API endpoints now return 200.
+- **Stale kernel binary** â€” running binary was from Aug 9 (v1.0.0-b1); rebuilt from source (v1.0.8). All API endpoints now return 200.
 
 ### Added
 
-- **Intelligent merge from feature branch** — 79 `go/internal/` files (L3 cold archive, P2P gossip, skill evolution engine, catalog indexer, enterprise audit, 70+ mcpimpl tool handlers)
+- **Intelligent merge from feature branch** â€” 79 `go/internal/` files (L3 cold archive, P2P gossip, skill evolution engine, catalog indexer, enterprise audit, 70+ mcpimpl tool handlers)
 
-- **Analysis documentation** — ANALYSIS_MISSING_FEATURES.md, future_memory_spec.md, PORTING_MAP.md, TORMENTNEXUS_FEATURE_ASSESSMENT.md, MCP_ASSIMILATION_REPORT.md
+- **Analysis documentation** â€” ANALYSIS_MISSING_FEATURES.md, future_memory_spec.md, PORTING_MAP.md, TORMENTNEXUS_FEATURE_ASSESSMENT.md, MCP_ASSIMILATION_REPORT.md
 
-- **Sidebar redesign** — 7 value-ordered sections (Overview > Agents > Tools > Memory > Infra > Integrations > Admin) with descriptive tooltips on every item
+- **Sidebar redesign** â€” 7 value-ordered sections (Overview > Agents > Tools > Memory > Infra > Integrations > Admin) with descriptive tooltips on every item
 
 ## [1.0.9] - 2026-10-01
 
 ### Added
 
-- **HTTP fallback for startupStatus** — health, system, and integrations pages survive tRPC outages via kernel HTTP. New `use-startup-status.ts` hook with tRPC primary + kernel fallback for startupStatus, browserStatus, mcpStatus.
+- **HTTP fallback for startupStatus** â€” health, system, and integrations pages survive tRPC outages via kernel HTTP. New `use-startup-status.ts` hook with tRPC primary + kernel fallback for startupStatus, browserStatus, mcpStatus.
 
-- **Dashboard-compatible startup checks** — `/api/startup/status` now returns `mcpAggregator`, `sessionSupervisor`, `extensionBridge`, `executionEnvironment`, `configSync` matching the `DashboardStartupStatus` shape. Includes `uptime` field.
+- **Dashboard-compatible startup checks** â€” `/api/startup/status` now returns `mcpAggregator`, `sessionSupervisor`, `extensionBridge`, `executionEnvironment`, `configSync` matching the `DashboardStartupStatus` shape. Includes `uptime` field.
 
 ## [1.0.8] - 2026-10-01
 
 ### Added
 
-- **Real provider breakdown** — `/api/metrics/provider-breakdown` aggregates request/success/error counts, avg latency, models, and last-used from local routing history (was hardcoded zeros). Merged with the provider catalog.
+- **Real provider breakdown** â€” `/api/metrics/provider-breakdown` aggregates request/success/error counts, avg latency, models, and last-used from local routing history (was hardcoded zeros). Merged with the provider catalog.
 
-- **Token usage in routing** — `RoutingEvent.tokenInput/tokenOutput` recorded from LLM `Usage`; provider breakdown `tokenCount` aggregates them and overlays live `QuotaManager` totals
+- **Token usage in routing** â€” `RoutingEvent.tokenInput/tokenOutput` recorded from LLM `Usage`; provider breakdown `tokenCount` aggregates them and overlays live `QuotaManager` totals
 
-- **Model-pricing cost estimates** — `providers.EstimateCostUSD` + static price table; `totalCostUsd` on provider breakdown and billing model-pricing preview; dashboard Cost column
+- **Model-pricing cost estimates** â€” `providers.EstimateCostUSD` + static price table; `totalCostUsd` on provider breakdown and billing model-pricing preview; dashboard Cost column
 
-- **Metrics stats enrichment** — local stats fallback now includes `providerBreakdown` and `routingHistory` so one call feeds the dashboard
+- **Metrics stats enrichment** â€” local stats fallback now includes `providerBreakdown` and `routingHistory` so one call feeds the dashboard
 
-- **Routing history persistence** — `metrics.MetricsService.SetRoutingPersistence` loads/saves the 500-event ring to `MainConfigDir/metrics/routing-history.json` (atomic write). Survives kernel restarts (verified on Hetzner).
+- **Routing history persistence** â€” `metrics.MetricsService.SetRoutingPersistence` loads/saves the 500-event ring to `MainConfigDir/metrics/routing-history.json` (atomic write). Survives kernel restarts (verified on Hetzner).
 
-- **Dashboard metrics fallback** — `/dashboard/metrics` fetches kernel HTTP stats/provider-breakdown when tRPC is down; new Provider Breakdown table
+- **Dashboard metrics fallback** â€” `/dashboard/metrics` fetches kernel HTTP stats/provider-breakdown when tRPC is down; new Provider Breakdown table
 
 ### Changed
 
-- **GitHub Actions Node 22** — `actions/checkout@v5`, `setup-go@v6`, `setup-node@v5`, `node-version: 22` / Go 1.25 across workflows (clears Node 20 deprecation warnings)
+- **GitHub Actions Node 22** â€” `actions/checkout@v5`, `setup-go@v6`, `setup-node@v5`, `node-version: 22` / Go 1.25 across workflows (clears Node 20 deprecation warnings)
 
 ### Fixed
 
-- **Routing persistence wiring** — `ensureMetricsPersistence` ran before `s.metricsService` was assigned, so the disk-backed ring was set on the unused global singleton
+- **Routing persistence wiring** â€” `ensureMetricsPersistence` ran before `s.metricsService` was assigned, so the disk-backed ring was set on the unused global singleton
 
 ---
 
@@ -2029,17 +2049,17 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Added
 
-- **Live routing history** — `AutoRoute`, `AutoRouteWithModel`, `Router.Route`, and `/api/agent/tool` record `RoutingEvent`s into the local metrics ring (provider, model, tool, strategy, latency, success)
+- **Live routing history** â€” `AutoRoute`, `AutoRouteWithModel`, `Router.Route`, and `/api/agent/tool` record `RoutingEvent`s into the local metrics ring (provider, model, tool, strategy, latency, success)
 
-- **Dashboard skills working set** — load/unload buttons and a Working Set panel on `/dashboard/skills` backed by `/api/skills/load|unload|list-loaded`
+- **Dashboard skills working set** â€” load/unload buttons and a Working Set panel on `/dashboard/skills` backed by `/api/skills/load|unload|list-loaded`
 
-- **Dashboard routing history** — `/dashboard/metrics` shows recent routing decisions (auto-refresh 10s)
+- **Dashboard routing history** â€” `/dashboard/metrics` shows recent routing decisions (auto-refresh 10s)
 
 ### Fixed
 
-- **`<nil>` leakage** — `metrics.track` routing normalization used `fmt.Sprint` on missing map keys; empty fields now serialize as `""`
+- **`<nil>` leakage** â€” `metrics.track` routing normalization used `fmt.Sprint` on missing map keys; empty fields now serialize as `""`
 
-- **Stale process on :7778** — `/usr/local/bin/hypernexus` script wrapper held the port after binary swap; deploy script now kills listeners before install
+- **Stale process on :7778** â€” `/usr/local/bin/hypernexus` script wrapper held the port after binary swap; deploy script now kills listeners before install
 
 ---
 
@@ -2047,27 +2067,27 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Added
 
-- **Local metrics event store fallbacks** — `/api/metrics/stats`, `/timeline`, `/routing-history` return 200 from `metrics.MetricsService` when upstream tRPC is down (was 503)
+- **Local metrics event store fallbacks** â€” `/api/metrics/stats`, `/timeline`, `/routing-history` return 200 from `metrics.MetricsService` when upstream tRPC is down (was 503)
 
-- **Metrics dual-write** — `/api/metrics/track` always records locally; routing-shaped payloads feed a 500-entry routing history ring
+- **Metrics dual-write** â€” `/api/metrics/track` always records locally; routing-shaped payloads feed a 500-entry routing history ring
 
-- **Skill working-set API** — `/api/skills/load`, `/unload`, `/list-loaded` backed by an in-memory working set (was 501 stubs)
+- **Skill working-set API** â€” `/api/skills/load`, `/unload`, `/list-loaded` backed by an in-memory working set (was 501 stubs)
 
-- **Next.js dashboard redeploy** — standalone build live on Hetzner `:7779` (`hypernexus-dashboard.service`)
+- **Next.js dashboard redeploy** â€” standalone build live on Hetzner `:7779` (`hypernexus-dashboard.service`)
 
 ### Verified
 
 - Metrics stats/timeline/routing-history 200 with `fallback: go-local-metrics` on live Hetzner kernel
 
-- Skill load → list-loaded → unload round-trip green on Hetzner
+- Skill load â†’ list-loaded â†’ unload round-trip green on Hetzner
 
 - Dashboard `/dashboard` 200 on `:7779` after overlay deploy (BUILD_ID `P9HUWlTE6tqDCp2aXxkua`)
 
 ### Fixed
 
-- **Metrics fallback tests** — expected 503 preview; now assert 200 local-store responses
+- **Metrics fallback tests** â€” expected 503 preview; now assert 200 local-store responses
 
-- **Windows pnpm symlinks break Linux standalone** — overlay deploy keeps Hetzner `node_modules` and replaces only `.next-build`/`.next`/`server.js`/`public`
+- **Windows pnpm symlinks break Linux standalone** â€” overlay deploy keeps Hetzner `node_modules` and replaces only `.next-build`/`.next`/`server.js`/`public`
 
 ---
 
@@ -2075,9 +2095,9 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Added
 
-- **Bearer token auth** — dashboard and write APIs accept `Authorization: Bearer <token>` in addition to `X-Dashboard-Token`, `?token=`, and `hn_dash_token` cookie
+- **Bearer token auth** â€” dashboard and write APIs accept `Authorization: Bearer <token>` in addition to `X-Dashboard-Token`, `?token=`, and `hn_dash_token` cookie
 
-- **Deploy smoke tests** — `deploy-hetzner.yml` verifies binary size after transfer and checks live health/dashboard/write-API auth after restart
+- **Deploy smoke tests** â€” `deploy-hetzner.yml` verifies binary size after transfer and checks live health/dashboard/write-API auth after restart
 
 ### Verified
 
@@ -2091,11 +2111,11 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Fixed
 
-- **repomap tests** — `Generate` calls updated for `context.Context` first arg
+- **repomap tests** â€” `Generate` calls updated for `context.Context` first arg
 
-- **deploy-hetzner.yml** — secrets not allowed in `if:`; gate via `env.HAS_SSH_KEY`; extract `scripts/ci-deploy-hetzner.sh`
+- **deploy-hetzner.yml** â€” secrets not allowed in `if:`; gate via `env.HAS_SSH_KEY`; extract `scripts/ci-deploy-hetzner.sh`
 
-- **deploy-landing.yml** — removed duplicate `deploy-hypernexus` job key
+- **deploy-landing.yml** â€” removed duplicate `deploy-hypernexus` job key
 
 ---
 
@@ -2103,43 +2123,43 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Added
 
-- **L2 export/import API** — `/api/memory/l2/export` + `/l2/import` for VectorStore backup/transfer
+- **L2 export/import API** â€” `/api/memory/l2/export` + `/l2/import` for VectorStore backup/transfer
 
-- **Knowledge graph API + UI** — `/api/memory/graph`, canvas viz, edges table, entity labels (`ent-ollama`)
+- **Knowledge graph API + UI** â€” `/api/memory/graph`, canvas viz, edges table, entity labels (`ent-ollama`)
 
-- **GraphRAG relation extraction** — `memory_extract_relations` + batch corpus extractor (pattern + Ollama + co-occurrence)
+- **GraphRAG relation extraction** â€” `memory_extract_relations` + batch corpus extractor (pattern + Ollama + co-occurrence)
 
-- **MCP tool schemas** — `tools.NativeToolMeta` catalog with full `inputSchema` for all native tools
+- **MCP tool schemas** â€” `tools.NativeToolMeta` catalog with full `inputSchema` for all native tools
 
-- **Ollama chat fallback** — `agent.chat` falls back to local Ollama when AutoRoute fails
+- **Ollama chat fallback** â€” `agent.chat` falls back to local Ollama when AutoRoute fails
 
-- **Dashboard token auth** — `HYPERNEXUS_DASHBOARD_TOKEN` with login form; write APIs guarded
+- **Dashboard token auth** â€” `HYPERNEXUS_DASHBOARD_TOKEN` with login form; write APIs guarded
 
-- **Relation-aware search** — GraphRAG neighbor boost in `SemanticSearch`
+- **Relation-aware search** â€” GraphRAG neighbor boost in `SemanticSearch`
 
-- **Search `sources` array** — `/api/memory/search` reports upstream / local-json / vectorstore
+- **Search `sources` array** â€” `/api/memory/search` reports upstream / local-json / vectorstore
 
-- **Deploy + backup automation** — `deploy-hetzner.yml`, `scripts/backup-l2.sh` (daily cron), L2 round-trip test
+- **Deploy + backup automation** â€” `deploy-hetzner.yml`, `scripts/backup-l2.sh` (daily cron), L2 round-trip test
 
 ### Fixed
 
-- **Over-superseding** — contradiction detector uses Jaccard + word-boundary polarity; upsert skips conflict detection
+- **Over-superseding** â€” contradiction detector uses Jaccard + word-boundary polarity; upsert skips conflict detection
 
-- **memory_relations FTS** — proper external-content FTS5 delete triggers; legacy table dropped on open
+- **memory_relations FTS** â€” proper external-content FTS5 delete triggers; legacy table dropped on open
 
-- **L2 import silent failures** — `memory_type` CHECK normalized; per-record errors returned
+- **L2 import silent failures** â€” `memory_type` CHECK normalized; per-record errors returned
 
-- **Export timestamps** — flexible parse (RFC3339 / SQLite datetime); zero CreatedAt defaulted on commit
+- **Export timestamps** â€” flexible parse (RFC3339 / SQLite datetime); zero CreatedAt defaulted on commit
 
-- **Hashed entity IDs** — `/api/memory/graph/cleanup` drops opaque `ent-xxxxxxxx` edges
+- **Hashed entity IDs** â€” `/api/memory/graph/cleanup` drops opaque `ent-xxxxxxxx` edges
 
-- **MCP configs** — serena uvx args split; missing binaries converted to uvx/npx (0 missing)
+- **MCP configs** â€” serena uvx args split; missing binaries converted to uvx/npx (0 missing)
 
-- **agent tool API** — accepts `name`/`toolName` and `arguments`/`args` aliases
+- **agent tool API** â€” accepts `name`/`toolName` and `arguments`/`args` aliases
 
 ### Verified
 
-- L2 round-trip stable: 27 export → import 27 → 27
+- L2 round-trip stable: 27 export â†’ import 27 â†’ 27
 
 - Graph 36+ nodes after slug IDs and cleanup
 
@@ -2329,11 +2349,11 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Removed
 
-- Dead TypeScript bridge code from `sessionbridge.go` — removed 4 hardcoded upstream URLs (7787, 7779, 4000, 3847) that pointed to the decommissioned `hypernexus-core` control plane
+- Dead TypeScript bridge code from `sessionbridge.go` â€” removed 4 hardcoded upstream URLs (7787, 7779, 4000, 3847) that pointed to the decommissioned `hypernexus-core` control plane
 
-- `resolveLockedTRPCBase`, `DefaultTRPCBasesFromDiscovery`, `defaultTRPCBases` — dead code from TS-core era
+- `resolveLockedTRPCBase`, `DefaultTRPCBasesFromDiscovery`, `defaultTRPCBases` â€” dead code from TS-core era
 
-- `BridgePort` / `BridgeBaseURL` from `ServiceDiscovery` — bridge service no longer exists
+- `BridgePort` / `BridgeBaseURL` from `ServiceDiscovery` â€” bridge service no longer exists
 
 - Dead `tsCore` health check and async upstream race from `system_overview_handler.go`
 
@@ -2345,15 +2365,15 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 - `ResolveTRPCBases` now returns `nil` unless `HYPERNEXUS_TRPC_UPSTREAM` is explicitly set (Go kernel is sole control plane)
 
-- `DefaultServiceDiscovery`: `KernelPort` 4300→7778, `DashboardPort` 3000→7779 (matching production)
+- `DefaultServiceDiscovery`: `KernelPort` 4300â†’7778, `DashboardPort` 3000â†’7779 (matching production)
 
-- `TRPCUpstreamURLs` empty by default — external upstream is opt-in only
+- `TRPCUpstreamURLs` empty by default â€” external upstream is opt-in only
 
-- `system_overview_handler.go`: `health.tnKernel` → `health.goSidecar`, removed `health.tsCore`
+- `system_overview_handler.go`: `health.tnKernel` â†’ `health.goSidecar`, removed `health.tsCore`
 
 - `service_connectivity.go`: `trpcUpstream` reports `not-configured` instead of `unreachable`
 
-- `start.sh`: Go kernel port 4300→7778, removed TS control plane launch step
+- `start.sh`: Go kernel port 4300â†’7778, removed TS control plane launch step
 
 - `docs/ARCHITECTURE.md`: rewritten to reflect current Go-kernel-only architecture
 
@@ -2385,15 +2405,15 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Fixed
 
-- Dead TypeScript bridge code removed — `callUpstreamJSON` returns immediately unless `HYPERNEXUS_TRPC_UPSTREAM` is set
+- Dead TypeScript bridge code removed â€” `callUpstreamJSON` returns immediately unless `HYPERNEXUS_TRPC_UPSTREAM` is set
 
 - `links_backlog` schema: added missing `researched_at` and `raw_payload` columns, aligned column types with queries
 
-- `links_backlog` DB path: `catalog.db` → `hypernexus.db` (matches test seed and production `localHyperNexusDBPath()`)
+- `links_backlog` DB path: `catalog.db` â†’ `hypernexus.db` (matches test seed and production `localHyperNexusDBPath()`)
 
 - MCP server list: merge JSONC-created servers with DB results (create/list storage mismatch)
 
-- System overview: `health.tnKernel` → `health.goSidecar`, removed dead `tsCore` health check
+- System overview: `health.tnKernel` â†’ `health.goSidecar`, removed dead `tsCore` health check
 
 - Dashboard build: added missing `db` export with schema generic
 
@@ -2401,7 +2421,7 @@ hardening + honesty + supervision arc; see `HANDOFF.md` for full detail.
 
 ### Changed
 
-- `DefaultServiceDiscovery`: `KernelPort` 4300→7778, `DashboardPort` 3000→7779
+- `DefaultServiceDiscovery`: `KernelPort` 4300â†’7778, `DashboardPort` 3000â†’7779
 
 - `TRPCUpstreamURLs` empty by default (Go kernel is sole control plane)
 
@@ -2449,13 +2469,13 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.93] - 2026-12-04
 
-- Build pipeline is now lock-aware: `apps/web/scripts/build-dashboard.mjs` detects a locked dist dir (a process holding `.next-build/standalone/apps/web` as CWD) and routes around it — fresh `HN_DIST_DIR` build, merge the standalone back into the locked dir (file creation works where delete/rename fail), then static copy + pnpm-sibling graft. `npm run build` self-heals; release gate green.
+- Build pipeline is now lock-aware: `apps/web/scripts/build-dashboard.mjs` detects a locked dist dir (a process holding `.next-build/standalone/apps/web` as CWD) and routes around it â€” fresh `HN_DIST_DIR` build, merge the standalone back into the locked dir (file creation works where delete/rename fail), then static copy + pnpm-sibling graft. `npm run build` self-heals; release gate green.
 
-- Supervisor (`scripts/kernel-watchdog.ps1`): `Start-Dashboard` frees `:7779` before restarting (the wedge-recovery gap behind the hours-long dashboard outage — a fresh-but-wedged process passed the stale age check, failed health, and every restart hit EADDRINUSE) and `Write-Host` output is now captured to `.hypernexus/logs/kernel-watchdog.log` (Start-Transcript fails silently in hidden Windows PowerShell 5.1 sessions).
+- Supervisor (`scripts/kernel-watchdog.ps1`): `Start-Dashboard` frees `:7779` before restarting (the wedge-recovery gap behind the hours-long dashboard outage â€” a fresh-but-wedged process passed the stale age check, failed health, and every restart hit EADDRINUSE) and `Write-Host` output is now captured to `.hypernexus/logs/kernel-watchdog.log` (Start-Transcript fails silently in hidden Windows PowerShell 5.1 sessions).
 
 ## [1.0.92] - 2026-12-04
 
-- Dashboard deploy hardening after the outage postmortem: the Next standalone boot failure (`MODULE_NOT_FOUND: @swc/helpers`) — the output tracer misses next private sibling deps under the pnpm layout — is closed by a graft step in `copy-standalone-static.mjs` (12 entries). `_start_prod.bat` uses a `%~dp0`-relative path and logs node errors to `_dash.err` instead of `nul` (silent failures cost the outage).
+- Dashboard deploy hardening after the outage postmortem: the Next standalone boot failure (`MODULE_NOT_FOUND: @swc/helpers`) â€” the output tracer misses next private sibling deps under the pnpm layout â€” is closed by a graft step in `copy-standalone-static.mjs` (12 entries). `_start_prod.bat` uses a `%~dp0`-relative path and logs node errors to `_dash.err` instead of `nul` (silent failures cost the outage).
 
 - `next.config.js` gains an `HN_DIST_DIR` escape hatch for building around a locked dist dir.
 
@@ -2469,11 +2489,11 @@ All notable changes to this project will be documented in this file.
 
 - A2A kernel contract K1-K6 (per `docs/ai/planning/A2A_EXTENSION_CONSENSUS_2026-12.md`): signed-envelope ingress (Ed25519, replay/forge/clock-skew fail-closed), deliveredVia policy gate (server-side, default-deny + audit), hierarchical observation (canObserve semantics, cross-tenant denied), pairing with mutual fingerprint confirmation, delivery semantics (observed->executed forward-only, stale approvals never execute), least-privilege manifest validation + wake-race fail-closed telemetry. 19/19 A2A tests.
 
-- Cross-implementation conformance proof: `scripts/a2a-conformance.cjs` signs envelopes with the AngelAgent reference implementation and the kernel accepts them (7/7 CLEAN) — the canonical strings are proven byte-identical by Ed25519 acceptance.
+- Cross-implementation conformance proof: `scripts/a2a-conformance.cjs` signs envelopes with the AngelAgent reference implementation and the kernel accepts them (7/7 CLEAN) â€” the canonical strings are proven byte-identical by Ed25519 acceptance.
 
 - Goal-ranked progressive skill disclosure: `GET /api/skills/disclose` with explainable reasons.
 
-- System tray (`go/internal/systray`): window-creation failure is no longer silent under session isolation (logs the cause and remedy), and `POST /api/shutdown` now stops the `:7779` dashboard too (port-based kill — the CIM regex missed watchdog-started bare `node server.js` processes).
+- System tray (`go/internal/systray`): window-creation failure is no longer silent under session isolation (logs the cause and remedy), and `POST /api/shutdown` now stops the `:7779` dashboard too (port-based kill â€” the CIM regex missed watchdog-started bare `node server.js` processes).
 
 ## [1.0.70] - 2026-12-04
 
@@ -2485,13 +2505,13 @@ All notable changes to this project will be documented in this file.
 
 - Protocol sync (protocol/sync-20261113): merged gitlab/main (v1.0.50 dashboard) and github/main (TormentNexus upstream) with intelligent conflict resolution; kernel Go tree kept coherent on gitlab.com/HyperNexusLLC/HyperNexus; VERSION 1.0.50.
 
-- **Deployment**: kernel rebuilt from `go/cmd/tormentnexus` and swapped live by exact PID (18336 → 30676, BelowNormal); `:7778/health` reports v1.0.48.
+- **Deployment**: kernel rebuilt from `go/cmd/tormentnexus` and swapped live by exact PID (18336 â†’ 30676, BelowNormal); `:7778/health` reports v1.0.48.
 
-  - `start.sh`: fixed silent Go kernel build target (`./cmd/hypernexus` → `./cmd/tormentnexus`).
+  - `start.sh`: fixed silent Go kernel build target (`./cmd/hypernexus` â†’ `./cmd/tormentnexus`).
 
-- **Repository synchronization (Session SYNC3)**: re-ran full fetch/branch/submodule audit at v1.0.30 state — no new remote commits; all feature branches still fully contained in `main` (0 unique) except the unrelated-history cloud archive branch and the two `gh-pages` deploy branches (retained untouched). Submodules at upstream tips (`deepseek-harness` fcc0ad4621, `grok-build` 2bdd1d6a, `lumbros.me` 16261e0), no internal feature branches. Root scripts (`start.bat`/`build.bat`) re-validated against ports 7778/7779 + `cmd/tormentnexus`.
+- **Repository synchronization (Session SYNC3)**: re-ran full fetch/branch/submodule audit at v1.0.30 state â€” no new remote commits; all feature branches still fully contained in `main` (0 unique) except the unrelated-history cloud archive branch and the two `gh-pages` deploy branches (retained untouched). Submodules at upstream tips (`deepseek-harness` fcc0ad4621, `grok-build` 2bdd1d6a, `lumbros.me` 16261e0), no internal feature branches. Root scripts (`start.bat`/`build.bat`) re-validated against ports 7778/7779 + `cmd/tormentnexus`.
 
-- **Batch scripts** — `build.bat` and `build-editions.bat` now use correct Go entrypoint (`./cmd/tormentnexus`) and module path (`gitlab.com/HyperNexusLLC/HyperNexus`); `push-to-gitlab.bat` and `commit-and-push.bat` now push to `github`/`gitlab` remotes on `clean-main` branch
+- **Batch scripts** â€” `build.bat` and `build-editions.bat` now use correct Go entrypoint (`./cmd/tormentnexus`) and module path (`gitlab.com/HyperNexusLLC/HyperNexus`); `push-to-gitlab.bat` and `commit-and-push.bat` now push to `github`/`gitlab` remotes on `clean-main` branch
 
 - **Major.Minor.Patch** - Standard semantic versioning
 
@@ -2509,7 +2529,7 @@ All notable changes to this project will be documented in this file.
 5. Create GitLab release
 6. Deploy to production
 7. Announce on social media
-*"The only way to do great work is to love what you do."* — Steve Jobs
+*"The only way to do great work is to love what you do."* â€” Steve Jobs
 
 ## v1.0.2 (2026-08-21)
 
@@ -2599,7 +2619,7 @@ All notable changes to this project will be documented in this file.
 
 - Copied newer v4 extension (53,967 bytes) from workspace to global `~/.pi/agent/extensions/`
 
-- Version bump: 1.0.0-alpha.241 → 1.0.0-alpha.242
+- Version bump: 1.0.0-alpha.241 â†’ 1.0.0-alpha.242
 
 ## [1.0.0-alpha.241] - 2026-07-06
 
@@ -2631,7 +2651,7 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0-alpha.239] - 2026-07-06
 
-- **Memory Maintenance API**: `POST /api/memory/maintenance` — manual trigger for all 5 lifecycle phases
+- **Memory Maintenance API**: `POST /api/memory/maintenance` â€” manual trigger for all 5 lifecycle phases
 
 - **TormentNexus pi extension v4**: RBAC, 6 slash commands, subagent orchestration, keyboard shortcuts, live widget
 
@@ -2649,15 +2669,15 @@ All notable changes to this project will be documented in this file.
 
 - **`/api/memory/project/split` endpoint**: Retroactively split global memories by `project:` tag into per-project .memdb files
 
-- **Config directory rename**: `~/.tormentnexus-go` → `~/.tormentnexus` with auto-migration on startup. New env var `TORMENTNEXUS_CONFIG_DIR` (backward compat with `TORMENTNEXUS_GO_CONFIG_DIR`)
+- **Config directory rename**: `~/.tormentnexus-go` â†’ `~/.tormentnexus` with auto-migration on startup. New env var `TORMENTNEXUS_CONFIG_DIR` (backward compat with `TORMENTNEXUS_GO_CONFIG_DIR`)
 
 - **npm package `tormentnexus`**: Published at `packages/tormentnexus/` for `pi install npm:tormentnexus`
 
 - **codewhale integration**: TormentNexus MCP server via `.codewhale/skills/tormentnexus/SKILL.md` (contact: codewhale)
 
-- **Native tool disabled-by-default bug**: `loadNativeConfig()` returned empty map when `data/native-tools.json` missing, causing `m["tool"] == false` → `isNativeDisabled=true`. Changed to check `explicit && !val`
+- **Native tool disabled-by-default bug**: `loadNativeConfig()` returned empty map when `data/native-tools.json` missing, causing `m["tool"] == false` â†’ `isNativeDisabled=true`. Changed to check `explicit && !val`
 
-- **Spaced repetition dream cycle**: Column name mismatch — dream cycle now correctly creates SM-2 entries
+- **Spaced repetition dream cycle**: Column name mismatch â€” dream cycle now correctly creates SM-2 entries
 
 - **MCP call handler**: Wired `toolsRegistry` into `handleMCPCallTool` so registered tools work via `/api/mcp/tools/call`
 
@@ -2749,7 +2769,7 @@ All notable changes to this project will be documented in this file.
 
 - **Singular Page Unified Dashboard**: Consolidated all features and tools from Page A, B, C, and D into a single, high-density dashboard view, grouped logically into visual sections.
 
-- **Native Unicode System Tray Emoji Icons**: Refactored the Win32 system tray `robot_icon.go` to programmatically render vector Unicode emojis (`🤖` for normal, `🚨` for activity warnings) via GDI drawing context and the Segoe UI Emoji system font, ensuring consistent, high-DPI scaling system icons.
+- **Native Unicode System Tray Emoji Icons**: Refactored the Win32 system tray `robot_icon.go` to programmatically render vector Unicode emojis (`ðŸ¤–` for normal, `ðŸš¨` for activity warnings) via GDI drawing context and the Segoe UI Emoji system font, ensuring consistent, high-DPI scaling system icons.
 
 ## [1.0.0-alpha.213] - 2026-07-01
 
@@ -2829,7 +2849,7 @@ All notable changes to this project will be documented in this file.
 
 - **Phase stats tracking**: Added `fix_compile_ok` / `fix_compile_err` counters to monitor compile-fix pipeline health.
 
-- **Wails Desktop GUI**: Full build chain working — `pnpm build:wails` builds Next.js standalone, extracts static assets to `frontend/dist/`, then `go build ./cmd/tormentnexus-gui` produces `tormentnexus-gui.exe` (18MB).
+- **Wails Desktop GUI**: Full build chain working â€” `pnpm build:wails` builds Next.js standalone, extracts static assets to `frontend/dist/`, then `go build ./cmd/tormentnexus-gui` produces `tormentnexus-gui.exe` (18MB).
 
 - **3 new dashboard pages**: P2P Fleet-Wise Mesh (`/dashboard/mesh`), L3 Cold Archive (`/dashboard/cold-archive`), Enterprise Security (`/dashboard/enterprise`).
 
@@ -2837,17 +2857,17 @@ All notable changes to this project will be documented in this file.
 
 - **`.gitignore` wildcard**: `.next-build*` covers all stale build artifact directories.
 
-- **`start.bat`**: Dashboard port updated from 3000 → 7779, health check URLs corrected.
+- **`start.bat`**: Dashboard port updated from 3000 â†’ 7779, health check URLs corrected.
 
 - **`package.json`**: `type: module` for ESM support; `build:wails` script simplified.
 
 ## [1.0.0-alpha.194] - 2026-06-30
 
-- **start.bat**: Dashboard port updated from 3000 → 7779, Go sidecar health check port verified
+- **start.bat**: Dashboard port updated from 3000 â†’ 7779, Go sidecar health check port verified
 
 - **VERSION**: Bumped to alpha.194
 
-- **Executive Protocol R6**: Full repo sync completed — fetched all remotes, updated maestro submodule, reconciled 298 task branches (all empty/stale, no unique work lost), inspected backup HyperNexus fork (no functional merge needed), updated build scripts
+- **Executive Protocol R6**: Full repo sync completed â€” fetched all remotes, updated maestro submodule, reconciled 298 task branches (all empty/stale, no unique work lost), inspected backup HyperNexus fork (no functional merge needed), updated build scripts
 
 ## [1.0.0-alpha.193] - 2026-06-30
 
@@ -3167,7 +3187,7 @@ All notable changes to this project will be documented in this file.
 
 - **`swarm_*.out` and `*.pid`** added to `.gitignore`
 
-- **Session import automation script**: `scripts/import_sessions.py` — scans and imports candidate sessions via Go sidecar bridge
+- **Session import automation script**: `scripts/import_sessions.py` â€” scans and imports candidate sessions via Go sidecar bridge
 
 - **77 new Go tool stubs**: Swarm-generated MCP server wrappers in `go/internal/tools/`
 
@@ -3177,7 +3197,7 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0-alpha.133] - 2026-06-18
 
-- **77 new swarm-generated Go tool stubs**: Staged and committed across `go/internal/tools/` — includes actiongate, americaslawgraph, apollouniversalmcpserver, and 74 more.
+- **77 new swarm-generated Go tool stubs**: Staged and committed across `go/internal/tools/` â€” includes actiongate, americaslawgraph, apollouniversalmcpserver, and 74 more.
 
 - **Swarm artifact cleanup**: Removed stale `.out` and `.pid` files (swarm_forever, swarm_v8, swarm_norepair, etc.)
 
@@ -3195,7 +3215,7 @@ All notable changes to this project will be documented in this file.
 
 - **Comprehensive README.md Rewrite**: Expanded from 82 lines to 657 lines (~34KB) covering full architecture, capabilities, monorepo structure, Go sidecar, dashboard, MCP ecosystem, memory model, swarm, and API surface.
 
-  - New title: `TormentNexus: The Cognitive Kernel — Universal AI Control Plane for Multi-Agent Workflows, MCP Tools & Context-Aware Memory`
+  - New title: `TormentNexus: The Cognitive Kernel â€” Universal AI Control Plane for Multi-Agent Workflows, MCP Tools & Context-Aware Memory`
 
 - **Branch Reconciliation**: Intelligently merged `jules/baseline-128-hardened` into `main`, fast-forwarded `assimilation-pipeline` and `assimilation-final` to merged tip.
 
@@ -3211,11 +3231,11 @@ All notable changes to this project will be documented in this file.
 
 - **Orchestration Framework**: Added `go/internal/tools/orchestration.go` for multi-agent coordination.
 
-- **sync_catalog_to_assimilation.py**: Cross-references catalog.db → assimilation_state.db, adding 3,269 missing MCP server entries as pending tasks.
+- **sync_catalog_to_assimilation.py**: Cross-references catalog.db â†’ assimilation_state.db, adding 3,269 missing MCP server entries as pending tasks.
 
 - 7 new swarm-generated Go tool implementations: agestra, codeloop, larkx, oxis_dev_tessra, unitsvc_cc_helper, xquik_tweetclaw, yahoo_finance2.
 
-- Assimilation DB expanded from 10,981 → 14,250 rows (3,270 pending for swarm).
+- Assimilation DB expanded from 10,981 â†’ 14,250 rows (3,270 pending for swarm).
 
 ## [1.0.0-alpha.131] - 2026-06-16
 
@@ -3231,7 +3251,7 @@ All notable changes to this project will be documented in this file.
 
 - Removed 2,268 lines of obsolete/broken tool files and manifests
 
-- Assimilation state: failed entries reduced from 146→30
+- Assimilation state: failed entries reduced from 146â†’30
 
 - Go sidecar PID excluded from git tracking
 
@@ -3326,7 +3346,7 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0-alpha.125] - 2026-06-06
 
-- **Track B2 — SQLite Skill Registry relational duplicate linkage**:
+- **Track B2 â€” SQLite Skill Registry relational duplicate linkage**:
 
   - Implemented 90% Jaccard word-similarity threshold inside `skill_registry.go` HandleSkillStore.
   - Linked near-duplicate skills (similarity 70-89%) to their canonical entry using `canonical_id`.
@@ -3339,22 +3359,22 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0-alpha.120] - 2026-06-05
 
-- **Mass MCP Server Assimilation — 12 Servers Native Go Reimplementation**:
+- **Mass MCP Server Assimilation â€” 12 Servers Native Go Reimplementation**:
 
   - **Firecrawl** (`firecrawl-mcp`): Registered existing `firecrawl.go` handler (scrape + crawl operations via Firecrawl API).
-  - **Exa Search** (`exa` SSE): Native Go `exa.go` — `exa_search`, `exa_find_similar`, `exa_get_contents` using Exa REST API; replaces SSE connection.
-  - **arXiv** (`arxiv-mcp-server`): Native Go `arxiv.go` — `arxiv_search`, `arxiv_get_paper`, `arxiv_list_recent` using public arXiv Atom/XML API; no key required.
-  - **Semantic Scholar** (`paper_search_server`): Native Go `semantic_scholar.go` — `paper_search`, `paper_details`, `paper_citations` using S2 Academic Graph API.
-  - **mem0 Memory** (`@mem0/mcp-server`): Native Go `mem0.go` — `mem0_add_memory`, `mem0_search_memory`, `mem0_get_memories`, `mem0_delete_memory`, `mem0_update_memory`.
-  - **Alpaca Markets** (`alpaca-mcp-server`): Native Go `alpaca.go` — 7 tools: account, positions, orders, place/cancel orders, historical bars, latest quote.
-  - **Alpha Vantage** (`av-mcp`): Native Go `alpha_vantage.go` — `av_quote`, `av_time_series`, `av_forex_rate`, `av_crypto_rate`, `av_symbol_search`, `av_economic_indicator`.
-  - **Hugging Face Hub** (`huggingface` SSE): Native Go `huggingface.go` — `hf_search_models`, `hf_get_model`, `hf_search_datasets`, `hf_text_generation`, `hf_classify_text`, `hf_embeddings`, `hf_search_spaces`.
-  - **Semgrep Security** (`semgrep` + `semgrepstream`): Native Go `semgrep.go` — `semgrep_scan` (local binary), `semgrep_cloud_scan`, `semgrep_search_rules`; replaces both STDIO and SSE entries.
-  - **Octagon Intelligence** (`octagon` + `octagon-deep-research`): Native Go `octagon.go` — `octagon_research`, `octagon_company_search`, `octagon_financials`, `octagon_news`; replaces both npx entries.
-  - **Browser Automation** (playwright, browser-use, browsermcp, puppeteer, browserbase): Native Go `playwright_browser.go` — `browser_navigate`, `browser_screenshot`, `browser_get_html`, `browser_evaluate`, `browser_click`, `browser_fill_form`; unified interface replacing 5+ separate MCP entries.
-  - **ChromaDB Vector Store** (`chroma-mcp`): Native Go `chroma.go` — `chroma_list_collections`, `chroma_create_collection`, `chroma_add_documents`, `chroma_query`, `chroma_delete_collection`, `chroma_get_documents`.
-  - **Basic Memory** (`basic-memory`): Native Go `basic_memory.go` — `basic_memory_write`, `basic_memory_read`, `basic_memory_search`, `basic_memory_list`, `basic_memory_delete`; local markdown-based memory store.
-  - **MindsDB** (`mindsdb` SSE): Native Go `mindsdb.go` — `mindsdb_query`, `mindsdb_list_models`, `mindsdb_predict`; replaces SSE connection to local MindsDB instance.
+  - **Exa Search** (`exa` SSE): Native Go `exa.go` â€” `exa_search`, `exa_find_similar`, `exa_get_contents` using Exa REST API; replaces SSE connection.
+  - **arXiv** (`arxiv-mcp-server`): Native Go `arxiv.go` â€” `arxiv_search`, `arxiv_get_paper`, `arxiv_list_recent` using public arXiv Atom/XML API; no key required.
+  - **Semantic Scholar** (`paper_search_server`): Native Go `semantic_scholar.go` â€” `paper_search`, `paper_details`, `paper_citations` using S2 Academic Graph API.
+  - **mem0 Memory** (`@mem0/mcp-server`): Native Go `mem0.go` â€” `mem0_add_memory`, `mem0_search_memory`, `mem0_get_memories`, `mem0_delete_memory`, `mem0_update_memory`.
+  - **Alpaca Markets** (`alpaca-mcp-server`): Native Go `alpaca.go` â€” 7 tools: account, positions, orders, place/cancel orders, historical bars, latest quote.
+  - **Alpha Vantage** (`av-mcp`): Native Go `alpha_vantage.go` â€” `av_quote`, `av_time_series`, `av_forex_rate`, `av_crypto_rate`, `av_symbol_search`, `av_economic_indicator`.
+  - **Hugging Face Hub** (`huggingface` SSE): Native Go `huggingface.go` â€” `hf_search_models`, `hf_get_model`, `hf_search_datasets`, `hf_text_generation`, `hf_classify_text`, `hf_embeddings`, `hf_search_spaces`.
+  - **Semgrep Security** (`semgrep` + `semgrepstream`): Native Go `semgrep.go` â€” `semgrep_scan` (local binary), `semgrep_cloud_scan`, `semgrep_search_rules`; replaces both STDIO and SSE entries.
+  - **Octagon Intelligence** (`octagon` + `octagon-deep-research`): Native Go `octagon.go` â€” `octagon_research`, `octagon_company_search`, `octagon_financials`, `octagon_news`; replaces both npx entries.
+  - **Browser Automation** (playwright, browser-use, browsermcp, puppeteer, browserbase): Native Go `playwright_browser.go` â€” `browser_navigate`, `browser_screenshot`, `browser_get_html`, `browser_evaluate`, `browser_click`, `browser_fill_form`; unified interface replacing 5+ separate MCP entries.
+  - **ChromaDB Vector Store** (`chroma-mcp`): Native Go `chroma.go` â€” `chroma_list_collections`, `chroma_create_collection`, `chroma_add_documents`, `chroma_query`, `chroma_delete_collection`, `chroma_get_documents`.
+  - **Basic Memory** (`basic-memory`): Native Go `basic_memory.go` â€” `basic_memory_write`, `basic_memory_read`, `basic_memory_search`, `basic_memory_list`, `basic_memory_delete`; local markdown-based memory store.
+  - **MindsDB** (`mindsdb` SSE): Native Go `mindsdb.go` â€” `mindsdb_query`, `mindsdb_list_models`, `mindsdb_predict`; replaces SSE connection to local MindsDB instance.
   - Added comprehensive `assimilated_test.go` test suite covering all 15 new implementations.
   - Registered all 70+ new tool handlers in `registry.go`.
   - Verified clean build and all existing 20 tests continue to pass.
@@ -3396,7 +3416,7 @@ All notable changes to this project will be documented in this file.
 
 ## [1.0.0-alpha.115] - 2026-06-05
 
-- **Phase 113 — Predictive Conversational Tool Injection**:
+- **Phase 113 â€” Predictive Conversational Tool Injection**:
 
   - Implemented Go-native `ConversationalPredictor` and three REST API endpoints (`/api/mcp/tools/predict-conversational`, `/api/mcp/conversation/append`, `/api/mcp/conversation/window`) for low-latency local model-based tool predictions.
   - Linked TypeScript `appendConversationTurn` to automatically sync conversation turns to the Go sidecar via background POST requests.
@@ -3604,7 +3624,7 @@ All notable changes to this project will be documented in this file.
 - **Verified Tool Expansion**:
 
   - Successfully verified, validated, and registered new high-value MCP servers, scaling the production registry to **226 verified servers** and **2,557 tools** inside `tormentnexus.db`.
-  - Registered new servers include `"America's Law Graph"` (14 tools), `"Data Converter"` (3 tools), `"ActionGate"` (6 tools), `"AsterPay — EUR API"` (19 tools), `"SafeAgent Token Safety"` (57 tools), `"CrabbitMQ"` (6 tools), `"czech-vat-mcp"` (4 tools), `"Compress.new"` (1 tool), `"aidroid"` (3 tools), `"mansa"` (14 tools), `"sg-regulatory-data-mcp"` (7 tools), `"subconscious-unlock"` (1 tool), `"Vivid MCP"` (1 tool), `"md2card-mcp-server"` (1 tool), `"odoo-mcp-server"` (1 tool), `"discord-mcp"` (19 tools), and `"firebase-mcp"` (5 tools).
+  - Registered new servers include `"America's Law Graph"` (14 tools), `"Data Converter"` (3 tools), `"ActionGate"` (6 tools), `"AsterPay â€” EUR API"` (19 tools), `"SafeAgent Token Safety"` (57 tools), `"CrabbitMQ"` (6 tools), `"czech-vat-mcp"` (4 tools), `"Compress.new"` (1 tool), `"aidroid"` (3 tools), `"mansa"` (14 tools), `"sg-regulatory-data-mcp"` (7 tools), `"subconscious-unlock"` (1 tool), `"Vivid MCP"` (1 tool), `"md2card-mcp-server"` (1 tool), `"odoo-mcp-server"` (1 tool), `"discord-mcp"` (19 tools), and `"firebase-mcp"` (5 tools).
   - Trapped and handled 20+ configuration, authentication timeouts, and NPM 404 outages gracefully during the automated bulk run.
 
 - **Monorepo Version Release Sync**:
@@ -3741,7 +3761,7 @@ All notable changes to this project will be documented in this file.
 
 - Removed legacy TS synchronization scripts for VSCode and Cursor.
 
-## [1.0.0-alpha.131] — 2026-06-16
+## [1.0.0-alpha.131] â€” 2026-06-16
 
 - Session re-ingestion pipeline via `/api/sessions/imported/scan`
 
@@ -3764,4 +3784,5 @@ All notable changes to this project will be documented in this file.
 - Phase 5 (links-backlog) blocked: bobbybookmarks.com DNS failure
 
 - Phase 7 (session import) pending: 49 valid candidates discovered
+
 
