@@ -4,6 +4,13 @@
 # MEMORY.md — Multi-Agent Observations
 
 ## Critical Architecture Lessons
+### Dual service supervisors will race unless ownership is explicit (2026-12-10)
+
+- **Two keep-alives for the same ports WILL collide.** `kernel-watchdog.ps1` (elevated, 30s) and `bin/hn-supervisor.ps1` (Limited, 2-min) both revived :7778/:7779. Observed 2026-12-09 20:47-21:03: supervisor launched **`dev.mjs`** on :7779 while the watchdog launched **`_start_prod.bat`**, and both raced the kernel restart window (4× "DOWN - reviving" vs "Max failures reached" / "failed to bind"). One owner per surface; the fallback must copy the owner's start recipe byte-for-byte or it will invent a second product on the same port.
+- **A Limited caller cannot read an elevated process `CommandLine`.** The watchdog PID was visible with an empty CommandLine, so a process-name ownership probe returned false and the fallback tried to "re-arm" a healthy owner. Portable signals only: Task Scheduler state + log freshness + TCP-bound ports.
+- **A quiet loop looks dead if it never heartbeats.** Hours of healthy silence in the watchdog log tempted the fallback to act. Add an interval-based heartbeat (not wall-clock minute 0 — a drifting 30s loop misses or double-fires).
+- **`Start-ScheduledTask` of a `RunLevel Highest` task from a Limited shell is not a reliable re-arm** (LastTaskResult `2147946720` / task-not-running). The elevated recipe lives in HANDOFF; do not assume the fallback can restart the owner.
+
 ### Dashboard surface counts, poisoned .next cache, fetch() error blindness (2026-12-09, v1.4.0)
 
 - **Derive UI surface counts from rendered views and redirect targets, never from the file tree or href strings.** Counting `page.tsx` files claimed "87 dashboard pages, 37 orphaned routes". Both wrong: 71 of 87 are 11-line client shims (`return null` + `router.replace()`), leaving **~16 real UIs behind 3 tab clusters** (`?tab=page-a` admin/ops, `page-b` tooling, `page-c` memory/knowledge). Searching `src/` for `href="/dashboard/…"` reported 37 orphans that were deliberate deep-link aliases reached by *routing*. Route manifests overstate; they are a starting point, never a finding.
