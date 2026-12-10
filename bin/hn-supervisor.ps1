@@ -75,12 +75,27 @@ function Start-Dashboard {
 if (-not (Test-Port $KernelPort)) { Start-Kernel } 
 if (-not (Test-Port $DashPort))   { Start-Dashboard }
 
+function Get-HttpMs([string]$Url) {
+    # Latency SAMPLE only (telemetry), never a revive gate: on this machine a
+    # cold Next.js compile legitimately takes 60-90s of silence on a bound
+    # socket (2026-12-09: two instances looked 'wedged' and were then probed
+    # at 200 in 2.9s once the compile finished). TCP-bound = alive is the
+    # correct revive gate; HTTP latency is logged so slow compiles are
+    # visible instead of mysterious. 15s cap keeps the task tick bounded.
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    try { Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 15 | Out-Null } catch {}
+    $sw.Stop()
+    return [int]$sw.ElapsedMilliseconds
+}
+
 # Quiet when healthy (a log line per 2-minute tick would drown the file).
 if ((Test-Port $KernelPort) -and (Test-Port $DashPort)) {
     # Heartbeat at most once per hour so the log proves the loop is alive.
     $last = Get-Content $LogFile -Tail 200 -ErrorAction SilentlyContinue |
         Select-String 'HEARTBEAT' | Select-Object -Last 1
     if (-not $last -or $last.Line.Substring(1, 13) -lt (Get-Date).AddHours(-1).ToString('yyyy-MM-dd HH')) {
-        Write-Log "HEARTBEAT kernel=up dashboard=up"
+        $kms = Get-HttpMs 'http://127.0.0.1:7778/health'
+        $dms = Get-HttpMs 'http://127.0.0.1:7779/dashboard'
+        Write-Log ("HEARTBEAT kernel=up dashboard=up http-k={0:n0}ms http-d={1:n0}ms" -f $kms, $dms)
     }
 }
