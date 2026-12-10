@@ -5,6 +5,30 @@ All notable changes to HyperNexus will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.120] - 2026-12-10
+
+### Fixed
+- **MCP working-set reads return 200 empty fallback instead of 503.**
+  `handleMCPWorkingSet`, `handleMCPWorkingSetEvictions`, and
+  `handleMCPClearWorkingSetEvictions` in `go/internal/httpapi/server.go`
+  now match the `handleMCPTraffic` / `workflow.listExecutions` contract:
+  when the TS tRPC upstream is down, a polled read or safe no-op clear
+  returns `200` + `success:true` + `bridge.fallback` + an empty fallback
+  payload (truthful degraded state) instead of `503`.
+  Load/unload mutations that cannot no-op still return `503`.
+  Root cause of Inspector "working set dead": `use-mcp-http.ts`
+  `fetchKernelJSON` discards non-OK bodies (`if (!res.ok) return null`),
+  so the usable empty body was thrown away and the UI hard-failed.
+  The validating test `TestMCPEmptyStateRoutesFallBackLocally` was skipped;
+  it is now live and asserts 200 + `success:true`.
+  Verified live after kernel swap: `GET /api/mcp/working-set` → 200
+  `"fallback":"go-local-mcp"` + empty `tools:[]` with `degraded` marker.
+
+### Known issues (pre-existing, not introduced here)
+- `TestColdArchiveSharedHandleAndSessionBootstrapWriteCoherence` fails in
+  the full `internal/httpapi` suite (bootstrap write-coherence assertion);
+  unrelated to this change. Targeted MCP fallback tests pass.
+
 ## [1.0.119] - 2026-12-10
 
 ### Changed

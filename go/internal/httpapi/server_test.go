@@ -1145,8 +1145,14 @@ func TestMemoryAgentStatsFallsBackToPersistedState(t *testing.T) {
 	}
 }
 
+// TestMCPEmptyStateRoutesFallBackLocally locks the 2026-12-10 contract:
+// polled MCP read routes (and safe no-op clears) answer 200 + success:true
+// with an honest local empty fallback when the TypeScript upstream is dead.
+// A 503 here is discarded by fetchKernelJSON (`if (!res.ok) return null`),
+// so the empty body never reached the Inspector working-set panel. Mutations
+// that cannot no-op (load/unload) keep 503 — see
+// TestMCPLoadAndUnloadToolReturnExplicitUnavailableFallback.
 func TestMCPEmptyStateRoutesFallBackLocally(t *testing.T) {
-	t.Skip("Skipping empty state route validation")
 	skipIfServerRunning(t)
 	t.Setenv("HYPERNEXUS_TRPC_UPSTREAM", "http://127.0.0.1:1/trpc")
 	cfg := config.Default()
@@ -1162,8 +1168,8 @@ func TestMCPEmptyStateRoutesFallBackLocally(t *testing.T) {
 		containsAny []string
 	}{
 		{path: "/api/mcp/traffic", method: http.MethodGet, containsAny: []string{`"fallback":"go-local-mcp"`, `using local empty MCP traffic history`}},
-		{path: "/api/mcp/tool-selection-telemetry", method: http.MethodGet, containsAny: []string{`"fallback":"go-local-mcp"`, `using local empty tool-selection telemetry`}},
-		{path: "/api/mcp/tool-selection-telemetry/clear", method: http.MethodPost, containsAny: []string{`"ok":true`, `clearing local empty tool-selection telemetry`}},
+		{path: "/api/mcp/tool-selection-telemetry", method: http.MethodGet, containsAny: []string{`"fallback":"go-local-mcp"`, `using local tool-selection telemetry store`}},
+		{path: "/api/mcp/tool-selection-telemetry/clear", method: http.MethodPost, containsAny: []string{`"ok":true`, `cleared local tool-selection telemetry`}},
 		{path: "/api/mcp/working-set", method: http.MethodGet, containsAny: []string{`"maxLoadedTools":0`, `using local empty MCP working set`}},
 		{path: "/api/mcp/working-set/evictions", method: http.MethodGet, containsAny: []string{`"fallback":"go-local-mcp"`, `using local empty MCP eviction history`}},
 		{path: "/api/mcp/working-set/evictions/clear", method: http.MethodPost, containsAny: []string{`already empty`, `clearing local empty MCP eviction history`}},
@@ -1172,20 +1178,11 @@ func TestMCPEmptyStateRoutesFallBackLocally(t *testing.T) {
 	for _, tc := range cases {
 		recorder := httptest.NewRecorder()
 		server.Handler().ServeHTTP(recorder, httptest.NewRequest(tc.method, tc.path, nil))
-		expectedStatus := http.StatusOK
-		if tc.path == "/api/mcp/traffic" ||
-			tc.path == "/api/mcp/tool-selection-telemetry" ||
-			tc.path == "/api/mcp/tool-selection-telemetry/clear" ||
-			tc.path == "/api/mcp/working-set" ||
-			tc.path == "/api/mcp/working-set/evictions" ||
-			tc.path == "/api/mcp/working-set/evictions/clear" {
-			expectedStatus = http.StatusServiceUnavailable
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("%s %s: expected 200 degraded fallback, got %d body=%s", tc.method, tc.path, recorder.Code, recorder.Body.String())
 		}
-		if recorder.Code != expectedStatus {
-			t.Fatalf("%s %s: expected %d, got %d", tc.method, tc.path, expectedStatus, recorder.Code)
-		}
-		if expectedStatus == http.StatusServiceUnavailable && !strings.Contains(recorder.Body.String(), `"success":false`) {
-			t.Fatalf("%s %s: expected explicit unavailable payload, got %s", tc.method, tc.path, recorder.Body.String())
+		if !strings.Contains(recorder.Body.String(), `"success":true`) {
+			t.Fatalf("%s %s: expected success:true fallback payload, got %s", tc.method, tc.path, recorder.Body.String())
 		}
 		matched := false
 		for _, expected := range tc.containsAny {

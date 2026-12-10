@@ -1,3 +1,54 @@
+# Session handoff — MCP working-set 503 fix v1.0.120 (2026-12-10)
+
+## Done
+
+- **T6 complete: `/api/mcp/working-set` 503 fixed and deployed.**
+  - **Root cause:** `use-mcp-http.ts` `fetchKernelJSON` does
+    `if (!res.ok) return null`. Kernel `handleMCPWorkingSet` returned
+    **503** with a usable empty body when the TS tRPC upstream was down;
+    the client discarded the body. Inspector showed a hard failure /
+    tRPC-fallback banner. Route catalog already promised "local empty-state
+    fallback"; `handleMCPTraffic` and `workflow.listExecutions` already
+    returned 200 for the same situation. Working-set never got that fix.
+  - **Contract now:** polled MCP **read** routes + safe no-op clears →
+    `200` + `success:true` + empty fallback + `bridge.fallback`/`degraded`.
+    Mutations that cannot no-op (load/unload) keep `503`
+    (`TestMCPLoadAndUnloadToolReturnExplicitUnavailableFallback` still
+    passes).
+  - **Test:** `TestMCPEmptyStateRoutesFallBackLocally` un-skipped; asserts
+    200 + `success:true` + local telemetry store message.
+  - **Deployed live** (elevated kernel PID 31288, `bin/hypernexus.exe`
+    55,621,120 bytes from `bin/hypernexus-kernel.exe` build 15:46).
+    Verified: `/health` 200; `GET /api/mcp/working-set` →
+    `"fallback":"go-local-mcp"` + `tools:[]` + `degraded` marker.
+  - Targeted Go tests green. Full `internal/httpapi` suite has one
+    pre-existing unrelated fail
+    (`TestColdArchiveSharedHandleAndSessionBootstrapWriteCoherence`).
+
+## Deploy recipe used (elevated kernel)
+
+`Stop-ScheduledTask HyperNexus-KernelWatchdog` → `POST /api/shutdown` →
+wait `:7778` free → `Copy-Item bin\hypernexus-kernel.exe bin\hypernexus.exe`
+(keep `hypernexus.exe.bak-*`) → start detached
+(`cmd /c start "" /belownormal "...\bin\hypernexus.exe" serve`) →
+`Start-ScheduledTask HyperNexus-KernelWatchdog`.
+Note: PowerShell `Start-Process -ArgumentList` rejects empty-string args
+(the `start` window title); pass the whole `cmd` line as one string.
+`/api/shutdown` works even on elevated kernels. Do **not** `Stop-Process`
+every `hypernexus` by name — many children are live MCP/stdio clients.
+
+## Next (priority order)
+
+1. **CDP re-smoke Inspector** working-set panel (should show empty-but-valid
+   set, no hard-fail banner).
+2. **Tier-3 warm slice:** `toArray()` audit at remaining envelope sites;
+   scan `mcp/page.tsx` giant switch for extract candidates.
+3. **Owner-gated (do not unilaterally):** Muse.ai login + dual-agent sweep,
+   deploy-timer console sequence, credential/SSE token rotation + prod
+   redeploy, Stripe $1 → Mercury payout, GitLab storage quota.
+
+---
+
 # Session handoff — Inspector twin refactor v1.0.119 (2026-12-10)
 
 ## Done

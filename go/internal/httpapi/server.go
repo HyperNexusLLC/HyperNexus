@@ -4773,9 +4773,16 @@ func (s *Server) handleMCPWorkingSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"success": false,
-		"error":   "MCP working set is unavailable: upstream MCP router is unavailable and no local working set manager is initialized.",
+	// Degraded-but-usable (2026-12-10): this route is polled every few seconds
+	// by the Inspector working-set panel. A 503 here is discarded by
+	// fetchKernelJSON (`if (!res.ok) return null`), so the empty fallback body
+	// never reached the UI and the panel showed a hard failure instead of a
+	// truthful empty set. Match handleMCPTraffic / workflow.listExecutions:
+	// 200 + empty data + bridge.fallback, and say the set is empty rather than
+	// inventing tools. Mutations that cannot no-op (load/unload) keep 503.
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success":  true,
+		"degraded": "no local MCP working set manager and the upstream MCP router is unavailable — showing a truthful empty working set, not a failure",
 		"data": map[string]any{
 			"limits": map[string]any{
 				"maxLoadedTools":          0,
@@ -4807,10 +4814,10 @@ func (s *Server) handleMCPWorkingSetEvictions(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"success": false,
-		"error":   "MCP eviction history is unavailable: upstream MCP router is unavailable and no local eviction history is persisted.",
-		"data":    []map[string]any{},
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success":  true,
+		"degraded": "no local MCP eviction history is persisted and the upstream MCP router is unavailable — showing a truthful empty history, not a failure",
+		"data":     []map[string]any{},
 		"bridge": map[string]any{
 			"fallback":  "go-local-mcp",
 			"procedure": "mcp.getWorkingSetEvictionHistory",
@@ -4834,9 +4841,11 @@ func (s *Server) handleMCPClearWorkingSetEvictions(w http.ResponseWriter, r *htt
 		return
 	}
 
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"success": false,
-		"error":   "MCP eviction history clearing is unavailable: upstream MCP router is unavailable and no local eviction history exists.",
+	// Safe no-op (2026-12-10): clearing already-empty history is a success,
+	// not an outage. 503 here made the dashboard treat a no-op as a failure.
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success":  true,
+		"degraded": "upstream MCP router is unavailable and no local eviction history exists — nothing to clear",
 		"data": map[string]any{
 			"ok":      true,
 			"message": "MCP server unavailable; eviction history already empty.",
