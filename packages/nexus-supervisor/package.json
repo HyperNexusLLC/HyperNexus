@@ -1,6 +1,6 @@
 {
   "name": "@hypernexus/supervisor",
-  "version": "1.0.116",
+  "version": "1.0.117",
   "description": "HyperNexus Supervisor - Watchdog and Automation Agent",
   "type": "module",
   "main": "dist/index.js",

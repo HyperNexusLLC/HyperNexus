@@ -5,6 +5,90 @@ All notable changes to HyperNexus will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.117] - 2026-12-09
+
+### Fixed
+- **Kernel death-loop root cause: boot-time nil-deref panic (the "kernel keeps
+  dying" bug).** `kernel-crash.log` captured `panic: invalid memory address or
+  nil pointer dereference` in `NewGossipStoreAdapter`
+  (`go/internal/memorystore/gossip_store_adapter.go`) from `httpapi.New` at
+  boot. Chain: `NewVectorStore`'s error was discarded (`memoryVS, _ :=`) so a
+  transient `memory.db` open failure (SQLite lock contention from stale/zombie
+  instances) left the store nil; the `Warm()` path guarded nil but the gossip
+  block did not, so the constructor derefed `vs.db` and panicked BEFORE the
+  kernel could bind :7778 — revive, panic, repeat while contention lasted.
+  Now: the store-open error is logged (never discarded), gossip setup is gated
+  on a nil store (degraded mode prints `[Gossip] skipped: ... running
+  degraded`), `NewGossipStoreAdapter(nil)` returns nil instead of panicking
+  (defense in depth), and `TestNewGossipStoreAdapterNilStore` locks the
+  regression. Deployed and verified `health:200` on the rebuilt binary.
+- **Tool catalog showed "No Tools Found / try adjusting your search" when the
+  query failed.** A failed `tools.list` silently rendered the empty state.
+  Added a real error state (`role=alert`, plain-language cause, Retry button),
+  flattened the ternary chain (`noNestedTernary`), typed the sync button.
+- **`promoteColdMemory` silently swallowed failed promotes.** `fetch()` only
+  rejects on network failure, so an HTTP 500 still dropped the cold-archive row
+  as if the promote had succeeded. Now checks `res.ok` and keeps the row visible
+  on failure. Three sibling empty `catch {}` blocks (cold-archive search, count,
+  session folder scan) no longer hide errors either.
+- **Zero-ambiguity affordances (Directive 3A).** Disabled controls now explain
+  *why* they are disabled and *how to enable* them instead of just greying out.
+  Shared `Button` gained a `disabledReason` prop (hover tooltip **and** `sr-only`
+  text, since a tooltip alone is invisible to screen readers). Also replaced
+  `disabled:pointer-events-none` with `disabled:pointer-events-auto` — the stock
+  shadcn value blocks the very hover that would show the reason. Native
+  `disabled` still prevents click and keyboard activation.
+- **Poisoned `.next` dev cache.** `.next` held Jul 19 artifacts mixed with Dec 9
+  and no `BUILD_ID`; a mass recompile produced 352× HTTP 500 on
+  `/_next/static/chunks/*.css`. Moved aside non-destructively to
+  `.next-stale-20261209-210905`. Route-load audit went 52/51 → 100/3, P0 352 → 0.
+
+### Changed
+- **Merged 65 duplicate redirect shims into one `RouteAlias`.** 65 dashboard
+  `page.tsx` files were byte-identical 11-line client shims (`return null` +
+  `router.replace`). Behaviour-preserving: every alias verified to return the
+  same 307/200 target as before. Six files deliberately left alone —
+  `council`/`director`/`squads` (16-line variants), `knowledge` (20-line), and
+  the two real pages (`mcp` 2388 lines, `swarm` 1106 lines).
+
+### Removed
+- **`apps/web/src/components/Sidebar.tsx`** — 33.7 KB, never imported anywhere.
+  Content preserved at `archive/dead-code-2026-02-08/dead-code/apps-web/Sidebar.tsx`
+  (1,147 lines). Measured cyclomatic complexity 120 with 118 outgoing calls.
+
+### Added
+- **Service supervision (`bin/hn-supervisor.ps1` + scheduled task
+  `HyperNexus-Supervisor`).** The "dashboard/kernel keep dying and stay dead"
+  class was structural: bare `Start-Process` restarts (unreliable from
+  transient contexts), zero scheduled tasks, mixed launch contexts with
+  different lifetimes, and nothing reviving after crashes or binary swaps
+  (a ~5h kernel gap was observed). The supervisor ticks every 2 minutes:
+  TCP-connect health gate on 7778/7779, detached `cmd /c start` revival that
+  survives the launcher's exit, idempotent, never kills a healthy listener,
+  hourly heartbeat with HTTP latency samples (telemetry only — a cold Next.js
+  compile legitimately silences a bound socket for 60–90s on this box, so
+  TCP-bound = alive is the correct revive gate). `restart-kernel.ps1` step 4
+  now uses the same detached recipe.
+- **`apps/web/src/lib/shape-safe.test.ts` (11 tests) + typed guard overload
+  for `toArray()`.** Locks the `x ?? []` / `es.map is not a function`
+  envelope-crash class (three views crashed on it this session, including the
+  exact payload that blanked `brain/view`) across every kernel-era envelope
+  shape, and encodes the narrow-at-state-boundaries rule (a bare cast compiles
+  but crashes render).
+- **`docs/e2e/LOCAL-AUDIT-2026-12-09.md`** — route-sweep re-baseline (103
+  routes, 89 PASS / 14 WARN / 0 FAIL) with every WARN triaged to benign
+  (navigation-abort fetches, one Windows `ERR_NO_BUFFER_SPACE` transient, one
+  transient skills-summary 502 that re-probes healthy with graceful bridge
+  fallback, 7 public routes whose title column was sweep capture noise).
+
+### Notes
+- **Elevated-kernel deploy recipe** (documented in `HANDOFF.md`): the kernel
+  runs elevated (spawned by `HyperNexus-KernelWatchdog`, RunLevel Highest) so
+  user-context kills are denied. Deploy = stop the watchdog task →
+  `POST /api/shutdown` (clean 4s exit) → copy binary → start detached →
+  re-enable the watchdog. `swap-kernel.ps1` cannot replace the binary of an
+  elevated running kernel — use the recipe.
+
 ## [1.0.116] - 2026-02-08
 
 ### Fixed
