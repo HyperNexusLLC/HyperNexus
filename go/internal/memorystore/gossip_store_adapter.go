@@ -34,7 +34,15 @@ type GossipStoreAdapter struct {
 	vs *VectorStore
 }
 
+// NewGossipStoreAdapter builds the gossip state store on top of the memory
+// vector store. vs may be nil (degraded mode when memory.db failed to open);
+// in that case it returns nil and the caller must skip gossip setup - an
+// unconditional vs.db deref here once panicked and killed the kernel at
+// boot (see .hypernexus/kernel-crash.log, 2026-12-09).
 func NewGossipStoreAdapter(vs *VectorStore) *GossipStoreAdapter {
+	if vs == nil {
+		return nil
+	}
 	_ = InitGossipStore(vs.db)
 	return &GossipStoreAdapter{vs: vs}
 }

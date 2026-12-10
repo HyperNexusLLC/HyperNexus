@@ -717,7 +717,15 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 		systray.Start(server.eventBus)
 		StartInstructionWatcher(cfg.WorkspaceRoot)
 	}
-	memoryVS, _ := memorystore.NewVectorStore(filepath.Join(cfg.ConfigDir, "memory.db"))
+	// Capture the open error instead of discarding it: when memory.db fails
+	// to open (transient SQLite lock contention - seen with stale/zombie
+	// instances) memoryVS is nil, and several callers below used to deref it
+	// unconditionally. The nil store is a supported degraded mode now, but
+	// the reason must be visible in the log (logs must not lie).
+	memoryVS, vsErr := memorystore.NewVectorStore(filepath.Join(cfg.ConfigDir, "memory.db"))
+	if vsErr != nil {
+		log.Printf("[Memory] vector store unavailable, running degraded (gossip sync disabled): %v", vsErr)
+	}
 	tools.GlobalVectorStore = memoryVS
 	server.memoryReactor = memorystore.NewMemoryReactor(cfg.WorkspaceRoot, memoryVS)
 	server.memoryArchiver = memorystore.NewMemoryArchiver(cfg.WorkspaceRoot, memoryVS)
@@ -749,10 +757,19 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 	if err := discoveryErr; err == nil {
 		transport := NewHTTPGossipTransport(nodeID, discovery)
 		server.gossipTransport = transport
-		adapter := memorystore.NewGossipStoreAdapter(memoryVS)
+		// The gossip state store dereferences the vector store. When memory.db
+		// failed to open (transient SQLite contention - now logged at the
+		// NewVectorStore call above) memoryVS is nil, and the old unconditional
+		// NewGossipStoreAdapter(nil) panicked with a nil-pointer deref
+		// (gossip_store_adapter.go:38 via httpapi.New), killing the kernel
+		// BEFORE it could bind :7778 (captured in .hypernexus/kernel-crash.log).
+		// Gossip sync is a background enhancement, not boot-critical - gate it
+		// exactly like the Warm() path above and run degraded, never crash.
 		gConfig := gossip.DefaultConfig()
 		gConfig.NodeID = nodeID
-		if proto, errProto := gossip.NewProtocol(gConfig, transport, adapter); errProto == nil {
+		if memoryVS == nil {
+			fmt.Printf("[Gossip] skipped: memory vector store unavailable (running degraded)\n")
+		} else if proto, errProto := gossip.NewProtocol(gConfig, transport, memorystore.NewGossipStoreAdapter(memoryVS)); errProto == nil {
 			server.gossipProtocol = proto
 			if !bgDisabled() {
 				_ = proto.Start(context.Background())
