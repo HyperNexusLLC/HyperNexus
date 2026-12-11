@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { trpc } from '../utils/trpc';
 import { motion, AnimatePresence } from 'framer-motion';
+import { toArray } from '@/lib/shape-safe';
 
 export default function SuggestionsPanel() {
     const utils = trpc.useContext();
@@ -10,16 +11,22 @@ export default function SuggestionsPanel() {
     const suggestionsQuery = trpc.suggestions.list.useQuery(undefined, {
         refetchInterval: 2000 // Poll every 2s
     });
+    // Envelope-safe list: .length/[0]/.map on a wrapped payload blanked this panel.
+    // Memoize so the TTS effect deps stay stable across polls.
+    const suggestions = React.useMemo(
+        () => toArray(suggestionsQuery.data) as any[],
+        [suggestionsQuery.data],
+    );
 
     const [isMuted, setIsMuted] = useState(false);
     const lastSpeakId = useRef<string | null>(null);
 
     // TTS Logic
     useEffect(() => {
-        if (!suggestionsQuery.data || suggestionsQuery.data.length === 0 || isMuted) return;
+        if (suggestions.length === 0 || isMuted) return;
 
         // Get most recent suggestion
-        const latest = suggestionsQuery.data[0];
+        const latest = suggestions[0];
 
         // Speak if new
         if (latest.id !== lastSpeakId.current) {
@@ -37,7 +44,7 @@ export default function SuggestionsPanel() {
                 window.speechSynthesis.speak(utterance);
             }
         }
-    }, [suggestionsQuery.data, isMuted]);
+    }, [suggestions, isMuted]);
 
     // @ts-ignore
     const resolveMutation = trpc.suggestions.resolve.useMutation({
@@ -55,7 +62,7 @@ export default function SuggestionsPanel() {
         }
     });
 
-    if (!suggestionsQuery.data || suggestionsQuery.data.length === 0) {
+    if (suggestions.length === 0) {
         return null; // Hidden if empty
     }
 
@@ -84,7 +91,7 @@ export default function SuggestionsPanel() {
 
             <div className="space-y-3">
                 <AnimatePresence>
-                    {suggestionsQuery.data.map((s: any) => (
+                    {suggestions.map((s: any) => (
                         <motion.div
                             key={s.id}
                             initial={{ opacity: 0, y: 10 }}

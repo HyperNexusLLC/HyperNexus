@@ -1,4 +1,25 @@
-﻿# Session handoff — dashboard embedded-static restore v1.0.121 (2026-12-10)
+﻿# Session handoff — toArray hardening + official rebuild v1.0.122 (2026-12-11)
+
+## Done
+- Tier-3 `toArray()` applied to tool-karma, tool-console, api-keys, tests,
+  chronicle, SuggestionsPanel. tsc clean; shape-safe tests 11/11.
+- Official `build-dashboard.mjs` rebuild at BelowNormal completed. New baked
+  distDir `.next-build-locked-1796966379073` (189 chunks). Watchdog stale
+  detector bounced :7779 onto the new tree. UI banner **v1.0.121**.
+- Live verify: assets 200, no RECONNECTING, Inspector working-set empty-ok.
+
+## Rebuild recipe (elevated dashboard process is not killable from Limited)
+1. `Stop-ScheduledTask HyperNexus-KernelWatchdog`
+2. Launch `node scripts/build-dashboard.mjs` with cwd=`apps/web` and
+   Process.PriorityClass=BelowNormal (do not use `cmd start /belownormal`
+   with a compound `cd &&` line — it loses the working directory).
+3. Run `apps/web/scripts/sync-embedded-static.mjs` after the build (step 5
+   of build-dashboard.mjs should do this; keep the helper for grafts).
+4. `Start-ScheduledTask HyperNexus-KernelWatchdog` — `Test-DashboardStale`
+   kills the pre-build :7779 PID and relaunches `_start_prod.bat`.
+
+---
+# Session handoff — dashboard embedded-static restore v1.0.121 (2026-12-10)
 
 ## Done
 
@@ -3623,4 +3644,5 @@ Arc completed this session (all pushed to `github main`):
 - `go/internal/httpapi/portability.go` gofmt-aligned (struct field `Rejected` + one more alignment; WHITESPACE-ONLY, 3+3 lines) after the pi-lens offset rule flagged 143:4 ("expected at least 8") â€” gofmt is Go's authority and the file was genuinely misaligned. CORRECTION to that commit's message: it says "portability suite verified" but the package-wide run did NOT complete â€” see below. The suite IS green in isolation (re-verified): `go test -tags portability -run 'Portability|Export|Import'` = 9 PASS + 1 SKIP (TestNativeSessionExportEndpoint, needs native-session env).
 - **REAL DEFECT (filed, not mine):** `go test ./internal/httpapi/` (tagged OR untagged) NEVER EXITS â€” the A2A envelope tests (TestA2A* 6/6) all PASS in ~6s, then the binary hangs until timeout; the timeout dump shows a goroutine parked in `internal/orchestration/a2a_broker.go:57` (broker goroutine leaked from test setup, some teardown waits on it). This masks the package's full-suite signal â€” the "suite green" claims for this package are only valid per-run-filter until fixed. Owner area: A2A connector lane. Fix shape: broker Close()/Done() in the test teardown path or t.Cleanup, or run() should select on ctx.Done().
 - pi-lens root cause for the session's false 'String'/scope errors confirmed by the lens itself: a missing named import resolved every `String` comparison to a `@sinonjs/text-encoding` synthetic placeholder ("benign after the next lens build ships the fix") + a stale non-re-embedded content copy for server.js tails. No code defects behind those claims.
+
 

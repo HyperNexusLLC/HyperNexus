@@ -13,6 +13,7 @@ import {
 	CheckCircle,
 	XCircle,
 } from "lucide-react";
+import { toArray } from "@/lib/shape-safe";
 
 interface ToolDef {
 	name: string;
@@ -54,9 +55,9 @@ export default function ToolConsolePage() {
 		try {
 			const res = await fetch("/api/go/api/mcp/tools?simple=true");
 			if (res.ok) {
+				// Envelope shapes differ across kernel eras; toArray is the contract.
 				const d = await res.json();
-				const allTools = d.data ?? d ?? [];
-				setTools(Array.isArray(allTools) ? allTools : []);
+				setTools(toArray(d) as ToolDef[]);
 			}
 		} catch {
 			// Best-effort

@@ -12,6 +12,7 @@ import {
 	Database,
 	Terminal,
 } from "lucide-react";
+import { toArray } from "@/lib/shape-safe";
 
 interface ToolInfo {
 	name: string;
@@ -43,12 +44,15 @@ export default function ToolKarmaPage() {
 			]);
 
 			if (toolsRes?.ok) {
+				// Kernel envelopes vary ({data:[...]}, {tools:[...]}, bare[]) — toArray
+				// unwraps; a raw `d.data ?? []` handed objects to setTools and blanked
+				// the page via the error boundary (shape-safe.ts incident class).
 				const d = await toolsRes.json();
-				setTools(d.data ?? []);
+				setTools(toArray(d) as ToolInfo[]);
 			}
 			if (registryRes?.ok) {
 				const d = await registryRes.json();
-				setRegistry(d.data ?? []);
+				setRegistry(toArray(d) as RegistryTool[]);
 			}
 		} catch {
 			// Best-effort

@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle, Button, Badge, ScrollArea } f
 import { FlaskConical, Play, Square, Loader2, RefreshCw, CheckCircle2, XCircle, Clock, AlertCircle, RotateCcw, ChevronDown, ChevronRight } from "lucide-react";
 import { trpc } from '@/utils/trpc';
 import { toast } from 'sonner';
+import { toArray } from '@/lib/shape-safe';
 
 type TestResult = {
     file: string;
@@ -14,8 +15,8 @@ type TestResult = {
 };
 
 function normalizeResults(data: unknown): TestResult[] {
-    if (!Array.isArray(data)) return [];
-    return data.map((r: unknown) => {
+    // Unwrap {data:[...]}/{results:[...]} envelopes before the local field map.
+    return toArray(data).map((r: unknown) => {
         if (!r || typeof r !== 'object') return { file: '', status: 'unknown', timestamp: 0 };
         const entry = r as Record<string, unknown>;
         return {

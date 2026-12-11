@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+
+## [1.0.122] - 2026-12-11
+
+### Fixed
+- **Envelope-safe `toArray()` at remaining consumer sites.** Kernel/tRPC
+  payloads arrive as bare arrays, `{data:[...]}`, or named envelopes
+  (`{tools:[...]}`, `{keys:[...]}`, `{results:[...]}`). Sites using
+  `d.data ?? []` / `Array.isArray(x) ? x.map : []` blanked or crashed when
+  the wrapper shape shifted (shape-safe.ts incident class).
+  Normalized:
+  - `app/dashboard/tool-karma/page.tsx` (tools + registry fetches)
+  - `app/dashboard/tool-console/page.tsx` (tools fetch)
+  - `app/dashboard/api-keys/page.tsx` (key list; empty-state copy added)
+  - `app/dashboard/tests/view.tsx` / `app/dashboard/chronicle/view.tsx`
+    (normalize* helpers now unwrap envelopes before field maps)
+  - `components/SuggestionsPanel.tsx` (memoized list; TTS effect deps)
+  `tsc --noEmit` clean; `shape-safe.test.ts` 11/11 pass.
+
+### Deploy
+- Official rebuild via `apps/web/scripts/build-dashboard.mjs` (BelowNormal).
+  UI banner now **v1.0.121**; baked distDir
+  `.next-build-locked-1796966379073/static` populated (189 chunks).
+  Watchdog stale-build detector restarted the process from the new tree.
+  Verified Edge CDP: no RECONNECTING, Kernel Initialized, Inspector
+  Session Working Set empty-but-valid.
 ## [1.0.121] - 2026-12-10
 
 ### Fixed
@@ -3784,5 +3809,6 @@ All notable changes to this project will be documented in this file.
 - Phase 5 (links-backlog) blocked: bobbybookmarks.com DNS failure
 
 - Phase 7 (session import) pending: 49 valid candidates discovered
+
 
 

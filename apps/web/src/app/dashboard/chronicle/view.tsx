@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Card, CardContent, Badge, Button } from "@hypernexus/ui";
 import { ScrollText, GitCommit, GitBranch, Loader2, RefreshCw, AlertCircle, GitMerge, Plus, Minus } from "lucide-react";
 import { trpc } from '@/utils/trpc';
+import { toArray } from '@/lib/shape-safe';
 
 type CommitEntry = {
     hash: string;
@@ -18,8 +19,7 @@ type StatusEntry = {
 };
 
 function normalizeCommits(data: unknown): CommitEntry[] {
-    if (!Array.isArray(data)) return [];
-    return data.map((entry: unknown) => {
+    return toArray(data).map((entry: unknown) => {
         if (!entry || typeof entry !== 'object') return { hash: '', message: '' };
         const e = entry as Record<string, unknown>;
         return {
@@ -32,8 +32,7 @@ function normalizeCommits(data: unknown): CommitEntry[] {
 }
 
 function normalizeStatus(data: unknown): StatusEntry[] {
-    if (!Array.isArray(data)) return [];
-    return data.map((entry: unknown) => {
+    return toArray(data).map((entry: unknown) => {
         if (!entry || typeof entry !== 'object') return { path: '', status: '' };
         const e = entry as Record<string, unknown>;
         return {
