@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Snowflake, Search, RotateCcw, Database, Loader2, ArrowUp } from "lucide-react";
+import { toArray } from "@/lib/shape-safe";
 
 interface ColdArchiveEntry {
   id: string;
@@ -32,7 +33,7 @@ export default function ColdArchivePage() {
         : "/api/go/api/memory/cold-archive?limit=50";
       const res = await fetch(url);
       const d = await res.json();
-      setResults(d.data ?? []);
+      setResults(toArray(d) as ColdArchiveEntry[]);
       if (d.total !== undefined) setCount(d.total);
     } catch {
       // Best-effort

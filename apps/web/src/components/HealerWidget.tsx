@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { toArray } from "@/lib/shape-safe";
 
 interface HealerEvent {
 	type: string;
@@ -25,9 +26,9 @@ export function HealerWidget() {
 					signal: AbortSignal.timeout(5000),
 				});
 				const json = res.ok ? await res.json() : null;
-				const events = (json?.data ?? []) as HealerEvent[];
+				const events = toArray(json) as HealerEvent[];
 				if (!cancelled) {
-					setEventList(Array.isArray(events) ? events : []);
+					setEventList(events);
 					setIsLoading(false);
 				}
 			} catch {

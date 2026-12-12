@@ -11,6 +11,7 @@ import { trpc } from '@/utils/trpc';
 import { Shield, Lock, Rocket, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { OidcConfig, RbacManager } from '@hypernexus/commercial';
+import { toArray } from '@/lib/shape-safe';
 
 interface AuditLogEntry {
     timestamp: number;
@@ -51,7 +52,7 @@ export default function SecurityPage() {
             const r = await fetch(`/api/go/api/audit?limit=${auditLimit}`);
             if (!r.ok) throw new Error(`kernel returned ${r.status}`);
             const body = await r.json().catch(() => null);
-            const entries = (body?.data ?? []) as Array<Record<string, unknown>>;
+            const entries = toArray(body) as Array<Record<string, unknown>>;
             setRawAuditLogs(
                 entries.map((e) => ({
                     timestamp: typeof e.timestamp === 'string' ? Date.parse(e.timestamp) : e.timestamp,

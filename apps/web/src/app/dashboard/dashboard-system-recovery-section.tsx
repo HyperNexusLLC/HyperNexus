@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useHealerStream } from "@hypernexus/ui";
 import { trpc } from "../../utils/trpc";
 import SettingsDashboard from "./settings/view";
+import { toArray } from "@/lib/shape-safe";
 
 export interface DashboardSystemRecoverySectionProps {
 	runningDiagnostics: boolean;
@@ -73,7 +74,7 @@ export function DashboardSystemRecoverySection({
 		try {
 			const res = await fetch("/api/go/api/sessions/imported/list?limit=200");
 			const d = await res.json();
-			const data = d.data ?? [];
+			const data = toArray(d) as any[];
 			setImportedSessions(data);
 			const total = data.length;
 			const valid = data.filter((s: any) => s.valid).length;

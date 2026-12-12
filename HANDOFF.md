@@ -1,4 +1,33 @@
-﻿# Session handoff — toArray hardening + official rebuild v1.0.122 (2026-12-11)
+﻿# Session handoff — fleet cycle 1: remaining toArray envelope audit (2026-12-11)
+
+## Done
+- Tier-3 `toArray()` sweep of remaining kernel-fetch consumers (`d.data ?? []`
+  / ad-hoc `Array.isArray` envelopes). Covered: memory-search + limbo,
+  cold-archive, sessions/import, system-recovery, HealerWidget, healer/audit/
+  health/security views, governance + memory sections, commercial page,
+  dashboard-home-view (workflows/cold/import/audit/roles), workflow-orchestration,
+  mcp/nexus (tRPC result envelope), swarm (peers + mission cards), brain empty-state
+  length checks. No remaining raw `.data ?? []` fetch consumers under `apps/web/src`.
+- `mcp/page.tsx` extract scan (2302 lines): tab switch already thin; bulk is
+  in-file `ServerInspectionPanel` / `AddServerForm` / `BulkImportForm` — listed
+  as the next warm-slice extracts (same class as AITools/Inspector splits).
+  Not extracted this cycle.
+- Fleet report: `C:\Users\hyper\bobbi-system\fleet\hypernexus\report.md`.
+
+## Verify debt
+- First `tsc --noEmit` clean; second pass timed out under load (not retried).
+- vitest MODULE_NOT_FOUND on a broken pnpm path (`apps\.pnpm\vitest@4.1.0_...`) —
+  pre-existing; re-run `shape-safe.test.ts` when install is repaired.
+
+## Next (priority order)
+1. Extract `ServerInspectionPanel` / `AddServerForm` / `BulkImportForm` from
+   `mcp/page.tsx` into `mcp/*` modules (AITools/Inspector split pattern).
+2. Re-run tsc + shape-safe tests when the machine is quieter.
+3. Owner-gated (BLOCKED-ON-ROBERT): push/deploy, Muse.ai login + dual-agent sweep,
+   credential/SSE token rotation, prod.
+
+---
+# Session handoff — toArray hardening + official rebuild v1.0.122 (2026-12-11)
 
 ## Done
 - Tier-3 `toArray()` applied to tool-karma, tool-console, api-keys, tests,

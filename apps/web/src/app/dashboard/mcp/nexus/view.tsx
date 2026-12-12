@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { productBrand } from "@/lib/product-brand";
+import { toArray } from "@/lib/shape-safe";
 
 interface TormentNexusServer {
     uuid: string;
@@ -45,7 +46,7 @@ export default function TormentNexusPage() {
                 fetch("/api/trpc/mcpServers.listFromTormentNexus").then((r) => r.json()),
             ]);
             setStatus(statusRes?.result?.data ?? null);
-            setServers(serversRes?.result?.data ?? []);
+            setServers(toArray(serversRes?.result) as TormentNexusServer[]);
             setError(null);
         } catch (e) {
             setError(e instanceof Error ? e.message : "Failed to connect");

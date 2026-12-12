@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from "react";
 import { Skull, Search, RotateCcw, Loader2, Trash2 } from "lucide-react";
+import { toArray } from "@/lib/shape-safe";
 
 interface MemoryRecord {
 	id: string;
@@ -25,7 +26,7 @@ export function LimboPanel() {
 				: "/api/go/api/memory/limbo/search";
 			const res = await fetch(url);
 			const d = await res.json();
-			setResults(d.data ?? []);
+			setResults(toArray(d) as MemoryRecord[]);
 			if (d.stats) setStats(d.stats);
 		} catch {
 			// Limbo fetch is best-effort

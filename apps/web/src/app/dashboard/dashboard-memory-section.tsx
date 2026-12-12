@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { trpc } from "../../utils/trpc";
+import { toArray } from "@/lib/shape-safe";
 
 export function DashboardMemorySection() {
 	// --- L3 COLD ARCHIVE LOGIC ---
@@ -22,7 +23,7 @@ export function DashboardMemorySection() {
 			const url = `/api/go/api/memory/cold-archive/search?q=${encodeURIComponent(trimmed)}&limit=50`;
 			const res = await fetch(url);
 			const d = await res.json();
-			setColdResults(d.data ?? []);
+			setColdResults(toArray(d) as any[]);
 			if (d.total !== undefined) setColdCount(d.total);
 		} catch (err) {
 			// Must not look like "no results" — an unreachable archive is a

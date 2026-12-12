@@ -25,6 +25,7 @@ import { DashboardPromptsDeploymentsSection } from "./dashboard-prompts-deployme
 import { DashboardSystemRecoverySection } from "./dashboard-system-recovery-section";
 import { DashboardConsolidatedSections } from "./dashboard-consolidated-sections";
 import { DashboardSurfaceDirectory } from "./dashboard-surface-directory";
+import { toArray } from "@/lib/shape-safe";
 
 export interface DashboardStatusSummary {
 	initialized: boolean;
@@ -1185,12 +1186,10 @@ export function DashboardHomeView({
 		null,
 	);
 	const { data: workflowsList } = trpc.workflow.list.useQuery();
-	const workflowsForSelect = Array.isArray(workflowsList)
-		? workflowsList
-		: ((workflowsList as { data?: unknown })?.data ?? []);
+	const workflowsForSelect = toArray(workflowsList) as Array<{ id: string }>;
 	const firstWorkflowId =
-		Array.isArray(workflowsForSelect) && workflowsForSelect.length > 0
-			? ((workflowsForSelect[0] as { id: string }).id ?? null)
+		workflowsForSelect.length > 0
+			? (workflowsForSelect[0]?.id ?? null)
 			: null;
 	const selectedWorkflowId = selectedWorkflowIdState ?? firstWorkflowId;
 	const { data: workflowGraph } = trpc.workflow.getGraph.useQuery(
@@ -1247,7 +1246,7 @@ export function DashboardHomeView({
 			const url = `/api/go/api/memory/cold-archive/search?q=${encodeURIComponent(trimmed)}&limit=50`;
 			const res = await fetch(url);
 			const d = await res.json();
-			setColdResults(d.data ?? []);
+			setColdResults(toArray(d) as any[]);
 			if (d.total !== undefined) setColdCount(d.total);
 		} catch { /* cold search fetch failed — panel degrades to empty */ }
 		setColdLoading(false);
@@ -1296,7 +1295,7 @@ export function DashboardHomeView({
 		try {
 			const res = await fetch("/api/go/api/sessions/imported/list?limit=200");
 			const d = await res.json();
-			const data = d.data ?? [];
+			const data = toArray(d) as any[];
 			setImportedSessions(data);
 			const total = data.length;
 			const valid = data.filter((s: any) => s.valid).length;
@@ -1392,11 +1391,11 @@ export function DashboardHomeView({
 			}
 			if (auditRes?.ok) {
 				const d = await auditRes.json();
-				setAuditLogs(d.data ?? []);
+				setAuditLogs(toArray(d) as any[]);
 			}
 			if (rolesRes?.ok) {
 				const d = await rolesRes.json();
-				const rList = d.data ?? [];
+				const rList = toArray(d) as any[];
 				setRoles(rList);
 				setEditingRoles(JSON.parse(JSON.stringify(rList)));
 			}

@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { FileText, Search, RefreshCcw } from "lucide-react";
 import { toast } from 'sonner';
 import { filterAuditLogs } from "./audit-filter";
+import { toArray } from "@/lib/shape-safe";
 
 function formatTime(timestamp: number | string) {
     const d = new Date(timestamp);
@@ -38,7 +39,7 @@ export default function AuditDashboard() {
         try {
             const r = await fetch(`/api/go/api/audit?limit=${limit}`);
             const body = await r.json().catch(() => null);
-            const entries = (body?.data ?? []) as any[];
+            const entries = toArray(body) as any[];
             setAuditLogs(
                 entries.map((e, i) => ({
                     ...e,

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { WorkflowVisualizer } from "@hypernexus/ui";
 import { trpc } from "../../utils/trpc";
+import { toArray } from "@/lib/shape-safe";
 
 /**
  * DashboardWorkflowOrchestrationSection encapsulates the multi-agent graph
@@ -25,12 +26,10 @@ export function DashboardWorkflowOrchestrationSection() {
 	// message inline instead (same pattern as the settings editor's log line).
 	const [workflowError, setWorkflowError] = useState<string | null>(null);
 	const { data: workflowsList } = trpc.workflow.list.useQuery();
-	const workflowsForSelect = Array.isArray(workflowsList)
-		? workflowsList
-		: ((workflowsList as { data?: unknown })?.data ?? []);
+	const workflowsForSelect = toArray(workflowsList) as Array<{ id: string }>;
 	const firstWorkflowId =
-		Array.isArray(workflowsForSelect) && workflowsForSelect.length > 0
-			? ((workflowsForSelect[0] as { id: string }).id ?? null)
+		workflowsForSelect.length > 0
+			? (workflowsForSelect[0]?.id ?? null)
 			: null;
 	const selectedWorkflowId = selectedWorkflowIdState ?? firstWorkflowId;
 	const { data: workflowGraph } = trpc.workflow.getGraph.useQuery(

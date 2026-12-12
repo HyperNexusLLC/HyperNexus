@@ -13,6 +13,7 @@ import {
     RefreshCw, 
     Layers, 
 } from 'lucide-react';
+import { toArray } from '@/lib/shape-safe';
 
 export default function HealerDashboard() {
     const { events } = useHealerStream();
@@ -42,7 +43,7 @@ export default function HealerDashboard() {
         try {
             const r = await fetch(`/api/go/api/agent-memory/recent?limit=${limit}`);
             const body = await r.json().catch(() => null);
-            const entries = (body?.data ?? []) as RawMemoryEntry[];
+            const entries = toArray(body) as RawMemoryEntry[];
             setVaultRecords(
                 entries.map((e): VaultRecord => ({
                     Importance: typeof e.importance === "number" ? e.importance : 0.5,

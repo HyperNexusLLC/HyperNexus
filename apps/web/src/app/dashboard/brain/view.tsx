@@ -3,6 +3,7 @@
 import type React from "react";
 import { useState, useEffect, useMemo } from "react";
 import { productBrand } from "@/lib/product-brand";
+import { toArray } from "@/lib/shape-safe";
 import {
 	Card,
 	CardHeader,
@@ -1769,7 +1770,7 @@ export default function CognitiveBrainDashboard() {
 									<div className="flex justify-center p-8">
 										<Loader2 className="animate-spin text-zinc-500" />
 									</div>
-								) : !(recentObservationsQuery.data ?? []).length ? (
+								) : !toArray(recentObservationsQuery.data).length ? (
 									<p className="text-zinc-550 italic text-center p-8 text-xs">
 										No runtime observations captured yet.
 									</p>
@@ -1830,7 +1831,7 @@ export default function CognitiveBrainDashboard() {
 									<div className="flex justify-center p-8">
 										<Loader2 className="animate-spin text-zinc-500" />
 									</div>
-								) : !(recentSessionSummariesQuery.data ?? []).length ? (
+								) : !toArray(recentSessionSummariesQuery.data).length ? (
 									<p className="text-zinc-550 italic text-center p-8 text-xs">
 										No session summaries recorded yet.
 									</p>
@@ -1895,7 +1896,7 @@ export default function CognitiveBrainDashboard() {
 									<div className="flex justify-center p-8">
 										<Loader2 className="animate-spin text-zinc-500" />
 									</div>
-								) : !(recentPromptsQuery.data ?? []).length ? (
+								) : !toArray(recentPromptsQuery.data).length ? (
 									<p className="text-zinc-550 italic text-center p-8 text-xs">
 										No captured prompts registered yet.
 									</p>

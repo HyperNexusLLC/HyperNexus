@@ -2,6 +2,7 @@
 
 import { LimboPanel } from "./limbo-panel";
 import { useState, useCallback } from "react";
+import { toArray } from "@/lib/shape-safe";
 import {
 	Search,
 	Database,
@@ -52,7 +53,7 @@ export default function MemorySearchPage() {
 				);
 				if (!fts.ok) throw new Error(`FTS: ${fts.status}`);
 				const ftsData = await fts.json();
-				setResults(ftsData.data ?? []);
+				setResults(toArray(ftsData) as FTSResult[]);
 				setTotal(ftsData.total ?? 0);
 			} catch (e) {
 				setError(String(e));

@@ -5,6 +5,7 @@ import { useState, useEffect, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/PageHeader";
 import { PageStatusBanner } from "@/components/PageStatusBanner";
+import { toArray } from "@/lib/shape-safe";
 import {
 	Card,
 	CardContent,
@@ -310,7 +311,7 @@ function SwarmDashboardOverview() {
 	}, []);
 
 	useEffect(() => {
-		const peers = (meshPeersQuery.data ?? []) as string[];
+		const peers = toArray(meshPeersQuery.data) as string[];
 		if (peers.length === 0) {
 			if (selectedMeshNode) setSelectedMeshNode("");
 			return;
@@ -425,7 +426,7 @@ function SwarmDashboardOverview() {
 	const riskSummary = missionRiskSummaryQuery.data as
 		| MissionRiskSummary
 		| undefined;
-	const missionCards = (missionRiskRowsQuery.data ?? []) as MissionRiskRow[];
+	const missionCards = toArray(missionRiskRowsQuery.data) as MissionRiskRow[];
 	const meshStatus = meshStatusQuery.data as MeshStatus | undefined;
 	const meshCapabilityMap = (meshCapabilitiesQuery.data ?? {}) as Record<
 		string,

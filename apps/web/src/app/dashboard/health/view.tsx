@@ -13,6 +13,7 @@ import { getEventBusMetric, getMcpRouterMetric } from './health-metrics';
 import { filterHealthServers, getConnectedServerKeys, normalizeHealthServers } from './health-server-list';
 import { buildHealthStartupViewModel } from './health-startup-view-model';
 import { useStartupStatus, useMcpStatus } from '@/hooks/use-startup-status';
+import { toArray } from '@/lib/shape-safe';
 
 export default function HealthDashboard() {
     const [isRefreshing, setIsRefreshing] = useState(false);
@@ -28,7 +29,7 @@ export default function HealthDashboard() {
         try {
             const r = await fetch("/api/go/api/mcp/servers");
             const body = await r.json().catch(() => null);
-            const items = (body?.data ?? []) as Array<{ name: string; kind?: string }>;
+            const items = toArray(body) as Array<{ name: string; kind?: string }>;
             setServersRaw(
                 items
                     .filter((s) => s && typeof s.name === "string")

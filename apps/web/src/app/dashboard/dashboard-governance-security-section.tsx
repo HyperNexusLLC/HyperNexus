@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toArray } from "@/lib/shape-safe";
 
 export function DashboardGovernanceSecuritySection() {
 	// --- ENTERPRISE SECURITY LOGIC ---
@@ -37,11 +38,11 @@ export function DashboardGovernanceSecuritySection() {
 			}
 			if (auditRes?.ok) {
 				const d = await auditRes.json();
-				setAuditLogs(d.data ?? []);
+				setAuditLogs(toArray(d) as any[]);
 			}
 			if (rolesRes?.ok) {
 				const d = await rolesRes.json();
-				const rList = d.data ?? [];
+				const rList = toArray(d) as any[];
 				setRoles(rList);
 				setEditingRoles(JSON.parse(JSON.stringify(rList)));
 			}

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Shield, Key, Users, FileText, Loader2, RotateCcw, CheckCircle, XCircle, RefreshCw, Save } from "lucide-react";
+import { toArray } from "@/lib/shape-safe";
 
 interface LicenseInfo {
   valid: boolean;
@@ -57,11 +58,11 @@ export default function CommercialPage() {
       }
       if (auditRes?.ok) {
         const d = await auditRes.json();
-        setAuditLogs(d.data ?? []);
+        setAuditLogs(toArray(d) as any[]);
       }
       if (rolesRes?.ok) {
         const d = await rolesRes.json();
-        const rList = d.data ?? [];
+        const rList = toArray(d) as RBACRole[];
         setRoles(rList);
         setEditingRoles(JSON.parse(JSON.stringify(rList)));
       }
