@@ -959,6 +959,9 @@ func bgDisabled() bool {
 
 func (s *Server) Close() error {
 	var errs []string
+	if s.a2aBroker != nil {
+		s.a2aBroker.Close()
+	}
 	if s.memoryReactor != nil && s.memoryReactor.VectorStore() != nil {
 		if err := s.memoryReactor.VectorStore().Close(); err != nil {
 			errs = append(errs, fmt.Sprintf("closing vector store: %v", err))

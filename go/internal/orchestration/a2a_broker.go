@@ -44,6 +44,9 @@ type A2ABroker struct {
 	bus              interface {
 		EmitEvent(eventType string, source string, payload interface{})
 	}
+	stop      chan struct{}
+	done      chan struct{}
+	closeOnce sync.Once
 }
 
 func NewA2ABroker(logger *A2ALogger) *A2ABroker {
@@ -53,9 +56,23 @@ func NewA2ABroker(logger *A2ALogger) *A2ABroker {
 		history:          make([]A2AMessage, 0),
 		pendingResponses: make(map[string]chan A2AMessage),
 		logger:           logger,
+		stop:             make(chan struct{}),
+		done:             make(chan struct{}),
 	}
 	go b.startHeartbeatMonitor()
 	return b
+}
+
+// Close stops the heartbeat monitor. Safe to call multiple times.
+func (b *A2ABroker) Close() {
+	b.closeOnce.Do(func() {
+		close(b.stop)
+	})
+}
+
+// Done is closed once the heartbeat monitor goroutine has exited.
+func (b *A2ABroker) Done() <-chan struct{} {
+	return b.done
 }
 
 func (b *A2ABroker) SetSignalProcessor(proc FleetSignalProcessor) {
@@ -87,22 +104,28 @@ func (b *A2ABroker) Query(ctx context.Context, msg A2AMessage) (A2AMessage, erro
 }
 
 func (b *A2ABroker) startHeartbeatMonitor() {
+	defer close(b.done)
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
-	for range ticker.C {
-		now := time.Now().UnixMilli()
-		b.mu.Lock()
-		for id, lastSeen := range b.heartbeats {
-			if now-lastSeen > 30000 {
-				log.Printf("[Go A2A] Agent %s timed out. Pruned.", id)
-				if ch, ok := b.agents[id]; ok {
-					close(ch)
-					delete(b.agents, id)
+	for {
+		select {
+		case <-b.stop:
+			return
+		case <-ticker.C:
+			now := time.Now().UnixMilli()
+			b.mu.Lock()
+			for id, lastSeen := range b.heartbeats {
+				if now-lastSeen > 30000 {
+					log.Printf("[Go A2A] Agent %s timed out. Pruned.", id)
+					if ch, ok := b.agents[id]; ok {
+						close(ch)
+						delete(b.agents, id)
+					}
+					delete(b.heartbeats, id)
 				}
-				delete(b.heartbeats, id)
 			}
+			b.mu.Unlock()
 		}
-		b.mu.Unlock()
 	}
 }
 
@@ -202,7 +225,9 @@ func (b *A2ABroker) RouteMessage(msg A2AMessage) {
 		}
 	} else {
 		for id, ch := range b.agents {
-			if id == msg.Sender { continue }
+			if id == msg.Sender {
+				continue
+			}
 			select {
 			case ch <- msg:
 			default:
