@@ -962,9 +962,12 @@ func (s *Server) Close() error {
 	if s.a2aBroker != nil {
 		s.a2aBroker.Close()
 	}
-	if s.memoryReactor != nil && s.memoryReactor.VectorStore() != nil {
-		if err := s.memoryReactor.VectorStore().Close(); err != nil {
-			errs = append(errs, fmt.Sprintf("closing vector store: %v", err))
+	if s.memoryReactor != nil {
+		s.memoryReactor.Close()
+		if s.memoryReactor.VectorStore() != nil {
+			if err := s.memoryReactor.VectorStore().Close(); err != nil {
+				errs = append(errs, fmt.Sprintf("closing vector store: %v", err))
+			}
 		}
 	}
 	if s.memoryManager != nil {
