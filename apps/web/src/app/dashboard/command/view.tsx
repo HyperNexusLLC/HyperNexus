@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Card, CardHeader, CardTitle, CardContent, Badge, Button, ScrollArea } from "@hypernexus/ui";
 import { Terminal, Play, Loader2, ChevronRight, Search, Trash2 } from "lucide-react";
 import { toast } from 'sonner';
+import { toArray } from '@/lib/shape-safe';
 
 type CommandResult = {
     input: string;
@@ -30,7 +31,7 @@ export default function CommandDashboard() {
         let cancelled = false;
         fetch("/api/go/api/commands")
             .then((r) => r.json())
-            .then((body) => { if (!cancelled) setCommands(Array.isArray(body?.data) ? body.data : []); })
+            .then((body) => { if (!cancelled) setCommands(toArray(body) as Array<{ name: string; description?: string }>); })
             .catch(() => { if (!cancelled) setCommands([]); });
         return () => { cancelled = true; };
     }, []);

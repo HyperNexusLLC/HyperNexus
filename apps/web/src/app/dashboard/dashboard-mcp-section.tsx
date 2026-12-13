@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { toArray } from "@/lib/shape-safe";
 
 export function DashboardMcpSection({
 	swarmRunning,
@@ -29,17 +30,9 @@ export function DashboardMcpSection({
 				fetch("/api/go/api/mcp/servers/registry-snapshot"),
 			]);
 			const configuredBody = await configuredRes.json().catch(() => null);
-			setInstalledMcpServers(
-				configuredRes.ok && Array.isArray(configuredBody?.data)
-					? configuredBody.data
-					: [],
-			);
+			setInstalledMcpServers(configuredRes.ok ? toArray(configuredBody) : []);
 			const registryBody = await registryRes.json().catch(() => null);
-			setRegistrySnapshot(
-				registryRes.ok && Array.isArray(registryBody?.data)
-					? registryBody.data
-					: [],
-			);
+			setRegistrySnapshot(registryRes.ok ? toArray(registryBody) : []);
 		} catch {
 			setInstalledMcpServers([]);
 			setRegistrySnapshot([]);

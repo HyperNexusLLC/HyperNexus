@@ -6,6 +6,7 @@ import { Input } from '@hypernexus/ui';
 import { Button } from '@hypernexus/ui';
 import { ScrollArea } from '@hypernexus/ui';
 import { toast } from 'sonner';
+import { toArray } from '@/lib/shape-safe';
 
 interface RepoSymbol { name: string; type: string; containerName?: string; fileName: string; line: number }
 
@@ -15,8 +16,7 @@ async function searchSymbols(term: string): Promise<RepoSymbol[]> {
     const response = await fetch(`/api/go/api/code/symbols?query=${encodeURIComponent(term)}&limit=100`);
     const payload = await response.json().catch(() => null) as { success?: boolean; data?: unknown; error?: unknown } | null;
     if (!response.ok || payload?.success === false) throw new Error(typeof payload?.error === 'string' ? payload.error : `kernel returned ${response.status}`);
-    if (!Array.isArray(payload?.data)) return [];
-    return payload.data.flatMap((raw) => {
+    return toArray(payload?.data).flatMap((raw) => {
         if (!raw || typeof raw !== 'object') return [];
         const row = raw as Record<string, unknown>;
         const path = typeof row.path === 'string' ? row.path : '';

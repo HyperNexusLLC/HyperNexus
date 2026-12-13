@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@hypernexus/ui";
 import { Button } from "@hypernexus/ui";
+import { toArray } from "@/lib/shape-safe";
 import {
 	Brain,
 	Database,
@@ -157,7 +158,7 @@ export default function MemoryHydrationPage() {
 					if (resp.ok) {
 						const data = await resp.json();
 						if (data.success) {
-							setEntries((data.data as HydrationEntry[]) || []);
+							setEntries(toArray(data.data) as HydrationEntry[]);
 							return;
 						}
 					}
