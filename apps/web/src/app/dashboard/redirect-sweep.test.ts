@@ -29,7 +29,11 @@ const pages = walk(dashboardDir);
 const redirects = new Map<string, string>();
 for (const page of pages) {
 	const content = read(page);
-	const match = content.match(/router\.replace\(\s*['"`]([^'"`]+)['"`]\s*\)/);
+	// Legacy pattern: inline router.replace() — still found in mcp/page.tsx and swarm/page.tsx
+	// Current pattern: shared <RouteAlias to="..." /> component (Directive §3B)
+	const match =
+		content.match(/router\.replace\(\s*['"`]([^'"`]+)['"`]\s*\)/) ??
+		content.match(/<RouteAlias\s+to=["']([^"']+)["']/);
 	if (match) {
 		redirects.set(
 			path.relative(dashboardDir, page).replace(/\\/g, "/"),
