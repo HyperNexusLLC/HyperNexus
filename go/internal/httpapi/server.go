@@ -5209,6 +5209,10 @@ func (s *Server) handleMemoryAddFact(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Facts feed the session bootstrap memory snippets; invalidate the cached
+	// local bootstrap so the next GET /api/sessions/context is write-coherent.
+	s.localBootstrapCacheGen.Add(1)
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data": map[string]any{
