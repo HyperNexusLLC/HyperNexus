@@ -19,6 +19,16 @@ param(
 
 $ErrorActionPreference = 'SilentlyContinue'
 
+# SINGLE-INSTANCE GUARD (added 2026-12-12, Bobbi): without this, every task
+# repetition / supervisor fallback launch spawned another perpetual monitor
+# loop; 540 instances accumulated over ~19h and saturated the machine.
+# One watchdog only: if the mutex is held, this instance exits immediately.
+$script:WatchdogMutex = New-Object System.Threading.Mutex($false, 'Global\HyperNexusKernelWatchdog')
+if (-not $script:WatchdogMutex.WaitOne(0)) {
+    exit 0
+}
+
+
 # Logging: this script's Write-Host history was previously DISCARDED (hidden
 # window), which made the 2026-12-04 outage impossible to reconstruct.
 # Start-Transcript does NOT work in hidden Windows PowerShell 5.1 sessions

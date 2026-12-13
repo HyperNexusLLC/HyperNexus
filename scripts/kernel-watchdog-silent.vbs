@@ -1,0 +1,2 @@
+Set sh = CreateObject("WScript.Shell")
+sh.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Users\hyper\workspace\HyperNexus\scripts\kernel-watchdog.ps1 -Port 7778 -CheckIntervalSec 30", 0, False
