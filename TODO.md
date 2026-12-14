@@ -432,12 +432,16 @@ Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
       (c) apps/web failures under root config are the DOCUMENTED alias
           artifact (see vitest.config.ts header comment — authoritative web
           suite runs from apps/web/ with its own config);
-      (d) TRIAGED 2026-12-14 cycle 17: `packages/nexus-supervisor` +
-          `scripts/dev_tabby_ready_helpers` FIXED (node:test → vitest import;
-          botched splice + wrong `waitForCoreBridgeShutdown` call signature) —
-          39/39 green. `apps/nexus-extension` content tests BLOCKED on
-          `undici/lib/handler/wrap-handler.js` missing (jsdom 28 dep, needs
-          `pnpm install`); `e2e/sidebar.spec.ts` is Playwright, not vitest.
+      (d) TRIAGED + FIXED (cycles 17-18): `packages/nexus-supervisor` +
+          `scripts/dev_tabby_ready_helpers` FIXED cycle 17 (node:test → vitest
+          import; botched splice + wrong `waitForCoreBridgeShutdown` call
+          signature) — 39/39 green. `apps/nexus-extension` content tests
+          FIXED cycle 18 (`0113c4f9a3`): undici override narrowed to
+          `>=7.28.0 <8.0.0` (pnpm override was forcing 8.x which removed
+          `wrap-handler.js` jsdom needs); vitest config got absolute
+          `setupTests.ts` path + `.next-build*` snapshot exclusions —
+          6 files / 20 tests green. `e2e/sidebar.spec.ts` is Playwright,
+          not vitest.
 
 - [ ] P2 (2026-12-08, agents/maestro buildability): implementing the two
       never-existent modules (agent-capabilities.ts, utils/logger.ts — both
