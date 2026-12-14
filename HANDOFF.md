@@ -3675,3 +3675,18 @@ Arc completed this session (all pushed to `github main`):
 - pi-lens root cause for the session's false 'String'/scope errors confirmed by the lens itself: a missing named import resolved every `String` comparison to a `@sinonjs/text-encoding` synthetic placeholder ("benign after the next lens build ships the fix") + a stale non-re-embedded content copy for server.js tails. No code defects behind those claims.
 
 
+
+---
+
+## 2026-12-13 — fleet cycles 3-9: bootstrap coherence, teardown leaks, import gate (v1.0.123)
+
+Session-end housekeeping for 5 commits ahead of origin (local only; push is T1/council-gated):
+
+- e657fb90f5 fix(go): session-bootstrap write coherence + repomap test signature. scratchpad/fact writes now bump localBootstrapCacheGen (was stale /api/sessions/context).
+- a6a3fdba7e fix(a2a): A2ABroker.Close/Done + Server.Close wiring. **Closes the 2026-12-09 REAL DEFECT** (leaked heartbeat goroutine / teardown hang).
+- 7553d6791b fix(memorystore): MemoryReactor.Close/Done + Server.Close wiring (same leak class).
+- 0c855cf72e + a02cc3f7d0 test(web): duplicate-import merge gate over apps/web/src + packages/* (661 files). Implements TODO concurrent-lane mitigation.
+
+Verified: dashboard 195/195; go test orchestration/memorystore/repomap/httpapi green; go vet clean. VERSION 1.0.123, 41 manifests synced.
+
+Next (owner-gated): push 9 commits (council), dashboard rebuild/deploy :7779, credential/SSE rotation (T3), Hetzner redeploy. T0 queue empty.

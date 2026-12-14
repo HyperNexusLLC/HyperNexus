@@ -1,6 +1,6 @@
 {
   "name": "@extension/dev-utils",
-  "version": "1.0.117",
+  "version": "1.0.123",
   "description": "chrome extension - dev utils",
   "type": "module",
   "private": true,

@@ -1,4 +1,4 @@
-﻿# Changelog
+# Changelog
 
 All notable changes to HyperNexus will be documented in this file.
 
@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+
+## [1.0.123] - 2026-12-13
+
+### Fixed
+- **Session-bootstrap write coherence** (`e657fb90f5`).
+  `handleMemorySetScratchpad` and `handleMemoryAddFact` never bumped
+  `localBootstrapCacheGen`, so `GET /api/sessions/context` could return a
+  stale cached goal/memory after scratchpad or fact writes. Both handlers
+  now invalidate the cache, matching `memory.saveContext`.
+  `TestColdArchiveSharedHandleAndSessionBootstrapWriteCoherence` passes.
+- **`repomap` test signature drift** (`e657fb90f5`): `Generate` gained a
+  `context.Context` first arg; tests called the old form. `go vet ./...` clean.
+- **A2A broker teardown** (`a6a3fdba7e`): `NewA2ABroker` started a heartbeat
+  goroutine with no shutdown path. Added `Close()`/`Done()` and wired into
+  `Server.Close()`. Closes the HANDOFF 2026-12-09 leaked-goroutine defect.
+- **MemoryReactor decay-loop teardown** (`7553d6791b`): same defect class —
+  `startDecayLoop` ran forever. Added `Close()`/`Done()`, wired into
+  `Server.Close()`.
+
+### Added
+- **Duplicate-import merge gate** (`0c855cf72e`, `a02cc3f7d0`):
+  `apps/web/src/import-hygiene.test.ts` scans `apps/web/src` + `packages/*`
+  (661 files) for exact-duplicate import lines and redeclared import
+  bindings — the concurrent-lane splice class (TODO.md). Dashboard suite
+  195/195.
 
 ## [1.0.122] - 2026-12-11
 
