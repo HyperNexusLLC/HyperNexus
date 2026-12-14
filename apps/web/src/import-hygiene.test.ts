@@ -5,16 +5,29 @@ import path from "node:path";
 // Concurrent-lane hazard gate (TODO.md): a racing lane once spliced duplicate
 // import lines into plans/view.tsx. TypeScript will not always fail on that
 // class of damage, so pin it here: no exact-duplicate import statements and no
-// redeclared import bindings anywhere under apps/web/src.
+// redeclared import bindings anywhere under apps/web/src or packages/*/src.
 
-const srcDir = path.join(__dirname);
+const webSrc = path.join(__dirname);
+const repoRoot = path.resolve(__dirname, "../../..");
+const packagesRoot = path.join(repoRoot, "packages");
+const roots = [
+	webSrc,
+	...fs
+		.readdirSync(packagesRoot, { withFileTypes: true })
+		.filter((e) => e.isDirectory())
+		.map((e) => path.join(packagesRoot, e.name)),
+];
 
 function walk(dir: string): string[] {
 	const out: string[] = [];
+	if (!fs.existsSync(dir)) return out;
 	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
 		const full = path.join(dir, entry.name);
-		if (entry.isDirectory()) out.push(...walk(full));
-		else if (/\.(tsx?|jsx?)$/.test(entry.name) && !entry.name.endsWith(".d.ts")) {
+		if (entry.isDirectory()) {
+			// skip build output and dependency trees
+			if (["node_modules", "dist", ".next", "coverage"].includes(entry.name)) continue;
+			out.push(...walk(full));
+		} else if (/\.(tsx?|jsx?)$/.test(entry.name) && !entry.name.endsWith(".d.ts")) {
 			out.push(full);
 		}
 	}
@@ -28,7 +41,7 @@ function scanFile(file: string): Issue[] {
 	const seen = new Map<string, number>();
 	const bindings = new Map<string, number>();
 	const issues: Issue[] = [];
-	const rel = path.relative(srcDir, file).replace(/\\/g, "/");
+	const rel = path.relative(repoRoot, file).replace(/\\/g, "/");
 
 	const claim = (name: string, line: number) => {
 		if (bindings.has(name)) {
@@ -66,12 +79,13 @@ function scanFile(file: string): Issue[] {
 	return issues;
 }
 
-const files = walk(srcDir);
+const files = roots.flatMap(walk);
 const issues = files.flatMap(scanFile);
 
 describe("import hygiene (duplicate-import merge gate)", () => {
-	it("scans the web source tree", () => {
-		expect(files.length).toBeGreaterThan(50);
+	it("scans the web source tree and workspace packages", () => {
+		expect(files.length).toBeGreaterThan(200);
+		expect(roots.some((r) => r.includes("packages"))).toBe(true);
 	});
 
 	it("has no exact-duplicate import lines or redeclared bindings", () => {
