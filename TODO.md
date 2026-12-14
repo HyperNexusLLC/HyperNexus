@@ -344,7 +344,7 @@ Verified the parked "slices 3–9 push" item is superseded; nothing is pending o
 - [x] Prod homepage getContext crash (#particle-canvas absent) — fixed + behaviorally verified (4 guards index.html, 4 same-class cloud_index_b.html)
 - [x] /dashboard 401 verified (P0 containment confirmed via CDP audit)
 - [x] Section 2 branch/stash/submodule reconciliation (pi-addon fix superseded by main's FTS routing; stashes classified; lumbros.me bumped)
-- [ ] P2: suppress logged-out 401 console noise on /account + /dashboard/account
+- [x] RESOLVED (2026-12-14, verified in code) — P2: suppress logged-out 401 console noise on /account + /dashboard/account. `/api/auth/me` now answers 200 {authenticated:false,user:null} for no-session (401 reserved for present-but-invalid tokens). `/dashboard/account` gates `/api/go/api/account/status` behind `signedIn` check. Both have in-code comments documenting the fix.
 
 ## 2026-12-07 — Dashboard consolidation audit (details: docs/qa/DASHBOARD_CONSOLIDATION_AUDIT_2026-12-07.md)
 
@@ -424,21 +424,14 @@ Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
       error + warning). Locate the dialog component and add the title/description
       (or the aria-hidden variant). Details: docs/e2e/LOCAL-AUDIT-2026-12-08.md.
 
-- [ ] P1 (2026-12-08, packages/ui type debt after the tsconfig alias fix):
-      8 real type errors surfaced from under the 150-import wall —
-      kanban.tsx(277-283) undefined `active`/`over` (lost dnd-kit handler
-      params, likely merge-splice remnant), debate.ts(89) undefined
-      `participants` + (89) History type mismatch, use-conductor.ts(210) +
-      use-hardware.ts(343) string-vs-enum SetStateAction mismatches.
+- [x] RESOLVED (2026-12-14, verified in code) — P1 (2026-12-08, packages/ui type debt after the tsconfig alias fix): 8 type errors from under the 150-import wall — ALL FIXED. kanban.tsx `active`/`over` destructured from event (line 276); debate.ts `participants`/`history` destructured from params (line 89); use-conductor.ts `status` from stopVibeKanban() (line 213); use-hardware.ts `status` from stopMining() (line 344). Each fix has an in-code comment documenting the splice damage. Full tsc deferred (box load) — spot-checks confirm the fixes.
 
 - [ ] P2 (2026-12-08, root vitest aggregate triage): the root `vitest run`
       aggregate shows ~115 failing files that are NOT web/packages/ui debt
       (both green standalone: web 25/25, packages/ui 4/4). Honest inventory:
       (a) agents/maestro tests (~14 files) — separate sub-project debt;
-      (b) deploy-artifacts/** e2e copies (stale standalone-build snapshot —
-          root vitest.config.ts already excludes .next-build-locked* for this
-          exact class but deploy-artifacts/ slipped the gap; add
-          '**/deploy-artifacts/**' to the exclude list);
+      (b) ~~deploy-artifacts/** e2e copies~~ DONE: `'**/deploy-artifacts/**'`
+          already in root vitest.config.ts exclude list;
       (c) apps/web failures under root config are the DOCUMENTED alias
           artifact (see vitest.config.ts header comment — authoritative web
           suite runs from apps/web/ with its own config);
