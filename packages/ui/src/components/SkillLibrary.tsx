@@ -25,6 +25,7 @@ import {
 import {
 	Dialog,
 	DialogContent,
+	DialogDescription,
 	DialogHeader,
 	DialogTitle,
 	DialogFooter,
@@ -312,6 +313,9 @@ export function SkillLibrary() {
 				<DialogContent className="bg-zinc-900 border-zinc-800 text-white">
 					<DialogHeader>
 						<DialogTitle>Create New Skill</DialogTitle>
+						<DialogDescription className="text-zinc-400">
+							Define a new skill folder and its prompt content.
+						</DialogDescription>
 					</DialogHeader>
 					<div className="space-y-4 py-4">
 						<div className="space-y-2">
