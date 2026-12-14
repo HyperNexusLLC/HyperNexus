@@ -443,23 +443,29 @@ Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
           6 files / 20 tests green. `e2e/sidebar.spec.ts` is Playwright,
           not vitest.
 
-- [ ] P2 (2026-12-08, agents/maestro buildability): implementing the two
-      never-existent modules (agent-capabilities.ts, utils/logger.ts — both
-      pinned by test fixtures/call sites) exposed the full missing-module
-      family. Still absent (all verified never in git history):
-      shared/pathUtils (imported by agent-detector, ssh-remote-manager,
-      utils/ssh-command-builder), main/parsers index (process-manager),
-      main/group-chat/group-chat-log (group-chat-router),
-      main/utils/pricing (its own test exists!), plus the
-      @testing-library/react dev dep for renderer tests. Same treatment:
-      reconstruct from call sites or declare the sub-project archived.
+- [x] DONE 2026-12-14 (cycle 19, `4cba87f0cf`): agents/maestro group-chat
+      reconstruction. The TODO's "missing module" list was HEAVILY stale —
+      shared/pathUtils, main/parsers index, main/utils/pricing,
+      main/utils/logger, main/agent-capabilities ALL already existed. The real
+      hole was 5 modules, reconstructed from call sites + tests:
+      shared/types.ts (ToolType + 8 type exports),
+      shared/group-chat-types.ts (GroupChatMessage/HistoryEntry/ModeratorConfig/
+      mentionMatches), main/group-chat/group-chat-log.ts (JSONL appendToLog/
+      readLog), prompts/index.ts (5 {{PLACEHOLDER}} template exports),
+      main/ipc/handlers/groupChat.ts (groupChatEmitters). Result:
+      group-chat-router 44/44 green; full group-chat suite green (integration
+      skipped by design). Remaining maestro blockers for OTHER test files:
+      shared/stats-types + shared/performance-metrics (now the import failure
+      surface), @testing-library/react dev dep, and Windows path assertions.
+      Lesson: verify every "missing module" TODO claim with `rg --files`
+      before implementing.
 
 - [ ] P2 (2026-12-08, maestro renderer-layer lost modules): implementing the
       main-process family exposed the renderer layer — 7+ services have tests
       but never-committed implementations: renderer/services/contextSummarizer,
       inlineWizardConversation, inlineWizardDocumentGeneration,
       wizardIntentParser, renderer/utils/contextExtractor, contextUsage,
-      existingDocsDetector (+ group-chat/group-chat-log still absent). Each
+      existingDocsDetector (group-chat-log DONE 2026-12-14, cycle 19). Each
       test file is its own spec — same reconstruct-from-test method as
       pricing.ts (which now passes 8/8). Systematic pattern: agents/maestro
       is a test-first codebase whose implementation layer was largely never
