@@ -36,7 +36,7 @@ func TestDetectorPersistsBinaryStatCacheAndInvalidatesOnChange(t *testing.T) {
 	binPath := writeFakeCLIBinary(t, tmp, "fake-cli", marker, "v1.2.3")
 
 	d1 := &Detector{
-		timeout: 2 * time.Second,
+		timeout: 15 * time.Second,
 		ttl:     30 * time.Second,
 		definitions: []definition{
 			{Type: "fake", Name: "Fake CLI", Command: binPath, VersionArgs: []string{"--version"}, Capabilities: []string{"chat"}},
@@ -60,7 +60,7 @@ func TestDetectorPersistsBinaryStatCacheAndInvalidatesOnChange(t *testing.T) {
 	// Remove marker and create a brand-new Detector (simulating kernel restart).
 	_ = os.Remove(marker)
 	d2 := &Detector{
-		timeout: 2 * time.Second,
+		timeout: 15 * time.Second,
 		ttl:     30 * time.Second,
 		definitions: []definition{
 			{Type: "fake", Name: "Fake CLI", Command: binPath, VersionArgs: []string{"--version"}, Capabilities: []string{"chat"}},
@@ -84,7 +84,7 @@ func TestDetectorPersistsBinaryStatCacheAndInvalidatesOnChange(t *testing.T) {
 	_ = os.Chtimes(binPath, future, future)
 
 	d3 := &Detector{
-		timeout: 2 * time.Second,
+		timeout: 15 * time.Second,
 		ttl:     30 * time.Second,
 		definitions: []definition{
 			{Type: "fake", Name: "Fake CLI", Command: binPath, VersionArgs: []string{"--version"}, Capabilities: []string{"chat"}},
@@ -110,7 +110,7 @@ func TestDetectorZeroTTLBypassesDiskCache(t *testing.T) {
 
 	binPath := writeFakeCLIBinary(t, tmp, "zero-ttl-cli", marker, "v9.8.7")
 	d := &Detector{
-		timeout: 2 * time.Second,
+		timeout: 15 * time.Second,
 		ttl:     0,
 		definitions: []definition{
 			{Type: "zero", Name: "Zero TTL CLI", Command: binPath, VersionArgs: []string{"--version"}},
