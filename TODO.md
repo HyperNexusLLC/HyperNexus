@@ -363,7 +363,7 @@ Verified the parked "slices 3–9 push" item is superseded; nothing is pending o
 - [x] RESOLVED (2026-12-07, e85d22724b): "Re-index vectors" control landed in the dashboard memory panel (wired to `POST /api/memory/re-embed`).
 - [x] RESOLVED (2026-12-07, e85d22724b): stats honesty — telemetry now reports `storeRows`/`vaultRows` (on-disk truth) alongside cache `rows`; -1 on error, never a fake zero.
 
-- [ ] P3 (2026-12-07): `vecCacheTTL=30s` re-loads the full vector matrix after any 30s idle window (~3.4s at 39k rows). Writes already keep the matrix coherent via `vecCacheRefresh`/`vecCacheDelete`, so the TTL could be raised or dropped — verify no external-writer assumption first.
+- [x] RESOLVED (2026-12-14, verified in code) — P3: `vecCacheTTL` raised 30s → 5min in `vector_sqlite.go:617` with comment documenting the rationale (in-band writes keep matrix coherent via `vecCacheRefresh`/`vecCacheDelete`; TTL is a safety net for external SQL/restores, not a correctness bound).
 - [x] RESOLVED (2026-12-07): tooltip/label sweep — every heading on the 10 uncovered real pages (tool-console, account, architecture, outreach, session-observatory, memory-analytics, commercial, context, tool-karma + mesh) now carries a `title=` tooltip; tool-karma's hard-coded stats honestly labeled as static snapshots. mesh/page.tsx additionally had a 121-line unreachable duplicate return excised.
 - [ ] P3 (2026-12-07): mechanical markdownlint style pass on TODO.md (MD022/MD032 blank-line nits flagged by the lint battery).
 - [x] RESOLVED (2026-12-07, v1.0.104): addon `vector_search` retry-once-on-transport-failure + honest error wording landed (`addons/pi/hypernexus.ts` + `~/.pi/agent/extensions/hypernexus.ts`; GET-only, writes never retry).
@@ -419,10 +419,7 @@ Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
   53-79ms measurements were transient (box load / live-vault bleed). No code
   change needed.
 
-- [ ] P2 (2026-12-08, interactive e2e): Dialog missing DialogTitle +
-      DialogDescription on the memory-search surface (Radix/shadcn a11y console
-      error + warning). Locate the dialog component and add the title/description
-      (or the aria-hidden variant). Details: docs/e2e/LOCAL-AUDIT-2026-12-08.md.
+- [x] RESOLVED (2026-12-14 cycle 15+17, verified in code) — P2: Dialog a11y (DialogTitle + DialogDescription) — exhaustive audit of all 10 `DialogContent` files in `packages/ui` + `apps/web` confirms every dialog has both. SkillLibrary gap fixed `3953cf45c7`. The "memory-search surface" label was inaccurate (`memory-search/page.tsx` has no Dialog).
 
 - [x] RESOLVED (2026-12-14, verified in code) — P1 (2026-12-08, packages/ui type debt after the tsconfig alias fix): 8 type errors from under the 150-import wall — ALL FIXED. kanban.tsx `active`/`over` destructured from event (line 276); debate.ts `participants`/`history` destructured from params (line 89); use-conductor.ts `status` from stopVibeKanban() (line 213); use-hardware.ts `status` from stopMining() (line 344). Each fix has an in-code comment documenting the splice damage. Full tsc deferred (box load) — spot-checks confirm the fixes.
 
@@ -435,8 +432,12 @@ Reproduced twice via `scripts/e2e-api-probe.cjs` (labeled writes + cleanup):
       (c) apps/web failures under root config are the DOCUMENTED alias
           artifact (see vitest.config.ts header comment — authoritative web
           suite runs from apps/web/ with its own config);
-      (d) packages/nexus-supervisor + apps/nexus-extension e2e + scripts
-          tests (2 each) — real surface debt, needs per-suite triage.
+      (d) TRIAGED 2026-12-14 cycle 17: `packages/nexus-supervisor` +
+          `scripts/dev_tabby_ready_helpers` FIXED (node:test → vitest import;
+          botched splice + wrong `waitForCoreBridgeShutdown` call signature) —
+          39/39 green. `apps/nexus-extension` content tests BLOCKED on
+          `undici/lib/handler/wrap-handler.js` missing (jsdom 28 dep, needs
+          `pnpm install`); `e2e/sidebar.spec.ts` is Playwright, not vitest.
 
 - [ ] P2 (2026-12-08, agents/maestro buildability): implementing the two
       never-existent modules (agent-capabilities.ts, utils/logger.ts — both

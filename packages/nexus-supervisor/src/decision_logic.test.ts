@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { DEFAULT_SETTINGS } from './settings.js';
 import { DEFAULT_SURFACE_PROFILE, resolveSurfaceProfile } from './surface_profiles.js';

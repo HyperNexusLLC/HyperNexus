@@ -266,8 +266,12 @@ describe('isDirectExecution', () => {
         let probeCalls = 0;
 
         await expect(waitForCoreBridgeShutdown(
-            ['http://127.0.0.1:4300/health', 'http://127.0.0.1:4300/api/sse'],
-            ['http://127.0.0.1:3001/health', 'http://127.0.0.1:3001/api/mesh/stream'],
+            [
+                'http://127.0.0.1:4300/health',
+                'http://127.0.0.1:4300/api/sse',
+                'http://127.0.0.1:3001/health',
+                'http://127.0.0.1:3001/api/mesh/stream',
+            ],
             {
                 timeoutMs: 50,
                 pollIntervalMs: 1,
@@ -285,6 +289,8 @@ describe('isDirectExecution', () => {
   Proto  Local Address          Foreign Address        State           PID
   TCP    127.0.0.1:4300         0.0.0.0:0              LISTENING       4242
 `, 4300)).toBe(4242);
+        expect(parseListeningPidFromNetstat(`
+  Proto  Local Address          Foreign Address        State           PID
   TCP    127.0.0.1:3001         0.0.0.0:0              LISTENING       4242
 `, 3001)).toBe(4242);
     });
