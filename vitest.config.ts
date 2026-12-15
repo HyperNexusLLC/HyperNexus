@@ -16,6 +16,13 @@ export default defineConfig({
         // globals without importing vitest — the project was authored
         // against a globals:true config that was never committed.
         globals: true,
+        // jsdom required: renderer tests (and several others) touch window,
+        // document, and DOM APIs. The project was authored against a DOM
+        // test environment.
+        environment: 'jsdom',
+        // jest-dom matchers (toBeInTheDocument, toHaveAttribute, etc.)
+        // plus global mocks for window.maestro, lucide-react, ResizeObserver.
+        setupFiles: ['agents/maestro/src/__tests__/setup.ts'],
         // Setting exclude REPLACES vitest's defaults, so restate the common
         // ones alongside the archive/vendor exclusions this file exists for.
         exclude: [
