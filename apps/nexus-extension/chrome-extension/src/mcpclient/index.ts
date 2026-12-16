@@ -13,6 +13,7 @@ import { WebSocketTransport } from './plugins/websocket/WebSocketTransport.js';
 import { DEFAULT_CLIENT_CONFIG } from './types/config.js';
 import { createLogger } from '@extension/shared/lib/logger';
 import { validateToolSchema } from './utils/schemaValidator.js';
+import { sendMessage } from 'webext-bridge/background';
 
 // Export core classes
 

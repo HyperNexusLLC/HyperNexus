@@ -17,6 +17,7 @@ import {
 } from '../mcpclient/index';
 import { sendAnalyticsEvent, trackError, collectDemographicData } from '../../utils/analytics';
 import { analyticsService } from '../../utils/analytics-service';
+import { initMemoryCapture } from './memory-capture';
 
 // Import message types for type safety
 import type {
@@ -31,6 +32,7 @@ import type {
   GetServerConfigRequest,
   UpdateServerConfigRequest,
   HeartbeatRequest,
+  HeartbeatResponse,
   ConnectionStatusChangedBroadcast,
   ToolUpdateBroadcast,
   ServerConfigUpdatedBroadcast,
@@ -602,6 +604,9 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   }
 });
 
+// HyperMemory capture rail (G1 page capture + G2 selection capture)
+initMemoryCapture(getServerUrl);
+
 chrome.runtime.onStartup.addListener(() => {
   logger.debug('Browser startup detected.');
   sendAnalyticsEvent('browser_startup', {});
@@ -843,7 +848,10 @@ onMessage('mcp:update-server-config', async ({ data }) => {
 
 onMessage('mcp:heartbeat', async ({ data }) => {
   const { timestamp, profileId } = data;
-//...
+  const activeProfileId = profileId || 'default-sse';
+  // The Nexus server does not publish telemetry today, so this stays
+  // undefined; the content script applies telemetry only when present.
+  const telemetry: HeartbeatResponse['telemetry'] = undefined;
   return {
     timestamp: Date.now(),
     isConnected,

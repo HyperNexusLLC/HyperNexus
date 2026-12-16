@@ -61,17 +61,21 @@ const manifest = {
     '*://*.chat.qwen.ai/*',
   ],
 
-  permissions: ['storage', 'clipboardWrite', 'contextMenus', 'history', 'bookmarks'],
+  // 'activeTab' + 'scripting' are for the HyperMemory capture rail (G1/G2):
+  // invocation-scoped page access only — no broad host permissions added.
+  permissions: ['storage', 'clipboardWrite', 'contextMenus', 'history', 'bookmarks', 'activeTab', 'scripting'],
   // permissions: ['storage', 'scripting', 'clipboardWrite'],
   // options_page: 'options/index.html',
   background: {
     service_worker: 'background.js',
     type: 'module',
   },
-  // action: {
-  //   default_popup: 'popup/index.html',
-  //   default_icon: 'icon-34.png',
-  // },
+  // No popup on purpose: action clicks fire chrome.action.onClicked,
+  // which the background wires to "Save page to HyperMemory" (G1).
+  action: {
+    default_title: 'Save page to HyperMemory',
+    default_icon: 'icon-34.png',
+  },
   // chrome_url_overrides: {
   //   newtab: 'new-tab/index.html',
   // },

@@ -109,6 +109,41 @@ export interface HeartbeatResponse {
   telemetry?: any;
 }
 
+// Save context (page/selection capture forwarded to Nexus Core memory)
+export interface SaveContextRequest {
+  content: string;
+  name?: string;
+  source?: string;
+  sourceUrl?: string;
+  sourceTitle?: string;
+  profileId?: string;
+  timestamp?: number;
+}
+
+export interface SaveContextResponse {
+  success: boolean;
+  error?: string;
+}
+
+// Browser history ingestion (background forwards history to Nexus Core)
+export interface IngestHistoryRequest {
+  limit?: number;
+}
+
+export interface IngestHistoryResponse {
+  success?: boolean;
+  error?: string;
+  [key: string]: unknown;
+}
+
+// Browser action executed by the content script on behalf of Nexus Core
+// (MCP-to-web). The result shape depends on the action, so it stays unknown.
+export interface ExecuteBrowserActionRequest {
+  method: string;
+  params?: any;
+  requestId: string | number;
+}
+
 // Broadcast message types (one-way messages from background to content)
 
 export interface ConnectionStatusChangedBroadcast {
@@ -144,6 +179,9 @@ export type McpMessageType =
   | 'mcp:get-server-config'
   | 'mcp:update-server-config'
   | 'mcp:heartbeat'
+  | 'mcp:save-context'
+  | 'mcp:ingest-history'
+  | 'mcp:execute-browser-action'
   | 'connection:status-changed'
   | 'mcp:tool-update'
   | 'mcp:server-config-updated'
@@ -179,6 +217,18 @@ export interface McpMessageMap {
     request: HeartbeatRequest;
     response: HeartbeatResponse;
   };
+  'mcp:save-context': {
+    request: SaveContextRequest;
+    response: SaveContextResponse;
+  };
+  'mcp:ingest-history': {
+    request: IngestHistoryRequest;
+    response: IngestHistoryResponse;
+  };
+  'mcp:execute-browser-action': {
+    request: ExecuteBrowserActionRequest;
+    response: unknown;
+  };
 }
 
 // Error categories for better error handling
@@ -209,6 +259,9 @@ export function isValidMessageType(type: string): type is McpMessageType {
     'mcp:get-server-config',
     'mcp:update-server-config',
     'mcp:heartbeat',
+    'mcp:save-context',
+    'mcp:ingest-history',
+    'mcp:execute-browser-action',
     'connection:status-changed',
     'mcp:tool-update',
     'mcp:server-config-updated',
@@ -290,6 +343,9 @@ declare module 'webext-bridge' {
     'mcp:get-server-config': ProtocolWithReturn<GetServerConfigRequest, GetServerConfigResponse>;
     'mcp:update-server-config': ProtocolWithReturn<UpdateServerConfigRequest, UpdateServerConfigResponse>;
     'mcp:heartbeat': ProtocolWithReturn<HeartbeatRequest, HeartbeatResponse>;
+    'mcp:save-context': ProtocolWithReturn<SaveContextRequest, SaveContextResponse>;
+    'mcp:ingest-history': ProtocolWithReturn<IngestHistoryRequest, IngestHistoryResponse>;
+    'mcp:execute-browser-action': ProtocolWithReturn<ExecuteBrowserActionRequest, unknown>;
 
     // One-way broadcasts from background to UI
     'connection:status-changed': ConnectionStatusChangedBroadcast;
