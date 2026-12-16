@@ -47,6 +47,8 @@ import (
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/interop"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/mcp"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/mesh"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/buslog"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/registry"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/orchestration"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/providers"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/sessionimport"
@@ -150,6 +152,8 @@ type Server struct {
 	cfg                config.Config
 	detector           controlplane.ToolProvider
 	mesh               *mesh.Service
+	registry           *registry.Service
+	busLog             *buslog.Log
 	startedAt          time.Time
 	mux                *http.ServeMux
 	lifecycleModes     map[string]any
@@ -564,6 +568,37 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 		a2aLogger:          orchestration.NewA2ALogger(cfg.WorkspaceRoot),
 	}
 	server.a2aBroker = orchestration.NewA2ABroker(server.a2aLogger)
+	// Hub build H1 (spec §2.1-2.2): the actor registry. A construction
+	// failure degrades to a nil service whose handlers answer 503 - it
+	// must never take the kernel down (the H0 outage lesson).
+	if regSvc, regErr := registry.New(filepath.Join(cfg.ConfigDir, "registry.db"), &registry.RegisterRequest{
+		ID: "node-" + server.mesh.LocalNodeID(), Kind: "node", Name: server.mesh.LocalNodeID(),
+		NodeID: server.mesh.LocalNodeID(), Owner: "kernel",
+		Capabilities: []string{"registry", "memory", "bus"}, Build: buildinfo.Version, TTLSec: 300,
+	}); regErr != nil {
+		log.Printf("[Registry] unavailable, running without actor registry: %v", regErr)
+	} else {
+		server.registry = regSvc
+		if !bgDisabled() {
+			go func() {
+				ticker := time.NewTicker(30 * time.Second)
+				defer ticker.Stop()
+				for range ticker.C {
+					if _, err := regSvc.SweepExpired(); err != nil {
+						log.Printf("[Registry] sweep failed: %v", err)
+					}
+					// Keep the node's own record alive while the kernel runs.
+					_, _ = regSvc.Heartbeat("node-" + server.mesh.LocalNodeID())
+				}
+			}()
+		}
+	}
+	// Hub build H2: the append-only bus log, sibling to the registry.
+	if busSvc, busErr := buslog.New(filepath.Join(cfg.ConfigDir, "bus.db")); busErr != nil {
+		log.Printf("[Bus] unavailable, running without bus log: %v", busErr)
+	} else {
+		server.busLog = busSvc
+	}
 	server.skillStore = harnesses.NewSkillStore(cfg.MainConfigDir)
 	server.skillRegistry = skillregistry.NewSkillRegistry()
 	server.skillDecision = skillregistry.NewSkillDecisionSystem(skillregistry.DefaultSkillDecisionConfig(), server.skillRegistry)
@@ -937,8 +972,11 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 	server.workflowEngine.Register(workflow.LintAndTestWorkflow(cfg.WorkspaceRoot))
 	server.workflowEngine.Register(workflow.LifecycleWorkflow(cfg.WorkspaceRoot, server.toolsRegistry))
 
-	// Start background prompt evolution loop
-	if !bgDisabled() {
+	// Start background prompt evolution loop. Guarded like the Warm() and
+	// gossip paths above: when memory.db failed to open, memoryVS is nil and
+	// the unconditional memoryVS.DB() deref panicked during boot
+	// (kernel-crash.log, Dec 13, 2026) - degraded, never crash.
+	if !bgDisabled() && memoryVS != nil {
 		skillregistry.StartPromptEvolutionLoop(context.Background(), memoryVS.DB(), 12*time.Hour)
 	}
 
@@ -973,6 +1011,16 @@ func (s *Server) Close() error {
 	if s.memoryManager != nil {
 		if err := s.memoryManager.Close(); err != nil {
 			errs = append(errs, fmt.Sprintf("closing memory manager: %v", err))
+		}
+	}
+	if s.registry != nil {
+		if err := s.registry.Close(); err != nil {
+			errs = append(errs, fmt.Sprintf("closing registry: %v", err))
+		}
+	}
+	if s.busLog != nil {
+		if err := s.busLog.Close(); err != nil {
+			errs = append(errs, fmt.Sprintf("closing bus log: %v", err))
 		}
 	}
 	if len(errs) > 0 {
@@ -2216,6 +2264,17 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/runtime/imported-instructions", s.handleImportedInstructions)
 	s.mux.HandleFunc("/api/startup/status", s.handleStartupStatus)
 	s.mux.HandleFunc("/api/mesh/status", s.handleMeshStatus)
+	s.mux.HandleFunc("/api/bus/send", s.handleBusSend)
+	s.mux.HandleFunc("/api/bus/inbox", s.handleBusInbox)
+	s.mux.HandleFunc("/api/bus/ack", s.handleBusAck)
+	s.mux.HandleFunc("/api/bus/thread", s.handleBusThread)
+	s.mux.HandleFunc("/api/registry/register", s.handleRegistryRegister)
+	s.mux.HandleFunc("/api/registry/heartbeat", s.handleRegistryHeartbeat)
+	s.mux.HandleFunc("/api/registry/deregister", s.handleRegistryDeregister)
+	s.mux.HandleFunc("/api/registry/list", s.handleRegistryList)
+	s.mux.HandleFunc("/api/registry/federated", s.handleRegistryFederated)
+	s.mux.HandleFunc("/api/hub/status", s.handleHubStatus)
+	s.mux.HandleFunc("/api/registry/get", s.handleRegistryGet)
 	s.mux.HandleFunc("/api/mesh/peers", s.handleMeshPeers)
 	s.mux.HandleFunc("/api/mesh/capabilities", s.handleMeshCapabilities)
 	s.mux.HandleFunc("/api/mesh/query-capabilities", s.handleMeshQueryCapabilities)
@@ -2826,6 +2885,17 @@ func (s *Server) handleAPIIndex(w http.ResponseWriter, _ *http.Request) {
 				{Path: "/api/runtime/imported-instructions", Category: "runtime", Description: "Read-only bridge to imported instructions generated by the main fork."},
 				{Path: "/api/startup/status", Category: "runtime", Description: "Truthful kernel startup readiness snapshot, including upstream control-plane dependency state."},
 				{Path: "/api/mesh/status", Category: "mesh", Description: "Native Go mesh node id plus current known peer count."},
+	{Path: "/api/bus/send", Category: "bus", Description: "Append a message to the hub bus log (hub H2); sender and recipient must be registered actors."},
+	{Path: "/api/bus/inbox", Category: "bus", Description: "Read a registered actor's inbox: log entries addressed to them after a cursor, unacked."},
+	{Path: "/api/bus/ack", Category: "bus", Description: "Acknowledge a bus entry so it leaves the actor's inbox."},
+	{Path: "/api/bus/thread", Category: "bus", Description: "Read a bus reply chain by root entry id."},
+	{Path: "/api/registry/register", Category: "registry", Description: "Register a session/node/service actor with this kernel (hub H1)."},
+	{Path: "/api/registry/heartbeat", Category: "registry", Description: "Heartbeat for a registered actor; revives stale records."},
+	{Path: "/api/registry/deregister", Category: "registry", Description: "Explicitly deregister an actor."},
+	{Path: "/api/registry/list", Category: "registry", Description: "List registry records, filterable by kind and status."},
+	{Path: "/api/registry/federated", Category: "registry", Description: "Local registry merged with every reachable federation peer's registry (hub H4)."},
+	{Path: "/api/hub/status", Category: "registry", Description: "Live hub truth: node id, actor counts by status, per-peer reachability (hub H6)."},
+	{Path: "/api/registry/get", Category: "registry", Description: "Fetch one registry record by id."},
 				{Path: "/api/mesh/peers", Category: "mesh", Description: "Known mesh peers discovered from the Go mesh visibility layer."},
 				{Path: "/api/mesh/capabilities", Category: "mesh", Description: "Combined capability map for the Go node plus upstream-discovered peers."},
 				{Path: "/api/mesh/query-capabilities", Category: "mesh", Description: "Detailed capability lookup for a specific mesh node, with upstream fallback when available."},

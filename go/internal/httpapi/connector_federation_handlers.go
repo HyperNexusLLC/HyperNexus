@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/buslog"
 )
 
 // Web Connector + Federation surfaces (docs/SESSION_CONNECTOR_DESIGN.md).
@@ -353,6 +355,7 @@ type federationEnvelope struct {
 	From   string `json:"from"`
 	To     string `json:"to"`
 	Text   string `json:"text"`
+	Kind   string `json:"kind,omitempty"`
 	TS     int64  `json:"ts"`
 	Nonce  string `json:"nonce"`
 	Sig    string `json:"sig"`
@@ -541,6 +544,10 @@ func (s *Server) handleFederationSend(w http.ResponseWriter, r *http.Request) {
 // returns the peer's receipt. Shared by /api/federation/send and the
 // bus-send auto-relay for `session@peer` addresses.
 func (s *Server) deliverFederated(ctx context.Context, peerName string, from string, to string, text string) (map[string]any, string, error) {
+	return s.deliverFederatedKind(ctx, peerName, from, to, text, "")
+}
+
+func (s *Server) deliverFederatedKind(ctx context.Context, peerName string, from string, to string, text string, kind string) (map[string]any, string, error) {
 	if from == "" || to == "" || strings.TrimSpace(text) == "" {
 		return nil, "", fmt.Errorf("from, to, and text are required")
 	}
@@ -554,7 +561,7 @@ func (s *Server) deliverFederated(ctx context.Context, peerName string, from str
 	}
 	env := federationEnvelope{
 		ID: newBusToken("fed"), From: from, To: to,
-		Text: text, TS: time.Now().UnixMilli(), Nonce: newBusToken("n"),
+		Text: text, Kind: kind, TS: time.Now().UnixMilli(), Nonce: newBusToken("n"),
 	}
 	// Prefer Ed25519 identity signatures; fall back to the shared-token
 	// HMAC when no identity is available. Receivers that registered our
@@ -659,6 +666,13 @@ func (s *Server) handleFederationReceive(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	// Hub H4: mirror into the append-only bus log so hub-native inboxes
+	// (/api/bus/inbox) receive cross-machine mail too, under the same id.
+	mirrorKind := env.Kind
+	if mirrorKind == "" {
+		mirrorKind = "federation"
+	}
+	s.busLogAppend(buslog.AppendRequest{ID: msgID, From: localFrom, To: env.To, Kind: mirrorKind, Text: env.Text})
 	s.enclaveVault.Audit(localFrom, "federation.receive", capability.TenantID, env.ID+" -> "+env.To)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": env.ID, "deliveredAs": msgID, "to": env.To})
 }

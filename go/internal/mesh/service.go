@@ -3,9 +3,13 @@ package mesh
 import (
 	"context"
 	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -204,9 +208,42 @@ func (s *Service) localCapabilities() []string {
 	}
 }
 
+// deriveLocalNodeID binds the node identity to the machine's enclave master
+// key when one is resolvable: the key is generated once per machine and
+// persisted in the config dir, so the derived ID is stable across restarts,
+// distinct per machine, and exposes no key material (truncated SHA-256 of
+// the key). The previous derivation hashed the install paths, which are
+// identical on mirrored installs, so two machines collided on one nodeId
+// (found Dec 13, 2026; hub build step H0). The path hash remains only as a
+// fallback for a config dir whose key cannot be resolved.
 func deriveLocalNodeID(cfg config.Config) string {
+	if key := loadEnclaveMasterKey(cfg.ConfigDir); len(key) == 32 {
+		sum := sha256.Sum256(key)
+		return "hypernexus-go-" + hex.EncodeToString(sum[:6])
+	}
 	sum := sha1.Sum([]byte(cfg.ConfigDir + "|" + cfg.WorkspaceRoot))
 	return "hypernexus-go-" + hex.EncodeToString(sum[:6])
+}
+
+// loadEnclaveMasterKey mirrors internal/enclave's key resolution (env
+// override, then <configDir>/enclave.master.key) without importing the
+// enclave package: mesh must not depend on the vault.
+func loadEnclaveMasterKey(configDir string) []byte {
+	if encoded := strings.TrimSpace(os.Getenv("HYPERNEXUS_ENCLAVE_KEY")); encoded != "" {
+		if key, err := base64.StdEncoding.DecodeString(encoded); err == nil && len(key) == 32 {
+			return key
+		}
+		return nil
+	}
+	raw, err := os.ReadFile(filepath.Join(configDir, "enclave.master.key"))
+	if err != nil {
+		return nil
+	}
+	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw)))
+	if err != nil || len(key) != 32 {
+		return nil
+	}
+	return key
 }
 
 func normalizeCapabilities(values []string) []string {

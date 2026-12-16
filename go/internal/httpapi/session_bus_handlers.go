@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"sort"
 	"strconv"
@@ -13,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/buslog"
+	"gitlab.com/HyperNexusLLC/HyperNexus/internal/registry"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/tools"
 )
 
@@ -160,6 +163,50 @@ func decodeBusSlice[T any](entries map[string]string) []T {
 	return out
 }
 
+
+// Hub H3: legacy-bus -> registry bridge. Sessions that register (or are
+// merely active) on the legacy session bus become first-class H1 registry
+// actors with the SAME id, so they are discoverable and addressable via
+// /api/bus/*. Bridged actors get a 600s TTL refreshed by any bus activity;
+// the bridge never fails a legacy request.
+func (s *Server) bridgeRegisterToRegistry(id, harness, model, thread string) {
+	if s.registry == nil || id == "" {
+		return
+	}
+	name := thread
+	if name == "" {
+		name = id
+	}
+	if _, err := s.registry.Register(registry.RegisterRequest{
+		ID: id, Kind: "session", Name: name, NodeID: s.mesh.LocalNodeID(),
+		Owner: harness, Capabilities: []string{"bus"}, Build: model, TTLSec: 600,
+	}); err != nil {
+		log.Printf("[Bus] registry bridge register failed for %s: %v", id, err)
+	}
+}
+
+func (s *Server) bridgeTouchRegistry(ctx context.Context, id string) {
+	if s.registry == nil || id == "" {
+		return
+	}
+	if _, err := s.registry.Heartbeat(id); err == nil {
+		return
+	}
+	// Not registered yet (a pre-H3 session): self-heal from its bus:reg:
+	// record if one exists.
+	entries, err := busPrefix(ctx, "bus:reg:"+id)
+	if err != nil {
+		return
+	}
+	for _, raw := range entries {
+		var reg sessionBusRegistration
+		if json.Unmarshal([]byte(raw), &reg) == nil && reg.ID == id {
+			s.bridgeRegisterToRegistry(reg.ID, reg.Harness, reg.Model, reg.Thread)
+			return
+		}
+	}
+}
+
 func (s *Server) handleSessionBusRegister(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
@@ -210,6 +257,7 @@ func (s *Server) handleSessionBusRegister(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	s.bridgeRegisterToRegistry(id, harness, rec.Model, thread)
 	resp := map[string]any{
 		"ok":         true,
 		"registered": id,
@@ -324,6 +372,10 @@ func (s *Server) handleSessionBusSend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	// Hub H2: mirror into the append-only bus log (same entry id).
+	s.busLogAppend(buslog.AppendRequest{ID: msgID, From: from, To: to, Text: text})
+	// Hub H3: bus activity keeps the sender's registry record alive.
+	s.bridgeTouchRegistry(r.Context(), from)
 	resp := map[string]any{
 		"ok":   true,
 		"msg":  msgID,
@@ -427,6 +479,7 @@ func (s *Server) handleSessionBusInbox(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	s.bridgeTouchRegistry(r.Context(), id)
 	totalPending := len(pending)
 	if limit > 0 && len(pending) > limit {
 		pending = pending[len(pending)-limit:]
@@ -580,6 +633,23 @@ func (s *Server) handleSessionBusReply(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	// Hub H2 defect fix: a reply used to be ONLY a bus:out: record, which
+	// no inbox ever delivered. Mirror it into the append-only log as an
+	// ordinary entry addressed to the original sender, and as a bus:msg:
+	// record so the legacy inbox delivers it too.
+	s.busLogAppend(buslog.AppendRequest{ID: outID, From: from, To: to, Kind: "reply", InReplyTo: inReplyTo, Status: status, Text: body.Text})
+	replyMsg := sessionBusMessage{
+		Msg:  newBusToken("bm"),
+		Kind: "reply",
+		From: from,
+		To:   to,
+		Text: body.Text,
+		TS:   time.Now().UnixMilli(),
+	}
+	if err := busPut(r.Context(), "bus:msg:"+replyMsg.Msg, replyMsg); err != nil {
+		log.Printf("[Bus] reply compat delivery write failed: %v", err)
+	}
+	s.bridgeTouchRegistry(r.Context(), from)
 	var inReply any
 	if rec.InReplyTo != "" {
 		inReply = rec.InReplyTo
@@ -631,6 +701,12 @@ func (s *Server) handleSessionBusThread(w http.ResponseWriter, r *http.Request) 
 	}
 	var rows []threadRow
 	for _, m := range decodeBusSlice[sessionBusMessage](msgEntries) {
+		// Hub H2: kind="reply" bus:msg: records are delivery copies of a
+		// bus:out: reply (so the legacy inbox delivers it); the canonical
+		// reply already renders from bus:out: below, so skip the copy here.
+		if m.Kind == "reply" {
+			continue
+		}
 		if id != "*" && m.From != id && m.To != id && m.To != "*" {
 			continue
 		}
