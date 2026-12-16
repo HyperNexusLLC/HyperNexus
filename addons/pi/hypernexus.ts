@@ -292,6 +292,140 @@ All tool calls are checked against HyperNexus enterprise RBAC. Blocked tools sho
 
 export default function (pi: ExtensionAPI) {
 	// ══════════════════════════════════════════════
+	// REGISTRY CLIENT (hub H1 — spec §3.3, NEW code)
+	// ══════════════════════════════════════════════
+	// The kernel-side actor registry (/api/registry/*) landed in the Dec 13
+	// hub build (H0–H6); no Pi extension version ever called it. This client
+	// registers the session on start, heartbeats on the widget interval's
+	// lifecycle, and deregisters best-effort on shutdown. It is additive:
+	// the L2 session priming record below is unchanged and still written.
+	// Kernel contract: register upserts by id and requires nodeId ==
+	// the kernel's mesh LocalNodeID (else 403); heartbeat {id} revives
+	// stale but never deregistered (404); deregister keeps the record as
+	// an audit corpse; ttlSec 90 = 3 missed beats at the 30s cadence.
+	const TN_REGISTRY_TTL_SEC = 90;
+	// "session-<session file basename>", set by the priming handler; empty
+	// means no stable identity (ephemeral session) — client stays out.
+	let tnRegistryId = "";
+	// 403 (foreign nodeId) or 404/503 at register (pre-registry kernel):
+	// stop attempting for the whole session, keep all other behavior.
+	let tnRegistryDisabled = false;
+	let tnRegistryWarned = false; // verbose log-once latch (403 case)
+	let tnRegistryHeartbeat: ReturnType<typeof setInterval> | null = null;
+	// The deregister request is shared across both shutdown handlers: the
+	// first starts it, the async CLEANUP handler awaits the same promise
+	// (pi awaits shutdown handlers, so the bounded call actually lands —
+	// a purely fire-and-forget fetch races process exit and can be lost).
+	let tnRegistryDeregisterPromise: Promise<void> | null = null;
+
+	function tnRegistryVerbose(msg: string) {
+		try {
+			if (pi.getFlag?.("tn-verbose")) console.error(`[tn-registry] ${msg}`);
+		} catch {
+			/* skip */
+		}
+	}
+
+	async function tnRegistryRegister(): Promise<void> {
+		if (!tnRegistryId || tnRegistryDisabled) return;
+		tnRegistryDeregisterPromise = null; // new registration cycle
+		try {
+			// nodeId comes from the kernel's own mesh status (the shape the
+			// widget already reads); unreachable kernel or absent nodeId
+			// skips registration silently.
+			const meshRes = await tnFetch("/api/mesh/status");
+			if (!meshRes.ok) return;
+			const mesh: any = await meshRes.json().catch(() => ({}));
+			const nodeId = mesh?.data?.nodeId ?? mesh?.nodeId ?? "";
+			if (!nodeId) return;
+			const res = await tnFetch("/api/registry/register", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					id: tnRegistryId,
+					kind: "session",
+					name: `TN • ${tnSessionId}`,
+					nodeId,
+					owner: "pi",
+					capabilities: ["memory", "tools", "skills"],
+					build: "v4", // header-comment version of this extension
+					ttlSec: TN_REGISTRY_TTL_SEC,
+				}),
+			});
+			if (res.ok) return;
+			if (res.status === 403) {
+				// TN_BASE reached another node's kernel: log once via the
+				// verbose flag and stop — never retry-loop on 403.
+				tnRegistryDisabled = true;
+				if (!tnRegistryWarned) {
+					tnRegistryWarned = true;
+					tnRegistryVerbose(
+						"register rejected 403 (foreign nodeId); registry client disabled for this session",
+					);
+				}
+				return;
+			}
+			if (res.status === 404 || res.status === 503) {
+				// Kernel predates the registry (or registry unavailable):
+				// disable for the session, everything else unchanged.
+				tnRegistryDisabled = true;
+				tnRegistryVerbose(
+					`register returned ${res.status}; registry client disabled for this session`,
+				);
+				return;
+			}
+			// Any other failure (incl. transport, status 0): skip silently.
+			// If the record never landed, the heartbeat's 404 path below
+			// re-registers once the kernel answers.
+		} catch {
+			/* never stall or fail the session */
+		}
+	}
+
+	async function tnRegistryBeat(): Promise<void> {
+		if (!tnRegistryId || tnRegistryDisabled) return;
+		try {
+			const res = await tnFetch("/api/registry/heartbeat", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ id: tnRegistryId }),
+			});
+			if (res.ok) return;
+			if (res.status === 404) {
+				// Record swept/unknown (or the start-time register never
+				// landed): re-register once, then continue.
+				await tnRegistryRegister();
+			}
+			// Any other failure: skip this beat silently.
+		} catch {
+			/* skip this beat */
+		}
+	}
+
+	function tnRegistryDeregister(): Promise<void> {
+		// Exactly-once across both shutdown handlers via the shared promise.
+		// Bounded by the fast budget: shutdown never hangs on a dead kernel.
+		// If it never lands, the TTL marks the record stale and it remains
+		// as an audit corpse — acceptable by kernel design.
+		if (!tnRegistryDeregisterPromise) {
+			if (!tnRegistryId) return Promise.resolve();
+			const id = tnRegistryId;
+			tnRegistryDeregisterPromise = (async () => {
+				try {
+					await tnFetchWithTimeout("/api/registry/deregister", TN_FAST_TIMEOUT_MS, {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ id }),
+					});
+				} catch {
+					/* skip */
+				}
+			})();
+		}
+		return tnRegistryDeregisterPromise;
+	}
+
+	// ══════════════════════════════════════════════
 	// SESSION PRIMING
 	// ══════════════════════════════════════════════
 
@@ -308,6 +442,11 @@ export default function (pi: ExtensionAPI) {
 		} catch {
 			/* skip */
 		}
+
+		// Registry identity (spec §3.3 step 3): stable per session file, so
+		// a Pi restart re-registers the same record (kernel upsert) instead
+		// of minting a duplicate.
+		tnRegistryId = tnSessionId ? `session-${tnSessionId}` : "";
 
 		// NOTE: no MCP presence check here — pi.getMcpServers() does not include
 		// mcp.json servers yet at session_start, so any check would false-positive.
@@ -331,6 +470,11 @@ export default function (pi: ExtensionAPI) {
 
 		// Refresh stats widget
 		refreshWidget(ctx);
+
+		// Registry registration (spec §3.3): additive, fire-and-forget —
+		// bounded by tnFetch's timeout and never awaited, so it cannot
+		// stall or fail the session.
+		void tnRegistryRegister();
 	});
 
 	// MCP single source of truth is ~/.pi/agent/mcp.json ("hypernexus", stdio,
@@ -4570,6 +4714,12 @@ export default function (pi: ExtensionAPI) {
 			for (const ms of [800, 2500, 6000])
 				setTimeout(() => refreshWidget(ctx), ms);
 			widgetInterval = setInterval(() => refreshWidget(ctx), 60000); // Every 60s
+			// Registry heartbeat rides the widget interval's lifecycle —
+			// created and cleared at exactly the same points — at the 30s
+			// cadence the 90s registry TTL assumes (spec §3.3 step 4).
+			tnRegistryHeartbeat = setInterval(() => {
+				void tnRegistryBeat();
+			}, 30000);
 		}
 	});
 
@@ -4590,6 +4740,13 @@ export default function (pi: ExtensionAPI) {
 			clearInterval(widgetInterval);
 			widgetInterval = null;
 		}
+		if (tnRegistryHeartbeat) {
+			clearInterval(tnRegistryHeartbeat);
+			tnRegistryHeartbeat = null;
+		}
+		// Starts the shared deregister request; the async CLEANUP handler
+		// below awaits the same promise so it lands before exit.
+		void tnRegistryDeregister();
 	});
 
 	// 8. /tn-tools — semantic tool discovery across all MCP servers
@@ -4936,5 +5093,13 @@ export default function (pi: ExtensionAPI) {
 			clearInterval(widgetInterval);
 			widgetInterval = null;
 		}
+		if (tnRegistryHeartbeat) {
+			clearInterval(tnRegistryHeartbeat);
+			tnRegistryHeartbeat = null;
+		}
+		// Await the shared deregister promise (started by the widget
+		// shutdown handler above): pi awaits shutdown handlers, and the
+		// call is bounded by the fast timeout, so shutdown cannot hang.
+		await tnRegistryDeregister();
 	});
 }
