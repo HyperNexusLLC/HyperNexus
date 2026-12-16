@@ -1,0 +1,153 @@
+{
+  "name": "grok-build",
+  "displayName": "Grok Build - SpaceXAI Coding Agent",
+  "description": "Grok Build terminal AI agent integration for VS Code - edit files, run commands, manage tasks",
+  "version": "1.0.0",
+  "publisher": "hypernexus",
+  "repository": {
+    "type": "git",
+    "url": "https://gitlab.com/HyperNexusLLC/HyperNexus.git"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "AI",
+    "Machine Learning",
+    "Linters",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "grok",
+    "xai",
+    "spacexai",
+    "ai",
+    "agent",
+    "coding",
+    "tui",
+    "mcp",
+    "acp"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "grok.open",
+        "title": "Grok: Open Terminal"
+      },
+      {
+        "command": "grok.explain",
+        "title": "Grok: Explain Code"
+      },
+      {
+        "command": "grok.fix",
+        "title": "Grok: Fix Code"
+      },
+      {
+        "command": "grok.refactor",
+        "title": "Grok: Refactor Code"
+      },
+      {
+        "command": "grok.test",
+        "title": "Grok: Generate Tests"
+      },
+      {
+        "command": "grok.review",
+        "title": "Grok: Review Code"
+      },
+      {
+        "command": "grok.chat",
+        "title": "Grok: Open Chat Panel"
+      },
+      {
+        "command": "grok.task",
+        "title": "Grok: Run Task"
+      },
+      {
+        "command": "grok.search",
+        "title": "Grok: Search Web"
+      },
+      {
+        "command": "grok.headless",
+        "title": "Grok: Run Headless"
+      }
+    ],
+    "configuration": {
+      "title": "Grok Build",
+      "properties": {
+        "grok.path": {
+          "type": "string",
+          "default": "grok",
+          "description": "Path to grok binary"
+        },
+        "grok.autoStart": {
+          "type": "boolean",
+          "default": false,
+          "description": "Auto-start Grok on VS Code launch"
+        },
+        "grok.defaultModel": {
+          "type": "string",
+          "default": "grok-2",
+          "description": "Default model to use"
+        },
+        "grok.enableMCP": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable MCP tool integration"
+        },
+        "grok.mcpEndpoint": {
+          "type": "string",
+          "default": "http://localhost:8080/mcp",
+          "description": "MCP server endpoint"
+        },
+        "grok.enableWebSearch": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable web search capabilities"
+        },
+        "grok.headlessTimeout": {
+          "type": "number",
+          "default": 300,
+          "description": "Headless mode timeout in seconds"
+        }
+      }
+    },
+    "menus": {
+      "editor/context": [
+        {
+          "command": "grok.explain",
+          "when": "editorHasSelection",
+          "group": "grok@1"
+        },
+        {
+          "command": "grok.fix",
+          "when": "editorHasSelection",
+          "group": "grok@2"
+        },
+        {
+          "command": "grok.refactor",
+          "when": "editorHasSelection",
+          "group": "grok@3"
+        },
+        {
+          "command": "grok.test",
+          "when": "editorHasSelection",
+          "group": "grok@4"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.3.0"
+  }
+}

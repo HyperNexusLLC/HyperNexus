@@ -1,0 +1,64 @@
+{
+  "name": "grok",
+  "displayName": "Grok - xAI Integration",
+  "description": "Grok AI integration for HyperNexus",
+  "version": "1.0.0",
+  "publisher": "hypernexus",
+  "repository": {
+    "type": "git",
+    "url": "https://gitlab.com/HyperNexusLLC/HyperNexus.git"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "AI",
+    "Machine Learning"
+  ],
+  "keywords": [
+    "grok",
+    "xai",
+    "ai",
+    "mcp"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "grok.chat",
+        "title": "Grok: Open Chat"
+      },
+      {
+        "command": "grok.explain",
+        "title": "Grok: Explain Code"
+      }
+    ],
+    "configuration": {
+      "title": "Grok",
+      "properties": {
+        "grok.apiKey": {
+          "type": "string",
+          "description": "xAI API Key"
+        },
+        "grok.model": {
+          "type": "string",
+          "default": "grok-2",
+          "description": "Grok model to use"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.3.0"
+  }
+}
