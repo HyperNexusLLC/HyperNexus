@@ -132,6 +132,13 @@ type VectorStore struct {
 	vecCacheHits   atomic.Uint64
 	vecCacheMisses atomic.Uint64
 	vecCacheLoads  atomic.Uint64
+	// dbPath is the memory.db file path ("" only before construction) —
+	// used to size the WAL sidecar for hub status and checkpoint telemetry.
+	dbPath string
+	// embedDeadLetter counts embeddings whose insert failed AND whose retry
+	// enqueue also failed (or that exhausted drain retries): truly lost
+	// vectors, kept visible instead of silently dropped (Phase 1 step 4).
+	embedDeadLetter atomic.Uint64
 	// warmHook is a TEST-ONLY seam fired at the top of every vec-cache ensure
 	// (ensureVecCacheLocked) — the cold-start step the boot Warm() exercises
 	// (embedder warm-up + matrix load cost). Tests inject a slow or GC-churning
@@ -154,7 +161,7 @@ func sqliteDSNWithPragmas(dbPath string) string {
 	if strings.Contains(dbPath, "?") {
 		sep = "&"
 	}
-	return dbPath + sep + "_pragma=busy_timeout(20000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
+	return dbPath + sep + "_pragma=busy_timeout(20000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=wal_autocheckpoint(4096)"
 }
 
 // isSQLITEBusy reports whether err is transient lock contention.
@@ -232,6 +239,16 @@ func NewVectorStore(dbPath string) (*VectorStore, error) {
 		return nil, fmt.Errorf("failed to init scratchpad schema: %w", err)
 	}
 
+	// Embedding retry queue (Phase 1 step 4): storeEmbedding used to
+	// discard its insert error, silently orphaning records from semantic
+	// search. Failed inserts land in embed_retry_queue and are drained by
+	// the memory manager's maintenance engine; only a failed enqueue (or
+	// exhausted retries) counts as a dead letter.
+	if _, err := db.Exec(embedRetrySchemaSQL); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("failed to init embed retry schema: %w", err)
+	}
+
 	// Initialize FTS5 full-text search (creates l2_memory_fts virtual table + triggers)
 	if _, err := db.Exec(ftsSchemaSQL); err != nil {
 		fmt.Printf("Warning: failed to init FTS5 schema: %v\n", err)
@@ -257,6 +274,7 @@ func NewVectorStore(dbPath string) (*VectorStore, error) {
 
 	return &VectorStore{
 		db:            db,
+		dbPath:        dbPath,
 		l1Cache:       make(map[string]*l1Entry),
 		l1Max:         100,
 		coldArchive:   l3,
@@ -378,16 +396,35 @@ func (s *VectorStore) Commit(ctx context.Context, entry controlplane.L2VaultReco
 // cheap deterministic hash vector when the semantic model returned nothing)
 // and refreshes the in-process vector cache. Safe to call from the embed
 // worker or inline: it touches the DB and vecMu, never s.mu.
-func (s *VectorStore) storeEmbedding(id, content string, vec []float32) {
+//
+// Phase 1 step 4: the insert error is NO LONGER discarded. A failed insert
+// is queued in embed_retry_queue for the maintenance drain and the error is
+// returned to the caller; only if the enqueue itself fails does the vector
+// count as a dead letter (see EmbedRetryStats).
+func (s *VectorStore) storeEmbedding(id, content string, vec []float32) error {
+	if err := s.insertVec(id, vec, content); err != nil {
+		s.enqueueEmbedRetry(id, content, err)
+		return err
+	}
+	// A durable vector supersedes any queued retry for the same record.
+	_, _ = s.db.Exec(`DELETE FROM embed_retry_queue WHERE id = ?`, id)
+	s.vecCacheRefresh(context.Background(), id)
+	return nil
+}
+
+// insertVec writes one embedding row, substituting the deterministic hash
+// vector when vec is nil (model unavailable). Shared by storeEmbedding and
+// the retry drain so both honour the same fallback contract.
+func (s *VectorStore) insertVec(id string, vec []float32, content string) error {
 	if vec == nil {
 		vec = simpleEmbed(content, fallbackDim)
 	}
-	_, _ = s.db.Exec(`
+	_, err := s.db.Exec(`
 		INSERT INTO vec_l2_vault (id, embedding)
 		VALUES (?, ?)
 		ON CONFLICT(id) DO UPDATE SET embedding = excluded.embedding
 	`, id, encodeVec(vec))
-	s.vecCacheRefresh(context.Background(), id)
+	return err
 }
 
 // DeleteMemory removes a memory from the L2 vault AND every in-process cache.
@@ -1936,4 +1973,118 @@ func simpleEmbed(text string, dim int) []float32 {
 		}
 	}
 	return vec
+}
+
+// --- Phase 1 step 4: WAL checkpointing + embedding durability -------------
+
+const embedRetrySchemaSQL = `
+CREATE TABLE IF NOT EXISTS embed_retry_queue (
+	id TEXT PRIMARY KEY,
+	content TEXT NOT NULL,
+	attempts INTEGER NOT NULL DEFAULT 0,
+	last_error TEXT NOT NULL DEFAULT '',
+	queued_at TEXT NOT NULL DEFAULT ''
+);
+`
+
+// embedRetryMaxAttempts bounds the drain: a row that keeps failing after
+// this many drain attempts is dropped and counted as a dead letter.
+const embedRetryMaxAttempts = 10
+
+// enqueueEmbedRetry records a failed embedding insert for later draining.
+// If the enqueue itself fails the vector is truly lost — count it as a dead
+// letter instead of dropping it silently.
+func (s *VectorStore) enqueueEmbedRetry(id, content string, cause error) {
+	_, err := s.db.Exec(`
+		INSERT INTO embed_retry_queue (id, content, attempts, last_error, queued_at)
+		VALUES (?, ?, 1, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			attempts = embed_retry_queue.attempts + 1,
+			last_error = excluded.last_error,
+			queued_at = excluded.queued_at
+	`, id, content, cause.Error(), time.Now().UTC().Format("2006-01-02 15:04:05"))
+	if err != nil {
+		s.embedDeadLetter.Add(1)
+	}
+}
+
+// EmbedRetryStats reports (queued retries, dead letters) for hub status.
+func (s *VectorStore) EmbedRetryStats(ctx context.Context) (int, uint64) {
+	var pending int
+	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM embed_retry_queue`).Scan(&pending)
+	return pending, s.embedDeadLetter.Load()
+}
+
+// DrainEmbedRetries retries up to limit queued embedding inserts, oldest
+// first. Successful rows are deleted; failures bump attempts, and rows
+// that exhaust embedRetryMaxAttempts are dropped into the dead-letter
+// counter. Returns (drained, stillFailing).
+func (s *VectorStore) DrainEmbedRetries(ctx context.Context, limit int) (int, int) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, content, attempts FROM embed_retry_queue ORDER BY queued_at ASC LIMIT ?`, limit)
+	if err != nil {
+		return 0, 0
+	}
+	type retryItem struct {
+		id, content string
+		attempts    int
+	}
+	var items []retryItem
+	for rows.Next() {
+		var it retryItem
+		if rows.Scan(&it.id, &it.content, &it.attempts) == nil {
+			items = append(items, it)
+		}
+	}
+	rows.Close()
+	if rows.Err() != nil {
+		return 0, 0
+	}
+	drained, failing := 0, 0
+	for _, it := range items {
+		vec := localEmbed(ctx, it.content)
+		if err := s.insertVec(it.id, vec, it.content); err != nil {
+			failing++
+			if it.attempts+1 >= embedRetryMaxAttempts {
+				_, _ = s.db.ExecContext(ctx, `DELETE FROM embed_retry_queue WHERE id = ?`, it.id)
+				s.embedDeadLetter.Add(1)
+			} else {
+				_, _ = s.db.ExecContext(ctx, `UPDATE embed_retry_queue SET attempts = attempts + 1, last_error = ? WHERE id = ?`, err.Error(), it.id)
+			}
+			continue
+		}
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM embed_retry_queue WHERE id = ?`, it.id)
+		s.vecCacheRefresh(ctx, it.id)
+		drained++
+	}
+	return drained, failing
+}
+
+// WALBytes returns the current size of the WAL sidecar file (0 when the
+// store is in-memory or no WAL exists yet).
+func (s *VectorStore) WALBytes() int64 {
+	if s.dbPath == "" || s.dbPath == ":memory:" {
+		return 0
+	}
+	fi, err := os.Stat(s.dbPath + "-wal")
+	if err != nil {
+		return 0
+	}
+	return fi.Size()
+}
+
+// CheckpointWAL issues PRAGMA wal_checkpoint(TRUNCATE): committed frames
+// are folded back into the main DB and the WAL file is truncated. Returns
+// the number of checkpointed pages. A busy result (a reader holds the WAL)
+// is partial progress, not an error — the error is non-nil only when the
+// pragma itself fails.
+func (s *VectorStore) CheckpointWAL(ctx context.Context) (int, error) {
+	if s.dbPath == ":memory:" {
+		return 0, nil
+	}
+	var busy, logPages, checkpointed int
+	err := s.db.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &logPages, &checkpointed)
+	if err != nil {
+		return 0, fmt.Errorf("wal_checkpoint: %w", err)
+	}
+	return checkpointed, nil
 }

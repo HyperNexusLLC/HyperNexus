@@ -538,7 +538,28 @@ type SummaryBucket struct {
 }
 
 func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
-	memoryManager := memorystore.NewManager(filepath.Join(cfg.ConfigDir, "memory.json"))
+	// Phase 1 step 4 (memory canonicalization): ONE canonical VectorStore
+	// for memory.db per process, constructed first and shared — the memory
+	// Manager below and the reactor/GlobalVectorStore further down all use
+	// this instance. memory.db used to be opened twice in this process,
+	// and the two handles' mutexes + single connections contended through
+	// the SQLite file lock, starving /api/memory/add commits into silent
+	// loss. The open error is captured, not discarded: a nil store is the
+	// supported degraded mode (handlers answer 503), but the reason must
+	// be visible in the log (logs must not lie).
+	// The store open must not depend on some other subsystem having
+	// created ConfigDir first (previously the reactor's open at the bottom
+	// of New() only worked because the registry, constructed in between,
+	// created the directory as a side effect — the Manager's earlier open
+	// silently failed on any fresh config dir).
+	if err := os.MkdirAll(cfg.ConfigDir, 0o755); err != nil {
+		log.Printf("[Memory] cannot create config dir %s: %v", cfg.ConfigDir, err)
+	}
+	memoryVS, vsErr := memorystore.NewVectorStore(filepath.Join(cfg.ConfigDir, "memory.db"))
+	if vsErr != nil {
+		log.Printf("[Memory] vector store unavailable, running degraded: %v", vsErr)
+	}
+	memoryManager := memorystore.NewManager(filepath.Join(cfg.ConfigDir, "memory.json"), memoryVS)
 	codeExecutor := codeexec.NewSandbox(filepath.Join(cfg.WorkspaceRoot, ".hypernexus", "sandbox"))
 	server := &Server{
 		cfg:           cfg,
@@ -752,15 +773,11 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 		systray.Start(server.eventBus)
 		StartInstructionWatcher(cfg.WorkspaceRoot)
 	}
-	// Capture the open error instead of discarding it: when memory.db fails
-	// to open (transient SQLite lock contention - seen with stale/zombie
-	// instances) memoryVS is nil, and several callers below used to deref it
-	// unconditionally. The nil store is a supported degraded mode now, but
-	// the reason must be visible in the log (logs must not lie).
-	memoryVS, vsErr := memorystore.NewVectorStore(filepath.Join(cfg.ConfigDir, "memory.db"))
-	if vsErr != nil {
-		log.Printf("[Memory] vector store unavailable, running degraded (gossip sync disabled): %v", vsErr)
-	}
+	// memoryVS is the ONE canonical store constructed at the top of New()
+	// and shared with the memory Manager (Phase 1 step 4) — memory.db is
+	// deliberately NOT opened a second time here. When the open failed,
+	// memoryVS is nil: the supported degraded mode the gossip gate below
+	// already handles.
 	tools.GlobalVectorStore = memoryVS
 	server.memoryReactor = memorystore.NewMemoryReactor(cfg.WorkspaceRoot, memoryVS)
 	server.memoryArchiver = memorystore.NewMemoryArchiver(cfg.WorkspaceRoot, memoryVS)
@@ -1442,6 +1459,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/memory/spaced-repetition/due", s.handleMemorySpacedRepetitionDue)
 	s.mux.HandleFunc("/api/memory/spaced-repetition/review", s.handleMemorySpacedRepetitionReview)
 	s.mux.HandleFunc("/api/memory/sleep-cycle", s.handleMemorySleepCycle)
+	s.mux.HandleFunc("/api/memory/reembed", guard(s.handleMemoryReembed))
 	s.mux.HandleFunc("/api/memory/scratchpad/get", s.handleMemoryGetScratchpad)
 	s.mux.HandleFunc("/api/memory/scratchpad/set", s.handleMemorySetScratchpad)
 	s.mux.HandleFunc("/api/code/exec", s.handleCodeExec)

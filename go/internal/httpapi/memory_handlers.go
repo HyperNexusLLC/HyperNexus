@@ -51,7 +51,14 @@ func (s *Server) handleMemoryAdd(w http.ResponseWriter, r *http.Request) {
 	// vector store or the L2 SQLite+FTS5 index). Identity derives over the
 	// redacted text downstream, keeping ids and stored content consistent.
 	req.Content, _ = controlplane.RedactForIngest(req.Content)
-	s.memoryManager.AddMemory(req.Content)
+	// Honest add contract (Phase 1 step 4): a 201 is issued only when the
+	// write actually committed. The Manager's commit error used to be
+	// discarded inside AddMemory, so this endpoint reported success for
+	// memories that never landed in any store.
+	if err := s.memoryManager.AddMemory(req.Content); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "memory write failed: " + err.Error()})
+		return
+	}
 	l2ID := ""
 
 	// Also index into L2 SQLite + FTS5 so memories saved by harness extensions
@@ -100,15 +107,16 @@ func (s *Server) handleMemoryAdd(w http.ResponseWriter, r *http.Request) {
 			Content:   content,
 		}
 		vs := s.memoryReactor.VectorStore()
-		commitCtx, cancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
+		// ONE commit with a realistic budget (Phase 1 step 4). The old code
+		// allowed 1.5s and, on failure, retried once in a background
+		// goroutine whose error was discarded — the exact mechanism that
+		// made accepted writes vanish silently under lock contention.
+		commitCtx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		commitErr := vs.Commit(commitCtx, record)
 		cancel()
 		if commitErr != nil {
-			go func(rec controlplane.L2VaultRecord) {
-				bgCtx, bgCancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer bgCancel()
-				_ = vs.Commit(bgCtx, rec)
-			}(record)
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "memory index commit failed: " + commitErr.Error()})
+			return
 		}
 	}
 
@@ -145,9 +153,14 @@ func (s *Server) handleMemoryAddHistory(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	stored := 0
 	for _, item := range req.History {
 		content := fmt.Sprintf("Visited: %v (%v)", item["title"], item["url"])
-		s.memoryManager.AddMemory(content)
+		if err := s.memoryManager.AddMemory(content); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": "history import failed: " + err.Error(), "count": stored})
+			return
+		}
+		stored++
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "count": len(req.History)})
@@ -352,6 +365,26 @@ func (s *Server) handleMemorySleepCycle(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
+}
+
+// handleMemoryReembed serves POST /api/memory/reembed — the one-shot
+// embedding backfill (Phase 1 step 4). ReEmbedAll re-embeds every L2
+// vault record whose stored vector is missing or not from the local
+// model, including the records orphaned when storeEmbedding discarded
+// its insert error (375 at diagnosis time). Operator-invoked only: it
+// never runs at boot or on a timer; the deploy runbook calls it once
+// after the swap.
+func (s *Server) handleMemoryReembed(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "method not allowed"})
+		return
+	}
+	if s.memoryReactor == nil || s.memoryReactor.VectorStore() == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": "vector store not initialized"})
+		return
+	}
+	updated, skipped, errs := s.memoryReactor.VectorStore().ReEmbedAll(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "updated": updated, "skipped": skipped, "errors": errs})
 }
 
 func (s *Server) handleMemoryGetScratchpad(w http.ResponseWriter, r *http.Request) {

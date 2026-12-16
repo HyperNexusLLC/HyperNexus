@@ -349,7 +349,23 @@ func (s *Server) handleHubStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		peers = append(peers, ps)
 	}
+	// Memory truth (Phase 1 step 4): the L2 counts (same source as
+	// /api/memory/stats), the live WAL size, and the embedding-retry
+	// queue state — the numbers that would have exposed the silent
+	// write loss and the pinned WAL at a glance.
+	memory := map[string]any{}
+	if s.memoryReactor != nil && s.memoryReactor.VectorStore() != nil {
+		vs := s.memoryReactor.VectorStore()
+		vaultCount, ftsCount, _ := s.collectL2Counts(r.Context())
+		pending, dead := vs.EmbedRetryStats(r.Context())
+		memory["vaultCount"] = vaultCount
+		memory["ftsCount"] = ftsCount
+		memory["walBytes"] = vs.WALBytes()
+		memory["embedRetryPending"] = pending
+		memory["embedDeadLetter"] = dead
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{
 		"nodeId": nodeID, "actors": counts, "peers": peers, "generatedAt": time.Now().UnixMilli(),
+		"memory": memory,
 	}})
 }
