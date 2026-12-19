@@ -1359,8 +1359,28 @@ func cmdMCP(args []string) int {
 			cmd.Dir = workspaceRoot
 			cmd.Stdout = nil
 			cmd.Stderr = nil
-			if spawnErr := cmd.Start(); spawnErr == nil {
-				log.Printf("[MCP] Spawned TN Kernel serve daemon in background")
+			// Re-check the serve lock immediately before spawning: a sibling
+			// MCP tab may have spawned serve after our /health probe failed
+			// (the fleet's tabs auto-spawn together). If a live holder is
+			// recorded, a duplicate spawn is exactly the second-serve race —
+			// skip it and go straight to the lockfile/health wait below. The
+			// serve-side lockfile.Acquire is the hard guarantee behind this;
+			// this check only avoids spawning a process just to have it
+			// refused. MCP stdio sessions never take the serve lock — this
+			// only reads it, as before.
+			spawn := true
+			if rec, rerr := lockfile.Read(cfg.LockPath()); rerr == nil && lockfile.HolderAlive(rec) {
+				log.Printf("[MCP] TN Kernel serve already running or starting (pid %d on %s:%d) — skipping duplicate spawn", rec.PID, rec.Host, rec.Port)
+				spawn = false
+			}
+			started := false
+			if spawn {
+				if spawnErr := cmd.Start(); spawnErr == nil {
+					log.Printf("[MCP] Spawned TN Kernel serve daemon in background")
+					started = true
+				}
+			}
+			if !spawn || started {
 				// Wait for TN Kernel to start and write lockfile
 				for retries := 0; retries < 15; retries++ {
 					time.Sleep(200 * time.Millisecond)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -308,9 +309,43 @@ func runServe(args []string) int {
 		log.Printf("No hypernexus.lic license file found. Running under free limitations.")
 	}
 
-	// Single-instance guard: refuse to start if the port is already serving.
-	// Use a direct TCP dial (no proxy) — Go's http.Client routes localhost through
-	// system proxies on Windows, which would false-negative the health probe.
+	// Single-instance guard: atomically acquire the config-dir-keyed serve
+	// lock BEFORE opening the memory store (httpapi.New below). The old
+	// read-check-write sequence was not atomic — two serves launched together
+	// (the fleet's MCP tabs auto-spawning at once) both passed the check and
+	// both opened the store, and only the port bind sorted them out.
+	// lockfile.Acquire creates the lock with O_CREATE|O_EXCL, reclaims it
+	// when the recorded holder is dead, and reports a live holder as
+	// ErrAlreadyRunning, so exactly one serve ever proceeds past this point.
+	record := lockfile.Record{
+		Host:      cfg.Host,
+		Port:      cfg.Port,
+		PID:       os.Getpid(),
+		Version:   buildinfo.Version,
+		StartedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+	lockHandle, err := lockfile.Acquire(cfg.LockPath(), record)
+	if err != nil {
+		if errors.Is(err, lockfile.ErrAlreadyRunning) {
+			var holder lockfile.Record
+			var are *lockfile.AlreadyRunningError
+			if errors.As(err, &are) {
+				holder = are.Holder
+			}
+			log.Printf("Another HyperNexus instance is already running on %s:%d (pid %d, started %s). Refusing to start a second instance. Use /api/shutdown to stop it first.", holder.Host, holder.Port, holder.PID, holder.StartedAt)
+			return 0
+		}
+		log.Printf("failed to acquire lock file: %v", err)
+		return 1
+	}
+	defer lockHandle.Release()
+
+	// Belt-and-braces: we hold the lock, but the configured port may still be
+	// bound by a NON-HyperNexus process (which would never write our lock).
+	// Our own listener is not up yet, so a successful dial can only be a
+	// foreign process — refuse, as before. Use a direct TCP dial (no proxy) —
+	// Go's http.Client routes localhost through system proxies on Windows,
+	// which would false-negative the probe.
 	checkAlive := func(host string, port int) bool {
 		addr := net.JoinHostPort(host, fmt.Sprint(port))
 		conn, err := net.DialTimeout("tcp", addr, 1500*time.Millisecond)
@@ -320,33 +355,10 @@ func runServe(args []string) int {
 		_ = conn.Close()
 		return true
 	}
-	if existing, err := lockfile.Read(cfg.LockPath()); err == nil {
-		if checkAlive(existing.Host, existing.Port) {
-			log.Printf("Another HyperNexus instance is already running on %s:%d (pid %d, started %s). Refusing to start a second instance. Use /api/shutdown to stop it first.", existing.Host, existing.Port, existing.PID, existing.StartedAt)
-			return 0
-		}
-		log.Printf("Stale lock file found (previous instance on %s:%d is gone). Proceeding with startup.", existing.Host, existing.Port)
-		_ = os.Remove(cfg.LockPath())
-	} else if checkAlive(cfg.Host, cfg.Port) {
-		// No lock file but the port is live — still refuse.
-		log.Printf("Port %s:%d is already in use by a running HyperNexus instance (no lock file). Refusing to start.", cfg.Host, cfg.Port)
+	if checkAlive(cfg.Host, cfg.Port) {
+		log.Printf("Port %s:%d is already in use by a running process (lock was free). Refusing to start.", cfg.Host, cfg.Port)
 		return 0
 	}
-
-	record := lockfile.Record{
-		Host:      cfg.Host,
-		Port:      cfg.Port,
-		PID:       os.Getpid(),
-		Version:   buildinfo.Version,
-		StartedAt: time.Now().UTC().Format(time.RFC3339),
-	}
-	if err := lockfile.Write(cfg.LockPath(), record); err != nil {
-		log.Printf("failed to write lock file: %v", err)
-		return 1
-	}
-	defer func() {
-		_ = os.Remove(cfg.LockPath())
-	}()
 
 	// Set console window title so it doesn't inherit a stale label
 	// (e.g. "pi" from a prior Pi CLI session in the same terminal).
