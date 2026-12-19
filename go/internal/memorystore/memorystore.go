@@ -28,13 +28,59 @@ type Manager struct {
 	enc      *MemoryEncryption
 }
 
-func NewManager(path string) *Manager {
-	// The path here is for the JSON file, but we'll use a SQLite DB next to it
-	dbPath := filepath.Join(filepath.Dir(path), "memory.db")
-	vs, _ := NewVectorStore(dbPath)
+// NewManager builds the memory Manager around the given vector store.
+// The serve process (httpapi.New) constructs ONE canonical VectorStore for
+// memory.db and passes it here (Phase 1 step 4): the Manager used to open
+// its own second handle on the same file, and the two handles' mutexes and
+// single connections contended through the SQLite file lock — the
+// contention that starved /api/memory/add commits into silent loss.
+//
+// A nil vs keeps the legacy behaviour (open a private store on the
+// memory.db next to the JSON path) for non-server callers; a failed open
+// leaves the manager in the same degraded nil-store mode as before.
+func NewManager(path string, vs *VectorStore) *Manager {
+	if vs == nil {
+		// The path here is for the JSON file, but we'll use a SQLite DB next to it
+		dbPath := filepath.Join(filepath.Dir(path), "memory.db")
+		vs, _ = NewVectorStore(dbPath)
+	}
 	m := &Manager{path: path, vs: vs, versions: map[string][]MemoryVersion{}, enc: NewMemoryEncryption()}
 	m.startSleepCycleEngine()
+	m.startCheckpointEngine()
 	return m
+}
+
+// startCheckpointEngine owns WAL hygiene and embedding-retry draining for
+// the manager's store (Phase 1 step 4). Nothing ever issued wal_checkpoint
+// before, so the WAL sat pinned at its high-water mark (124 MB) for the
+// life of the process. The engine runs once at startup and every 15
+// minutes from this manager-lifecycle goroutine — never on a request
+// path. Partial checkpoint progress under reader load is normal and only
+// logged.
+func (m *Manager) startCheckpointEngine() {
+	if m.vs == nil {
+		return
+	}
+	go func() {
+		run := func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			if pages, err := m.vs.CheckpointWAL(ctx); err != nil {
+				fmt.Printf("MemoryCheckpoint: wal_checkpoint failed: %v\n", err)
+			} else if pages > 0 {
+				fmt.Printf("MemoryCheckpoint: checkpointed %d pages (wal now %d bytes)\n", pages, m.vs.WALBytes())
+			}
+			if drained, failing := m.vs.DrainEmbedRetries(ctx, 100); drained > 0 || failing > 0 {
+				fmt.Printf("MemoryCheckpoint: embed retry drain: %d drained, %d failing\n", drained, failing)
+			}
+		}
+		run()
+		ticker := time.NewTicker(15 * time.Minute)
+		defer ticker.Stop()
+		for range ticker.C {
+			run()
+		}
+	}()
 }
 
 func (m *Manager) startSleepCycleEngine() {
@@ -175,9 +221,14 @@ func (m *Manager) GetMemories() []string {
 	return contents
 }
 
-func (m *Manager) AddMemory(mem string) {
+// AddMemory commits one memory and returns the commit error (Phase 1
+// step 4): the error used to be discarded at the Commit call below, so
+// callers reported success for writes that never landed. A nil store is
+// an error too — the same contract GetScratchpad/SetScratchpad already
+// used.
+func (m *Manager) AddMemory(mem string) error {
 	if m.vs == nil {
-		return
+		return fmt.Errorf("vector store uninitialized")
 	}
 
 	// Ingest tier redaction (controlplane/secretredact.go): strip credential
@@ -208,7 +259,7 @@ func (m *Manager) AddMemory(mem string) {
 		Importance: 0.5,
 		CreatedAt:  controlplane.Now(),
 	}
-	_ = m.vs.Commit(context.Background(), entry)
+	return m.vs.Commit(context.Background(), entry)
 }
 
 // SystemNowUnixNano is a helper to get unique IDs
