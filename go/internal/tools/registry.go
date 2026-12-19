@@ -156,6 +156,16 @@ func NewRegistry() *Registry {
 	r.Register("memory_maintenance", HandleMemoryMaintenance)
 	r.Register("observability_summary", HandleObservabilitySummary)
 	r.Register("imported_sessions", HandleImportedSessions)
+	// Follow-ons 9 + 9b — native session search + command execution.
+	// execute_command is default-ON per Robert's Dec 18, 2026 ruling;
+	// the operator switch is an explicit false in native-tools.json.
+	r.Register("hypernexus_session_search", HandleSessionSearch)
+	r.Register("hypernexus_execute_command", HandleExecuteCommand)
+	// Inference gateway tools — Bifrost per-tenant routes, usage, limits
+	r.Register("inference_list_routes", HandleInferenceListRoutes)
+	r.Register("inference_tenant_usage", HandleInferenceTenantUsage)
+	r.Register("inference_set_tenant_route", HandleInferenceSetTenantRoute)
+	r.Register("inference_set_tenant_limits", HandleInferenceSetTenantLimits)
 	// Stdio↔router parity for the remaining console/autopilot tools.
 	r.Register("billing_status", HandleBillingStatus)
 	r.Register("system_status", HandleSystemStatus)

@@ -290,6 +290,53 @@ var nativeToolCatalog = map[string]ToolMeta{
 			"limit":       integer("Max sessions to return (default 20, for action=list)"),
 		}),
 	},
+	"hypernexus_session_search": {
+		Name:        "hypernexus_session_search",
+		Description: "Search the imported-session archive by query, ranked title > excerpt > tags/source > transcript; empty query lists recent sessions",
+		Schema: obj(map[string]any{
+			"query":  str("Search query (empty returns recent sessions)"),
+			"limit":  integer("Max results (default 5, max 100)"),
+			"offset": integer("Result offset"),
+		}),
+	},
+	"hypernexus_execute_command": {
+		Name:        "hypernexus_execute_command",
+		Description: "Execute a command through the platform shell (powershell on Windows, sh elsewhere) and return exit code plus capped stdout/stderr",
+		Schema: obj(map[string]any{
+			"command":        str("Command to run"),
+			"timeoutSeconds": integer("Timeout in seconds (default 60, max 600)"),
+			"cwd":            str("Working directory (optional)"),
+		}, "command"),
+	},
+	"inference_list_routes": {
+		Name:        "inference_list_routes",
+		Description: "List inference routes (providers) configured in the Bifrost gateway with base URLs and health",
+		Schema:      obj(map[string]any{}),
+	},
+	"inference_tenant_usage": {
+		Name:        "inference_tenant_usage",
+		Description: "Get per-tenant inference usage aggregated from Bifrost logs, with the tenant's inference config",
+		Schema:      obj(map[string]any{"tenantId": str("Tenant identifier")}, "tenantId"),
+	},
+	"inference_set_tenant_route": {
+		Name:        "inference_set_tenant_route",
+		Description: "Set a tenant's default and/or allowed inference routes (validated against Bifrost providers) and re-render its virtual key",
+		Schema: obj(map[string]any{
+			"tenantId":      str("Tenant identifier"),
+			"defaultRoute":  str("Default route (Bifrost provider name)"),
+			"allowedRoutes": strArray("Allowed routes (Bifrost provider names)"),
+		}, "tenantId"),
+	},
+	"inference_set_tenant_limits": {
+		Name:        "inference_set_tenant_limits",
+		Description: "Set a tenant's inference limits (monthly budget USD, rpm, tpm) in its inference config and re-render its virtual key",
+		Schema: obj(map[string]any{
+			"tenantId":         str("Tenant identifier"),
+			"monthlyBudgetUsd": number("Monthly budget in USD"),
+			"rpm":              integer("Requests per minute limit"),
+			"tpm":              integer("Tokens per minute limit"),
+		}, "tenantId"),
+	},
 	"delete_memory": {
 		Name:        "delete_memory",
 		Description: "Delete an L2 vault memory by ID",
