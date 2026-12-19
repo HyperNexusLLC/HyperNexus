@@ -66,40 +66,52 @@ func (s *Server) handleMemorySearch(w http.ResponseWriter, r *http.Request) {
 		upCh <- upstreamResult{base: base, data: result, err: err}
 	}()
 	type localResult struct {
-		items []map[string]any
-		err   error
+		items    []map[string]any
+		degraded error
+		err      error
 	}
 	localCh := make(chan localResult, 1)
 	go func() {
-		items, err := s.localMemoryQueryResults(query, limit)
-		localCh <- localResult{items: items, err: err}
+		items, degraded, err := s.localMemoryQueryResultsDetailed(query, limit)
+		localCh <- localResult{items: items, degraded: degraded, err: err}
 	}()
 	// Also search the VectorStore (FTS5 synchronous index + semantic vectors) so
 	// newly committed add_memory / facts/add records are immediately resolvable
 	// before async ONNX embedding finishes.
-	vectorCh := make(chan []map[string]any, 1)
+	type vectorResult struct {
+		items []map[string]any
+		err   error
+	}
+	vectorCh := make(chan vectorResult, 1)
 	go func() {
 		var out []map[string]any
+		var firstErr error
 		seen := map[string]bool{}
 		if tools.GlobalVectorStore != nil {
-			if fts, fErr := memorystore.NewFTSMemorySearch(tools.GlobalVectorStore.DB()); fErr == nil {
-				if ftsResp, sErr := fts.Search(sctx, query, false, limit, 0); sErr == nil {
-					for _, hit := range ftsResp.Results {
-						rec := hit.Record
-						seen[rec.ID] = true
-						out = append(out, map[string]any{
-							"id":       rec.ID,
-							"content":  rec.Content,
-							"category": rec.Category,
-							"kind":     rec.Kind,
-							"tags":     rec.Tags,
-							"source":   "l2-fts",
-						})
-					}
+			if fts, fErr := memorystore.NewFTSMemorySearch(tools.GlobalVectorStore.DB()); fErr != nil {
+				firstErr = fErr
+			} else if ftsResp, sErr := fts.Search(sctx, query, false, limit, 0); sErr != nil {
+				firstErr = sErr
+			} else {
+				for _, hit := range ftsResp.Results {
+					rec := hit.Record
+					seen[rec.ID] = true
+					out = append(out, map[string]any{
+						"id":       rec.ID,
+						"content":  rec.Content,
+						"category": rec.Category,
+						"kind":     rec.Kind,
+						"tags":     rec.Tags,
+						"source":   "l2-fts",
+					})
 				}
 			}
 			if len(out) < limit {
-				if records, vErr := tools.GlobalVectorStore.SemanticSearch(sctx, query, limit); vErr == nil {
+				if records, vErr := tools.GlobalVectorStore.SemanticSearch(sctx, query, limit); vErr != nil {
+					if firstErr == nil {
+						firstErr = vErr
+					}
+				} else {
 					for _, rec := range records {
 						if seen[rec.ID] {
 							continue
@@ -117,7 +129,7 @@ func (s *Server) handleMemorySearch(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		vectorCh <- out
+		vectorCh <- vectorResult{items: out, err: firstErr}
 	}()
 
 	var result any
@@ -134,9 +146,10 @@ func (s *Server) handleMemorySearch(w http.ResponseWriter, r *http.Request) {
 	// upstream query is available (asymmetric bridge fallback).
 	var localResults []map[string]any
 	var localErr error
+	var localDegraded error
 	select {
 	case l := <-localCh:
-		localResults, localErr = l.items, l.err
+		localResults, localDegraded, localErr = l.items, l.degraded, l.err
 	case <-time.After(8 * time.Second):
 		localErr = context.DeadlineExceeded
 	}
@@ -145,9 +158,40 @@ func (s *Server) handleMemorySearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var vectorResults []map[string]any
+	var vectorErr error
+	var vectorTimeout bool
 	select {
-	case vectorResults = <-vectorCh:
+	case v := <-vectorCh:
+		vectorResults, vectorErr = v.items, v.err
 	case <-time.After(10 * time.Second):
+		vectorTimeout = true
+	}
+
+	// Honesty rule (2026-12-18): an empty result set may only be reported
+	// as success when at least one leg completed cleanly AND the local
+	// persisted store leg did not fail. A failed/degraded local store, or
+	// every leg erroring/timing out/unconfigured, makes "no memories"
+	// a claim this handler cannot make - answer 502 success:false instead
+	// of the old fake-empty 200. A nil GlobalVectorStore is unconfigured,
+	// not an error, but it is also not a cleanly completed leg.
+	upstreamClean := upstreamErr == nil
+	localClean := localErr == nil && localDegraded == nil
+	vectorClean := tools.GlobalVectorStore != nil && vectorErr == nil && !vectorTimeout
+	emptySearchFailure := func(count int) (string, bool) {
+		if count > 0 {
+			return "", false
+		}
+		if localErr != nil || localDegraded != nil {
+			legErr := localErr
+			if legErr == nil {
+				legErr = localDegraded
+			}
+			return fmt.Sprintf("memory search cannot assert an empty result: local persisted memory store leg failed: %v", legErr), true
+		}
+		if !upstreamClean && !localClean && !vectorClean {
+			return "memory search cannot assert an empty result: no memory backend completed cleanly (upstream, local, and vector legs unavailable, failed, or timed out)", true
+		}
+		return "", false
 	}
 
 	if upstreamErr == nil {
@@ -159,6 +203,16 @@ func (s *Server) handleMemorySearch(w http.ResponseWriter, r *http.Request) {
 		if len(vectorResults) > 0 {
 			mergedItems := toSlice(merged)
 			merged = mergeMemoryResults(mergedItems, vectorResults, limit)
+		}
+		if failMsg, fail := emptySearchFailure(len(toSlice(merged))); fail {
+			writeJSON(w, http.StatusBadGateway, map[string]any{
+				"success": false,
+				"error":   failMsg,
+			})
+			return
+		}
+		if merged == nil {
+			merged = []map[string]any{}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": true,
@@ -172,6 +226,20 @@ func (s *Server) handleMemorySearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Merge, not concatenate (2026-12-08): the raw append of local+vector
+	// surfaced every duplicated writer copy twice - route the fallback
+	// through the same dedup-merge the upstream path uses so behavior is
+	// identical whether or not the upstream bridge is reachable.
+	mergedLocal := mergeMemoryResults(localResults, vectorResults, limit)
+
+	if failMsg, fail := emptySearchFailure(len(mergedLocal)); fail {
+		writeJSON(w, http.StatusBadGateway, map[string]any{
+			"success": false,
+			"error":   failMsg,
+		})
+		return
+	}
+
 	if localErr != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{
 			"success": false,
@@ -179,12 +247,6 @@ func (s *Server) handleMemorySearch(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-
-	// Merge, not concatenate (2026-12-08): the raw append of local+vector
-	// surfaced every duplicated writer copy twice - route the fallback
-	// through the same dedup-merge the upstream path uses so behavior is
-	// identical whether or not the upstream bridge is reachable.
-	mergedLocal := mergeMemoryResults(localResults, vectorResults, limit)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,

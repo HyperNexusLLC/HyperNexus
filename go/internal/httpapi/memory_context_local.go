@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -122,10 +123,29 @@ func (s *Server) localDeleteMemoryContext(id string) (bool, error) {
 	return true, nil
 }
 
+// localMemoryQueryResults is the legacy two-value wrapper around
+// localMemoryQueryResultsDetailed; callers that cannot act on a degraded
+// agent-memory leg (session/tool context builders) keep compiling and
+// behaving exactly as before.
 func (s *Server) localMemoryQueryResults(query string, limit int) ([]map[string]any, error) {
+	items, _, err := s.localMemoryQueryResultsDetailed(query, limit)
+	return items, err
+}
+
+// localMemoryQueryResultsDetailed is localMemoryQueryResults plus honesty
+// about the agent-memory leg: degraded is non-nil when the persisted
+// agent-memory store (.hypernexus/agent_memory/memories.json) could not be
+// read OR, for an initialized store (agent_memory directory present), its
+// file is absent from the workspace. The contexts/export leg
+// treats a missing store as a clean empty, and localAgentMemoriesView does
+// the same for a missing file - but a missing/unreadable agent-memory store
+// means "no results" cannot be asserted, so the search handler needs the
+// failure surfaced instead of swallowed. err keeps its previous meaning
+// (the contexts/export read failure).
+func (s *Server) localMemoryQueryResultsDetailed(query string, limit int) (items []map[string]any, degraded error, err error) {
 	memories, err := s.localMemoryExportRecords("default")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	seenIDs := map[string]struct{}{}
 	for _, m := range memories {
@@ -173,7 +193,26 @@ func (s *Server) localMemoryQueryResults(query string, limit int) ([]map[string]
 
 	// 2. Zero-allocation scan over cached agent_memory records (85k+ records)
 	var agentRecords []localAgentMemoryRecord
-	if ar, agentErr := s.localAgentMemoriesView(); agentErr == nil {
+	var agentDegraded error
+	if ar, agentErr := s.localAgentMemoriesView(); agentErr != nil {
+		agentDegraded = agentErr
+	} else {
+		if _, statErr := os.Stat(s.localAgentMemoryFilePath()); statErr != nil {
+			if os.IsNotExist(statErr) {
+				// Absence-as-degraded is scoped to an INITIALIZED store:
+				// the agent_memory directory exists (the store was set up
+				// for this workspace) but memories.json itself is gone.
+				// A workspace with no agent_memory directory at all has
+				// simply never had the store written - a clean empty, not
+				// a failure (fresh installs and bare test workspaces must
+				// keep answering honest empty results).
+				if _, dirErr := os.Stat(filepath.Dir(s.localAgentMemoryFilePath())); dirErr == nil {
+					agentDegraded = fmt.Errorf("agent memory store file missing (%s): %w", s.localAgentMemoryFilePath(), statErr)
+				}
+			} else {
+				agentDegraded = statErr
+			}
+		}
 		agentRecords = ar
 		for idx, rec := range agentRecords {
 			if rec.ID != "" {
@@ -253,7 +292,7 @@ func (s *Server) localMemoryQueryResults(query string, limit int) ([]map[string]
 			"score":    item.score,
 		})
 	}
-	return results, nil
+	return results, agentDegraded, nil
 }
 
 // localUpsertMemoryContext persists one context body through the local store so
