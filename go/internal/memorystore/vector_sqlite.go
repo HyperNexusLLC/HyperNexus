@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -1543,37 +1544,138 @@ func (s *VectorStore) GetRelations(ctx context.Context, id string) ([]controlpla
 
 // ForgettingCurveDecay applies Ebbinghaus biomimetic decay to the heat score of all non-archived memories
 // based on the hours elapsed since last_accessed_at: Heat = Heat * exp(-0.0288 * hours_since_access).
+//
+// Lock discipline: s.mu is held only for short snapshot queries and for
+// individual batch UPDATEs (<=500 ids). It is released between batches so
+// Commit() writers interleave instead of blocking for the whole pass.
+// The decay statement recomputes 'now' per execution and is NOT idempotent,
+// so the candidate id set is snapshotted once up front and each id is
+// updated exactly once, in a single batch.
 func (s *VectorStore) ForgettingCurveDecay(ctx context.Context) error {
+	// Phase 1: snapshot decay candidate ids under a short lock.
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	_, err := s.db.ExecContext(ctx, `
-		UPDATE l2_vault
-		SET heat_score = heat_score * exp(-0.0288 * (julianday('now') - julianday(last_accessed_at)) * 24.0)
-		WHERE memory_type != 'archive'
+	var decayIDs []string
+	idRows, err := s.db.QueryContext(ctx, `
+		SELECT id FROM l2_vault WHERE memory_type != 'archive' ORDER BY id
 	`)
 	if err != nil {
+		s.mu.Unlock()
 		return fmt.Errorf("ForgettingCurveDecay: %w", err)
 	}
+	for idRows.Next() {
+		var id string
+		if err := idRows.Scan(&id); err != nil {
+			idRows.Close()
+			s.mu.Unlock()
+			return fmt.Errorf("ForgettingCurveDecay: %w", err)
+		}
+		decayIDs = append(decayIDs, id)
+	}
+	idRows.Close()
+	s.mu.Unlock()
 
-	// Archive demotion: long_term memories with a heat score < 20.0 move to archive
-	_, err = s.db.ExecContext(ctx, `
-		UPDATE l2_vault
-		SET memory_type = 'archive'
-		WHERE heat_score < 20.0 AND memory_type = 'long_term'
-	`)
-	if err != nil {
-		return fmt.Errorf("ForgettingCurveDecay archive promotion: %w", err)
+	// Phase 2: apply the heat decay per id batch, releasing s.mu between
+	// batches. The memory_type condition is re-checked per batch so a row
+	// whose state changed mid-pass keeps the original statement's semantics.
+	const decayBatchSize = 500
+	for start := 0; start < len(decayIDs); start += decayBatchSize {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		end := start + decayBatchSize
+		if end > len(decayIDs) {
+			end = len(decayIDs)
+		}
+		batch := decayIDs[start:end]
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
+		args := make([]any, len(batch))
+		for i, id := range batch {
+			args[i] = id
+		}
+		s.mu.Lock()
+		_, err := s.db.ExecContext(ctx, `
+			UPDATE l2_vault
+			SET heat_score = heat_score * exp(-0.0288 * (julianday('now') - julianday(last_accessed_at)) * 24.0)
+			WHERE memory_type != 'archive' AND id IN (`+placeholders+`)
+		`, args...)
+		s.mu.Unlock()
+		if err != nil {
+			return fmt.Errorf("ForgettingCurveDecay: %w", err)
+		}
+		runtime.Gosched()
+		time.Sleep(time.Millisecond)
 	}
 
-	// Archive demotion to L3 Cold Archive: memories with heat score < 10.0 move to L3
+	// Archive demotion: long_term memories with a heat score < 20.0 move to
+	// archive. Same snapshot-then-batch pattern (post-decay heat values).
+	s.mu.Lock()
+	var demoteIDs []string
+	dRows, err := s.db.QueryContext(ctx, `
+		SELECT id FROM l2_vault WHERE heat_score < 20.0 AND memory_type = 'long_term' ORDER BY id
+	`)
+	if err != nil {
+		s.mu.Unlock()
+		return fmt.Errorf("ForgettingCurveDecay archive promotion: %w", err)
+	}
+	for dRows.Next() {
+		var id string
+		if err := dRows.Scan(&id); err != nil {
+			dRows.Close()
+			s.mu.Unlock()
+			return fmt.Errorf("ForgettingCurveDecay archive promotion: %w", err)
+		}
+		demoteIDs = append(demoteIDs, id)
+	}
+	dRows.Close()
+	s.mu.Unlock()
+
+	for start := 0; start < len(demoteIDs); start += decayBatchSize {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		end := start + decayBatchSize
+		if end > len(demoteIDs) {
+			end = len(demoteIDs)
+		}
+		batch := demoteIDs[start:end]
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
+		args := make([]any, len(batch))
+		for i, id := range batch {
+			args[i] = id
+		}
+		s.mu.Lock()
+		_, err := s.db.ExecContext(ctx, `
+			UPDATE l2_vault
+			SET memory_type = 'archive'
+			WHERE heat_score < 20.0 AND memory_type = 'long_term' AND id IN (`+placeholders+`)
+		`, args...)
+		s.mu.Unlock()
+		if err != nil {
+			return fmt.Errorf("ForgettingCurveDecay archive promotion: %w", err)
+		}
+		runtime.Gosched()
+		time.Sleep(time.Millisecond)
+	}
+
+	// Archive demotion to L3 Cold Archive: memories with heat score < 10.0
+	// move to L3. Processed in snapshot batches of 100: the cold-archive
+	// writes happen outside s.mu; the L2 deletes for a batch take s.mu once.
 	if s.coldArchive != nil {
-		rows, err := s.db.QueryContext(ctx, `
-			SELECT id, session_id, memory_type, memory_kind, category, tags, source_url, content, importance, heat_score, last_accessed_at, created_at
-			FROM l2_vault
-			WHERE heat_score < 10.0 AND memory_type != 'archive'
-		`)
-		if err == nil {
+		for {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			s.mu.Lock()
+			rows, err := s.db.QueryContext(ctx, `
+				SELECT id, session_id, memory_type, memory_kind, category, tags, source_url, content, importance, heat_score, last_accessed_at, created_at
+				FROM l2_vault
+				WHERE heat_score < 10.0 AND memory_type != 'archive'
+				ORDER BY id LIMIT 100
+			`)
+			if err != nil {
+				s.mu.Unlock()
+				break
+			}
 			var records []controlplane.L2VaultRecord
 			for rows.Next() {
 				var r controlplane.L2VaultRecord
@@ -1584,16 +1686,34 @@ func (s *VectorStore) ForgettingCurveDecay(ctx context.Context) error {
 				}
 			}
 			rows.Close()
+			s.mu.Unlock()
 
+			if len(records) == 0 {
+				break
+			}
+
+			var archivedIDs []string
 			for _, r := range records {
-				errArchive := s.coldArchive.Archive(ctx, r)
-				if errArchive == nil {
-					_, _ = s.db.ExecContext(ctx, `DELETE FROM l2_vault WHERE id = ?`, r.ID)
-					_, _ = s.db.ExecContext(ctx, `DELETE FROM vec_l2_vault WHERE id = ?`, r.ID)
-					_, _ = s.db.ExecContext(ctx, `DELETE FROM l2_vault_fts WHERE id = ?`, r.ID)
-					delete(s.l1Cache, r.ID)
+				if errArchive := s.coldArchive.Archive(ctx, r); errArchive == nil {
+					archivedIDs = append(archivedIDs, r.ID)
 				}
 			}
+			if len(archivedIDs) == 0 {
+				// No progress (every Archive call failed): stop rather than
+				// re-snapshotting the same batch forever. Matches the original
+				// behavior of leaving un-archivable records in L2.
+				break
+			}
+			s.mu.Lock()
+			for _, id := range archivedIDs {
+				_, _ = s.db.ExecContext(ctx, `DELETE FROM l2_vault WHERE id = ?`, id)
+				_, _ = s.db.ExecContext(ctx, `DELETE FROM vec_l2_vault WHERE id = ?`, id)
+				_, _ = s.db.ExecContext(ctx, `DELETE FROM l2_vault_fts WHERE id = ?`, id)
+				delete(s.l1Cache, id)
+			}
+			s.mu.Unlock()
+			runtime.Gosched()
+			time.Sleep(time.Millisecond)
 		}
 	}
 
@@ -1601,20 +1721,14 @@ func (s *VectorStore) ForgettingCurveDecay(ctx context.Context) error {
 }
 
 // ConsolidateMemories performs semantic consolidation. It finds pairs of memories with similar content (using Jaccard similarity threshold > 0.8) and merges them.
+//
+// Lock discipline: s.mu is held only for the initial snapshot and for apply
+// batches of <=50 merges. The O(n^2) pairwise Jaccard scan runs entirely in
+// memory with no lock held, so Commit() writers are no longer starved for
+// the duration of the pass. Each planned merge is re-validated against the
+// live rows before it is applied — if either row changed or vanished since
+// the snapshot, the pair is skipped and the concurrent writer wins.
 func (s *VectorStore) ConsolidateMemories(ctx context.Context) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, content, COALESCE(heat_score, 0.0), COALESCE(importance, 0.0), memory_kind, category
-		FROM l2_vault
-		WHERE memory_type != 'archive'
-	`)
-	if err != nil {
-		return fmt.Errorf("ConsolidateMemories fetch: %w", err)
-	}
-	defer rows.Close()
-
 	type rawRecord struct {
 		ID         string
 		Content    string
@@ -1624,15 +1738,32 @@ func (s *VectorStore) ConsolidateMemories(ctx context.Context) error {
 		Category   string
 	}
 
+	// Phase 1: snapshot candidate rows under a short lock, then release.
+	s.mu.Lock()
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, content, COALESCE(heat_score, 0.0), COALESCE(importance, 0.0), memory_kind, category
+		FROM l2_vault
+		WHERE memory_type != 'archive'
+	`)
+	if err != nil {
+		s.mu.Unlock()
+		return fmt.Errorf("ConsolidateMemories fetch: %w", err)
+	}
 	var recs []rawRecord
 	for rows.Next() {
 		var r rawRecord
 		if err := rows.Scan(&r.ID, &r.Content, &r.HeatScore, &r.Importance, &r.Kind, &r.Category); err != nil {
+			rows.Close()
+			s.mu.Unlock()
 			return err
 		}
 		recs = append(recs, r)
 	}
+	rows.Close()
+	s.mu.Unlock()
 
+	// Phase 2: compute the merge plan in memory (no lock held). The pairwise
+	// Jaccard logic and thresholds are unchanged from the original pass.
 	jaccardSim := func(s1, s2 string) float64 {
 		w1 := strings.Fields(strings.ToLower(s1))
 		w2 := strings.Fields(strings.ToLower(s2))
@@ -1657,9 +1788,22 @@ func (s *VectorStore) ConsolidateMemories(ctx context.Context) error {
 		return float64(intersect) / float64(union)
 	}
 
+	type mergePlan struct {
+		SurvivorID           string
+		MergedID             string
+		ExpectedSurvivorText string // survivor content before this merge (snapshot or prior plan step)
+		ExpectedMergedText   string // merged row content at snapshot time
+		NewContent           string
+		NewHeat              float64
+		NewImportance        float64
+	}
+	var plan []mergePlan
 	merged := make(map[string]bool)
 
 	for i := 0; i < len(recs); i++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if merged[recs[i].ID] {
 			continue
 		}
@@ -1679,41 +1823,15 @@ func (s *VectorStore) ConsolidateMemories(ctx context.Context) error {
 				newHeat := math.Min(100.0, recs[i].HeatScore+recs[j].HeatScore*0.5)
 				newImportance := math.Min(1.0, recs[i].Importance+0.1)
 
-				_, err = s.db.ExecContext(ctx, `
-					UPDATE l2_vault
-					SET content = ?, heat_score = ?, importance = ?, last_accessed_at = CURRENT_TIMESTAMP
-					WHERE id = ?
-				`, newContent, newHeat, newImportance, recs[i].ID)
-				if err != nil {
-					return fmt.Errorf("ConsolidateMemories update: %w", err)
-				}
-
-				// Copy relations of j to i, then delete j
-				_, err = s.db.ExecContext(ctx, `
-					UPDATE l2_relations
-					SET source_id = ?
-					WHERE source_id = ?
-				`, recs[i].ID, recs[j].ID)
-				if err != nil {
-					return err
-				}
-				_, err = s.db.ExecContext(ctx, `
-					UPDATE l2_relations
-					SET target_id = ?
-					WHERE target_id = ?
-				`, recs[i].ID, recs[j].ID)
-				if err != nil {
-					return err
-				}
-
-				_, err = s.db.ExecContext(ctx, "DELETE FROM l2_vault WHERE id = ?", recs[j].ID)
-				if err != nil {
-					return err
-				}
-				_, err = s.db.ExecContext(ctx, "DELETE FROM vec_l2_vault WHERE id = ?", recs[j].ID)
-				if err != nil {
-					return err
-				}
+				plan = append(plan, mergePlan{
+					SurvivorID:           recs[i].ID,
+					MergedID:             recs[j].ID,
+					ExpectedSurvivorText: recs[i].Content,
+					ExpectedMergedText:   recs[j].Content,
+					NewContent:           newContent,
+					NewHeat:              newHeat,
+					NewImportance:        newImportance,
+				})
 
 				merged[recs[j].ID] = true
 				recs[i].Content = newContent
@@ -1721,6 +1839,82 @@ func (s *VectorStore) ConsolidateMemories(ctx context.Context) error {
 				recs[i].Importance = newImportance
 			}
 		}
+	}
+
+	// Phase 3: apply the plan in batches of <=50 merges. Each batch takes
+	// s.mu, re-validates both rows against the snapshot, applies the same
+	// update/relation/delete statements as the original pass, then releases
+	// s.mu and yields so queued writers interleave between batches.
+	const mergeBatchSize = 50
+	for start := 0; start < len(plan); start += mergeBatchSize {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		end := start + mergeBatchSize
+		if end > len(plan) {
+			end = len(plan)
+		}
+		batch := plan[start:end]
+
+		s.mu.Lock()
+		for _, m := range batch {
+			// Re-validate: both rows must still exist with the content the
+			// plan was computed from. A concurrent write wins; skip the pair.
+			var survivorText, mergedText string
+			errSurvivor := s.db.QueryRowContext(ctx, `SELECT content FROM l2_vault WHERE id = ?`, m.SurvivorID).Scan(&survivorText)
+			errMerged := s.db.QueryRowContext(ctx, `SELECT content FROM l2_vault WHERE id = ?`, m.MergedID).Scan(&mergedText)
+			if errSurvivor != nil || errMerged != nil {
+				continue
+			}
+			if survivorText != m.ExpectedSurvivorText || mergedText != m.ExpectedMergedText {
+				continue
+			}
+
+			_, err = s.db.ExecContext(ctx, `
+				UPDATE l2_vault
+				SET content = ?, heat_score = ?, importance = ?, last_accessed_at = CURRENT_TIMESTAMP
+				WHERE id = ?
+			`, m.NewContent, m.NewHeat, m.NewImportance, m.SurvivorID)
+			if err != nil {
+				s.mu.Unlock()
+				return fmt.Errorf("ConsolidateMemories update: %w", err)
+			}
+
+			// Copy relations of the merged row to the survivor, then delete it
+			_, err = s.db.ExecContext(ctx, `
+				UPDATE l2_relations
+				SET source_id = ?
+				WHERE source_id = ?
+			`, m.SurvivorID, m.MergedID)
+			if err != nil {
+				s.mu.Unlock()
+				return err
+			}
+			_, err = s.db.ExecContext(ctx, `
+				UPDATE l2_relations
+				SET target_id = ?
+				WHERE target_id = ?
+			`, m.SurvivorID, m.MergedID)
+			if err != nil {
+				s.mu.Unlock()
+				return err
+			}
+
+			_, err = s.db.ExecContext(ctx, "DELETE FROM l2_vault WHERE id = ?", m.MergedID)
+			if err != nil {
+				s.mu.Unlock()
+				return err
+			}
+			_, err = s.db.ExecContext(ctx, "DELETE FROM vec_l2_vault WHERE id = ?", m.MergedID)
+			if err != nil {
+				s.mu.Unlock()
+				return err
+			}
+		}
+		s.mu.Unlock()
+
+		runtime.Gosched()
+		time.Sleep(time.Millisecond)
 	}
 
 	return nil
