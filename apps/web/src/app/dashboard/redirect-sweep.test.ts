@@ -62,7 +62,15 @@ const homeSources = [
 
 describe("dashboard redirect sweep", () => {
 	it("finds the legacy redirect pages", () => {
-		expect(redirects.size).toBeGreaterThanOrEqual(60);
+		// Floor lowered 60 -> 52 on Dec 18, 2026 (audit fix batch): 12 of the
+		// 13 #mission-control placeholder stubs (plans, chronicle, command,
+		// events, evolution, inspector, marketplace, prompts, reader, tests,
+		// workshop, health/connectivity) became real pages rendering their
+		// in-folder views, so they are no longer redirects. What remains is
+		// the 52 intentional aliases plus runtime (retargeted to
+		// #health-metrics) = 53. The floor guards the intentional alias
+		// layer against mass accidental loss, not the placeholder count.
+		expect(redirects.size).toBeGreaterThanOrEqual(52);
 	});
 
 	it("every #anchor target exists in the home view", () => {

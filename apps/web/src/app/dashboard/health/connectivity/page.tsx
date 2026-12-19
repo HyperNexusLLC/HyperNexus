@@ -1,7 +1,11 @@
-import RouteAlias from "@/components/RouteAlias";
+import ServiceConnectivityPage from "./view";
 
-// Deep-link alias preserved (Directive §3B): this route is not a screen.
-// Target kept as a literal so the alias stays greppable and testable.
-export default function RedirectPage() {
-	return <RouteAlias to="/dashboard#mission-control" />;
+// Standalone Service Connectivity screen. This route used to be a deep-link alias
+// dumping onto the dashboard home's generic #mission-control anchor,
+// even though a real Service Connectivity view (/api/service/connectivity) has existed in this
+// folder all along. The route now renders that view directly — the
+// Dec 15, 2026 pattern (knowledge/council/director/squads) applied to
+// the Dec 18, 2026 audit's placeholder stubs.
+export default function Page() {
+	return <ServiceConnectivityPage />;
 }
