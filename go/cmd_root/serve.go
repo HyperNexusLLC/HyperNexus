@@ -18,8 +18,8 @@ import (
 
 var serveCmd = &cobra.Command{
 	Use:   "serve",
-	Short: "Start the monolithic HyperNexus Daemon Backend (Port 8080)",
-	Long:  "Fires up the Go-native replacement for the legacy Bun/Hono TS backend.",
+	Short: "Start the legacy HyperNexus parity daemon (Fiber, Port 7778) - not the production kernel",
+	Long: "Fires up the legacy Fiber-based parity daemon (the Go-native replacement for the legacy Bun/Hono TS backend), with its own queue database (./.hypernexus_queue.db) and /api/v1/manifest surface. This is NOT the production hypernexus-go kernel that normally serves port 7778. The port is hardcoded to 7778 and is not configurable; this command defines no flags.",
 	Run: func(cmd *cobra.Command, args []string) {
 		app := fiber.New(fiber.Config{
 			DisableStartupMessage: true,
@@ -537,7 +537,7 @@ var serveCmd = &cobra.Command{
 			return c.SendFile("./dist/index.html")
 		})
 
-		log.Println("[Server] Hono/Bun Parity Achieved. Listening locally on :7778")
+		log.Println("[Server] Legacy parity daemon listening locally on :7778")
 		log.Fatal(app.Listen(":7778"))
 	},
 }

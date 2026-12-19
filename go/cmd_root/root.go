@@ -10,7 +10,7 @@ import (
 var rootCmd = &cobra.Command{
 	Use:   "hypernexus",
 	Short: "The ultimate AI CLI assistant, assimilated by HyperNexus",
-	Long:  `HyperNexus is an AI pair programmer and terminal assistant with 100% feature parity with top tools.`,
+	Long:  `HyperNexus is an AI pair programmer and terminal assistant: a Go kernel with an MCP tool surface, persistent memory, a web dashboard, and multi-agent orchestration.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		tui.StartREPL()
 	},
