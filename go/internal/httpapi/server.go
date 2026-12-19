@@ -38,6 +38,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/buildinfo"
 	"gitlab.com/HyperNexusLLC/HyperNexus/internal/config"
@@ -930,6 +931,7 @@ func New(cfg config.Config, detector controlplane.ToolProvider) *Server {
 	}
 	server.gitService = gitservice.NewGitService(cfg.WorkspaceRoot)
 	server.contextHarvester = ctxharvester.NewContextHarvester(nil)
+	server.wireSkillMiningHarvesterSink()
 	server.workspaceTracker = workspaces.NewWorkspaceTracker("")
 	server.processManager = processmanager.NewProcessManager()
 	server.healerService = healer.NewHealerService(nil, "", nil, memoryVS) // LLM provider wired later
@@ -3229,6 +3231,10 @@ func (s *Server) handleImportedSessionScan(w http.ResponseWriter, r *http.Reques
 	candidates, scanErr := s.scanValidatedImportSources()
 	if scanErr != nil {
 		if archivedRecords, archiveErr := s.loadArchivedImportedSessionRecords(); archiveErr == nil && len(archivedRecords) > 0 {
+			// Skill-mining Hook 1 (follow-on 8b): mine the archived sessions
+			// served by this fallback. Fire-and-forget — the hook logs and
+			// swallows all failures and can never fail the scan.
+			go s.runSkillExtractionForImportedRecords(context.Background(), archivedRecords)
 			fallbackSummary := s.archivedImportedSessionScanSummary(archivedRecords)
 			writeJSON(w, http.StatusOK, map[string]any{
 				"success": true,
@@ -3250,6 +3256,11 @@ func (s *Server) handleImportedSessionScan(w http.ResponseWriter, r *http.Reques
 	}
 
 	if archivedRecords, archiveErr := s.loadArchivedImportedSessionRecords(); archiveErr == nil && len(archivedRecords) > 0 {
+		// Skill-mining Hook 1 (follow-on 8b): mine the archived sessions
+		// merged into this scan result. Fire-and-forget — the hook logs
+		// and swallows all failures and can never fail the scan.
+		// context.Background(): the request context dies with the response.
+		go s.runSkillExtractionForImportedRecords(context.Background(), archivedRecords)
 		fallbackSummary := s.mergedImportedSessionScanSummary(archivedRecords, candidates)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": true,
@@ -8729,6 +8740,10 @@ func (s *Server) handleSkillsRead(w http.ResponseWriter, r *http.Request) {
 	var result map[string]any
 	upstreamBase, err := s.callUpstreamJSON(r.Context(), "skills.read", map[string]any{"name": name}, &result)
 	if err == nil {
+		if skillResultIsNotFound(result, name) {
+			writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "error": "skill '" + name + "' not found"})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": true,
 			"data":    result,
@@ -8742,6 +8757,10 @@ func (s *Server) handleSkillsRead(w http.ResponseWriter, r *http.Request) {
 
 	fallbackResult, fallbackErr := s.localReadSkill(name)
 	if fallbackErr != nil {
+		if errors.Is(fallbackErr, errSkillNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "error": "skill '" + name + "' not found"})
+			return
+		}
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"success": false, "error": fallbackErr.Error(), "detail": fallbackErr.Error()})
 		return
 	}
@@ -21317,6 +21336,39 @@ func (s *Server) localSkillSummaries(query string) ([]SkillSummary, error) {
 	return results, nil
 }
 
+var errSkillNotFound = errors.New("skill not found")
+
+// skillResultIsNotFound reports whether an upstream skills.read result has
+// the exact known not-found shape: a single text content block whose text
+// mentions "not found" and the requested skill name. Anything else is not
+// a miss and passes through untouched.
+func skillResultIsNotFound(result map[string]any, name string) bool {
+	var texts []string
+	switch content := result["content"].(type) {
+	case []any:
+		for _, item := range content {
+			if block, ok := item.(map[string]any); ok {
+				if text, ok := block["text"].(string); ok {
+					texts = append(texts, text)
+				}
+			}
+		}
+	case []map[string]any:
+		for _, block := range content {
+			if text, ok := block["text"].(string); ok {
+				texts = append(texts, text)
+			}
+		}
+	default:
+		return false
+	}
+	if len(texts) != 1 {
+		return false
+	}
+	lowered := strings.ToLower(texts[0])
+	return strings.Contains(lowered, "not found") && strings.Contains(lowered, strings.ToLower(name))
+}
+
 func (s *Server) localReadSkill(name string) (map[string]any, error) {
 	skills, err := s.scanLocalSkills()
 	if err != nil {
@@ -21334,14 +21386,7 @@ func (s *Server) localReadSkill(name string) (map[string]any, error) {
 			}, nil
 		}
 	}
-	return map[string]any{
-		"content": []map[string]any{
-			{
-				"type": "text",
-				"text": "Skill '" + name + "' not found.",
-			},
-		},
-	}, nil
+	return nil, errSkillNotFound
 }
 
 func (s *Server) localCreateSkill(payload map[string]any) (map[string]any, error) {
@@ -21475,6 +21520,7 @@ func (s *Server) scanLocalSkills() ([]localSkillRecord, error) {
 			}
 			record, err := parseLocalSkill(path)
 			if err != nil {
+				log.Printf("[skills] skipping invalid skill file %s: %v", path, err)
 				return nil
 			}
 			if _, ok := seen[record.Path]; ok {
@@ -21502,6 +21548,15 @@ func parseLocalSkill(path string) (localSkillRecord, error) {
 	if err != nil {
 		return localSkillRecord{}, err
 	}
+	if len(contentBytes) == 0 || strings.TrimSpace(string(contentBytes)) == "" {
+		return localSkillRecord{}, errors.New("skill file is empty")
+	}
+	if !utf8.Valid(contentBytes) {
+		return localSkillRecord{}, errors.New("skill file is not valid UTF-8")
+	}
+	if bytes.Contains(contentBytes, []byte{0}) {
+		return localSkillRecord{}, errors.New("skill file contains NUL byte (binary content)")
+	}
 	raw := string(contentBytes)
 	name := filepath.Base(filepath.Dir(path))
 	description := "No description provided"
@@ -21527,6 +21582,9 @@ func parseLocalSkill(path string) (localSkillRecord, error) {
 				}
 			}
 		}
+	}
+	if strings.TrimSpace(body) == "" {
+		return localSkillRecord{}, errors.New("skill file has no body content")
 	}
 	return localSkillRecord{
 		ID:          name,

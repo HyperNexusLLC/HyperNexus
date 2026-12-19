@@ -94,6 +94,9 @@ type ContextHarvester struct {
 	config HarvestConfig
 	chunks map[string]*ContextChunk
 	stopCh chan struct{}
+	// candidateSink, when non-nil, receives the material Compact()
+	// merges as CandidateRecords (see candidates.go). Guarded by mu.
+	candidateSink CandidateSink
 }
 
 // NewContextHarvester creates a new harvester with optional config overrides.
@@ -293,7 +296,6 @@ func (ch *ContextHarvester) Prune() int {
 // Compact merges adjacent old chunks from the same source. Returns count compacted.
 func (ch *ContextHarvester) Compact() int {
 	ch.mu.Lock()
-	defer ch.mu.Unlock()
 
 	now := time.Now().UnixMilli()
 	bySource := make(map[ContextSource][]*ContextChunk)
@@ -306,6 +308,7 @@ func (ch *ContextHarvester) Compact() int {
 	}
 
 	compacted := 0
+	var pendingCandidates []CandidateRecord
 	for _, chunks := range bySource {
 		if len(chunks) < 2 {
 			continue
@@ -325,6 +328,23 @@ func (ch *ContextHarvester) Compact() int {
 		mergedContent := merged.String()
 		if len(mergedContent) > 10000 {
 			mergedContent = mergedContent[:10000]
+		}
+
+		// Skill-mining second output (candidates.go): capture the
+		// material being compacted for the candidate sink before the
+		// source chunks are removed. The sink itself is invoked after
+		// the lock is released, below.
+		if ch.candidateSink != nil {
+			ids := make([]string, 0, len(chunks))
+			for _, c := range chunks {
+				ids = append(ids, c.ID)
+			}
+			pendingCandidates = append(pendingCandidates, CandidateRecord{
+				Source:    string(chunks[0].Source),
+				ChunkIDs:  ids,
+				Content:   mergedContent,
+				Timestamp: now,
+			})
 		}
 
 		// Find max relevance
@@ -363,6 +383,19 @@ func (ch *ContextHarvester) Compact() int {
 		}
 		ch.chunks[newChunk.ID] = newChunk
 		compacted += len(chunks) - 1
+	}
+
+	sink := ch.candidateSink
+	ch.mu.Unlock()
+
+	// Invoke the candidate sink outside the lock (it may do slow work
+	// such as an LLM extraction pass) and never let it break
+	// compaction: a panicking sink is recovered and dropped.
+	if sink != nil && len(pendingCandidates) > 0 {
+		func() {
+			defer func() { _ = recover() }()
+			sink.OnCompactCandidates(pendingCandidates)
+		}()
 	}
 
 	return compacted
