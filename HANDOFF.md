@@ -1,4 +1,29 @@
-﻿# Session handoff — fleet cycle 1: remaining toArray envelope audit (2026-12-11)
+# Session handoff — loop cycle 2026-12-19 (autonomous portfolio pass)
+
+## Verified this cycle
+- **tsc `--noEmit` clean** (exit 0) against `apps/web/tsconfig.json`.
+- **Web tests: 28/28 files, 195/195 tests pass** (`cd apps/web && node ../../node_modules/vitest/vitest.mjs run`).
+  Root vitest run shows 7 "failures" that are alias-resolution artifacts (root config lacks `@/` aliases by design — see comment in `vitest.config.ts`).
+- **Kernel :7778 UP** (v1.0.123, uptime 23h+). Dashboard :7779 UP (200).
+- **Edge CDP :9222 UP** (13 tabs incl. Muse.ai chat + HyperNexus dashboard).
+- **Working-tree drift committed** (`7c9033231e`): VERSION.md 1.0.124, tsconfig build-dir excludes, next-env route types.
+
+## Corrected from prior handoff
+- **ServerInspectionPanel / AddServerForm / BulkImportForm extraction is DONE** — all three live in `mcp-forms.tsx` (exports at lines 72, 324, 627). `mcp/page.tsx` imports them. The prior handoff's "next step 1" is stale.
+- `mcp/page.tsx` is now 1455 lines (was 2302). Remaining bulk: `MCPDashboardOverview` (~1295 lines) — the next extraction candidate, too large for a single-cycle cut.
+
+## Open / blocked
+- **VERSION.md says 1.0.124 but live kernel reports 1.0.123** — kernel binary not yet rebuilt/swapped. Rebuild recipe in prior handoff requires elevated watchdog dance.
+- **vitest pnpm store path broken** (`apps/.pnpm/vitest@4.1.0_...` MODULE_NOT_FOUND for `npx vitest`). Workaround works: `node node_modules/vitest/vitest.mjs`. Real fix: `pnpm install` + `pnpm rebuild better-sqlite3`.
+- **Owner-gated (BLOCKED-ON-ROBERT):** push/deploy, Muse.ai login + dual-agent sweep, credential/SSE token rotation, Stripe, production console P0.
+
+## Next (priority order)
+1. Extract `MCPDashboardOverview` from `mcp/page.tsx` into a dedicated module (same pattern as AITools/Inspector splits).
+2. Kernel rebuild + swap to sync v1.0.124.
+3. Owner-gated items above.
+
+---
+# Session handoff — fleet cycle 1: remaining toArray envelope audit (2026-12-11)
 
 ## Done
 - Tier-3 `toArray()` sweep of remaining kernel-fetch consumers (`d.data ?? []`
