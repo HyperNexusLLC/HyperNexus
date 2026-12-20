@@ -42,7 +42,6 @@ export function Navigation({ versionLabel = 'dev' }: NavigationProps) {
             <div className="flex items-center gap-6 min-w-0">
                 <div className={`text-xl font-bold ${isCloud ? "bg-gradient-to-r from-blue-600 to-cyan-500" : "bg-gradient-to-r from-blue-500 to-purple-500"} bg-clip-text text-transparent`}>
                     {productBrand.name.toUpperCase()}
-                    {isCloud ? "HYPERNEXUS" : "TORMENTNEXUS"}
                 </div>
                 {/* Desktop route links */}
                 <div className="hidden lg:flex items-center gap-4 overflow-x-auto whitespace-nowrap">
