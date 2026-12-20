@@ -22,8 +22,9 @@ export default function CommandDashboard() {
 
     // Commands via REST: tRPC commands.* is not supported natively
     // (-32601). The local command registry is currently empty, and
-    // execute returns 503 while the upstream handler is unavailable —
-    // both surfaced truthfully below.
+    // execute returns 503 while the upstream handler is unavailable.
+    // /help, /clear and unrecognized /-commands are answered locally
+    // (see handleLocalCommand) so they never bounce off that 503.
     const [commands, setCommands] = useState<Array<{ name: string; description?: string }>>([]);
     const [executing, setExecuting] = useState(false);
 
@@ -35,6 +36,55 @@ export default function CommandDashboard() {
             .catch(() => { if (!cancelled) setCommands([]); });
         return () => { cancelled = true; };
     }, []);
+
+    // REPL-local handling. /help and /clear are the REPL's own commands;
+    // an unrecognized /-command is answered here in plain language. Only
+    // recognized kernel commands and free text go to the kernel execute
+    // endpoint - everything else used to die there as a raw 503.
+    const pushLocal = (input: string, output: string) => {
+        setHistory(prev => [{
+            input,
+            output,
+            error: null,
+            handled: true,
+            timestamp: Date.now(),
+        }, ...prev]);
+    };
+
+    const handleLocalCommand = (trimmed: string): boolean => {
+        const name = (trimmed.split(/\s+/)[0] ?? '').toLowerCase();
+        if (name === '/clear') {
+            setHistory([]);
+            return true;
+        }
+        if (name === '/help') {
+            const lines = [
+                'REPL built-ins:',
+                '  /help   - show this help',
+                '  /clear  - clear the REPL history',
+                '',
+            ];
+            if (commands.length > 0) {
+                lines.push('Kernel commands:');
+                for (const c of commands) {
+                    lines.push('  /' + c.name + (c.description ? ' - ' + c.description : ''));
+                }
+            } else {
+                lines.push('Kernel commands: none registered right now. The kernel command registry is empty (its command-execution core is offline), so no kernel slash commands can run yet.');
+            }
+            lines.push('', 'Anything without a leading / is sent to the kernel as free text.');
+            pushLocal(trimmed, lines.join('\n'));
+            return true;
+        }
+        if (trimmed.startsWith('/')) {
+            const known = commands.some(c => ('/' + c.name).toLowerCase() === name);
+            if (!known) {
+                pushLocal(trimmed, 'Unknown command ' + name + '. Type /help to see what is available.');
+                return true;
+            }
+        }
+        return false;
+    };
 
     const executeCommand = async (trimmed: string) => {
         setExecuting(true);
@@ -75,8 +125,9 @@ export default function CommandDashboard() {
         const trimmed = input.trim();
         if (!trimmed || executing) return;
         setHistoryIndex(-1);
-        void executeCommand(trimmed);
         setInput('');
+        if (handleLocalCommand(trimmed)) return;
+        void executeCommand(trimmed);
     };
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
