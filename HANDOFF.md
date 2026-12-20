@@ -1,3 +1,40 @@
+# Session handoff — loop cycle 2 (2026-12-19): MCPDashboardOverview extraction
+
+## Verified this cycle
+- **Extracted `QuickLinkCard` + `MCPDashboardOverview` out of `dashboard/mcp/page.tsx`**
+  into `dashboard/mcp/overview/view.tsx` (1351 lines) — the same split pattern as the
+  ai-tools/inspector views. `page.tsx` is now 147 lines (was 1495): pure tab router +
+  `MCP_TABS`. Pure code move, zero behavior change.
+- **tsc `--noEmit` clean** (exit 0) against `apps/web/tsconfig.json`.
+- **Web tests: 28/28 files, 195/195 tests pass** (`cd apps/web && node ../../node_modules/vitest/vitest.mjs run`).
+- Dropped dead imports the split exposed (`ComponentType`, `FormEvent`, `useEffect`,
+  `resolveMcpTab`, `buildBulkImportServers`, `maskValue`, `ManagedServerHealth`); a
+  symbol-usage map over the file confirmed zero references before removal.
+- **Kernel :7778 UP** (v1.0.123). MCP bridge 22 servers / 81 tools, connected.
+  **Edge CDP :9222 UP** (17 tabs incl. Muse.ai chat + HyperNexus dashboard).
+
+## Open / blocked (carried from prior cycle)
+- **VERSION.md says 1.0.124 but live kernel reports 1.0.123** — kernel binary not yet
+  rebuilt/swapped (elevated watchdog dance; recipe in the 2026-12-11 handoff below).
+- Dashboard :7779 still serves the pre-extraction build — this cycle's change is
+  source-only until the next `build-dashboard.mjs` run (bundle with the kernel swap).
+- **vitest pnpm store path broken** (`apps/.pnpm/vitest@4.1.0_...` MODULE_NOT_FOUND for
+  `npx vitest` / `node node_modules/vitest/...` inside apps/web). Workaround above works;
+  real fix is `pnpm install` + `pnpm rebuild better-sqlite3`.
+- **Owner-gated (BLOCKED-ON-ROBERT):** push/deploy (standing T1 council-gated push rule
+  outranks the master directive's "commit+push automatically" line — 2 commits sit
+  unpushed on `followon-queue-2026-12-18`), Muse.ai login + dual-agent sweep,
+  credential/SSE token rotation, Stripe, production console P0.
+- Untracked leftovers left in place (nondestructive hygiene): `archive-PSdbYf/`,
+  `output/`, `bin/hypernexus.exe.next`, `bin/hypernexus.exe.old-running`,
+  `apps/web/src/app/dashboard/command/view.tsx.bak-2026-12-19-repl`,
+  `vendor/deepseek-harness`, `vendor/grok-build` (nested repos).
+
+## Next (priority order)
+1. Kernel rebuild + swap to sync v1.0.124 (bundles this cycle's dashboard change).
+2. Owner-gated items above.
+
+---
 # Session handoff — loop cycle 2026-12-19 (autonomous portfolio pass)
 
 ## Verified this cycle

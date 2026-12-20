@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
+## [1.0.124] - Unreleased
+
+### Changed
+- **MCP dashboard module split** (`apps/web/src/app/dashboard/mcp/`): `QuickLinkCard` +
+  `MCPDashboardOverview` extracted from `page.tsx` into `overview/view.tsx`, following the
+  ai-tools/inspector view pattern. `page.tsx` (was 1495 lines) is now a 147-line tab
+  router. Pure code move; also drops seven dead imports (`ComponentType`, `FormEvent`,
+  `useEffect`, `resolveMcpTab`, `buildBulkImportServers`, `maskValue`,
+  `ManagedServerHealth`). `tsc --noEmit` clean; web suite 195/195 green.
+- **Command REPL local answers** (`dc65aa746b`): `/help`, `/clear`, and unknown commands
+  answered locally instead of being sent to the model.
+
 ## [1.0.123] - 2026-12-13
 
 ### Fixed

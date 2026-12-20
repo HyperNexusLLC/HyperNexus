@@ -1,89 +1,82 @@
 {
-  "updatedAtUnix": 1796845623,
+  "updatedAtUnix": 1797753028,
   "entries": {
     "amp-code|C:\\Users\\hyper\\AppData\\Roaming\\npm\\amp.cmd": {
       "path": "C:\\Users\\hyper\\AppData\\Roaming\\npm\\amp.cmd",
       "size": 174,
-      "modTimeUnixNano": 1796822498487886100,
+      "modTimeUnixNano": 1797727967129313500,
       "version": "This version of C:\\Users\\hyper\\AppData\\Roaming\\npm\\node_modules\\@sourcegraph\\amp\\node_modules\\@ampcode\\cli\\bin\\amp.exe is not compatible with the version of Windows you're running. Check your computer's system information and then contact the software publisher.",
-      "checkedAtUnix": 1796825364
+      "checkedAtUnix": 1797729493
     },
     "codex|C:\\Users\\hyper\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe": {
       "path": "C:\\Users\\hyper\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe",
       "size": 416707888,
       "modTimeUnixNano": 1795476623829933400,
       "version": "0.172.0",
-      "checkedAtUnix": 1796822756
+      "checkedAtUnix": 1797673048
     },
-    "crush|C:\\Users\\hyper\\AppData\\Local\\Microsoft\\WinGet\\Packages\\charmbracelet.crush_Microsoft.Winget.Source_8wekyb3d8bbwe\\crush_0.104.0_Windows_x86_64\\crush.exe": {
-      "path": "C:\\Users\\hyper\\AppData\\Local\\Microsoft\\WinGet\\Packages\\charmbracelet.crush_Microsoft.Winget.Source_8wekyb3d8bbwe\\crush_0.104.0_Windows_x86_64\\crush.exe",
-      "size": 108278272,
-      "modTimeUnixNano": 1795804450000000000,
-      "version": "0.104.0",
-      "checkedAtUnix": 1796845566
-    },
-    "cursor|C:\\Users\\hyper\\AppData\\Local\\Programs\\cursor\\resources\\app\\bin\\cursor.cmd": {
-      "path": "C:\\Users\\hyper\\AppData\\Local\\Programs\\cursor\\resources\\app\\bin\\cursor.cmd",
-      "size": 172,
-      "modTimeUnixNano": 1796703292000000000,
-      "version": "3.33.34",
-      "checkedAtUnix": 1796825472
+    "crush|C:\\Users\\hyper\\AppData\\Local\\Microsoft\\WinGet\\Packages\\charmbracelet.crush_Microsoft.Winget.Source_8wekyb3d8bbwe\\crush_1.0.0_Windows_x86_64\\crush.exe": {
+      "path": "C:\\Users\\hyper\\AppData\\Local\\Microsoft\\WinGet\\Packages\\charmbracelet.crush_Microsoft.Winget.Source_8wekyb3d8bbwe\\crush_1.0.0_Windows_x86_64\\crush.exe",
+      "size": 111403520,
+      "modTimeUnixNano": 1796935078000000000,
+      "version": "1.0.0",
+      "checkedAtUnix": 1797737561
     },
     "goose|C:\\Users\\hyper\\.local\\bin\\goose.exe": {
       "path": "C:\\Users\\hyper\\.local\\bin\\goose.exe",
       "size": 108861438,
       "modTimeUnixNano": 1762917756000000000,
       "version": "1.14.0",
-      "checkedAtUnix": 1796822758
+      "checkedAtUnix": 1797673049
     },
     "grok|C:\\Users\\hyper\\.grok\\bin\\grok.exe": {
       "path": "C:\\Users\\hyper\\.grok\\bin\\grok.exe",
       "size": 154082120,
       "modTimeUnixNano": 1790260349891038900,
       "version": "1.0.41",
-      "checkedAtUnix": 1796776131
+      "checkedAtUnix": 1797753022
     },
     "hypernexus|C:\\Users\\hyper\\AppData\\Local\\HyperNexus\\hypernexus.exe": {
       "path": "C:\\Users\\hyper\\AppData\\Local\\HyperNexus\\hypernexus.exe",
-      "size": 54915072,
-      "modTimeUnixNano": 1796776030942346700,
-      "version": "1.0.108",
-      "checkedAtUnix": 1796822763
+      "size": 55857152,
+      "modTimeUnixNano": 1797460092337275200,
+      "version": "1.0.123",
+      "checkedAtUnix": 1797729492
     },
     "node|C:\\Users\\hyper\\AppData\\Local\\node22\\node.exe": {
       "path": "C:\\Users\\hyper\\AppData\\Local\\node22\\node.exe",
       "size": 91011912,
       "modTimeUnixNano": 1796069606000000000,
       "version": "24.23.0",
-      "checkedAtUnix": 1796776119
+      "checkedAtUnix": 1797693457
     },
     "ollama|C:\\Users\\hyper\\AppData\\Local\\Programs\\Ollama\\ollama.exe": {
       "path": "C:\\Users\\hyper\\AppData\\Local\\Programs\\Ollama\\ollama.exe",
-      "size": 42237320,
-      "modTimeUnixNano": 1796377604000000000,
-      "version": "0.40.21",
-      "checkedAtUnix": 1796824631
+      "size": 44255112,
+      "modTimeUnixNano": 1797730776000000000,
+      "version": "0.40.25",
+      "checkedAtUnix": 1797733314
     },
     "opencode|C:\\Users\\hyper\\scoop\\shims\\opencode.exe": {
       "path": "C:\\Users\\hyper\\scoop\\shims\\opencode.exe",
       "size": 136192,
       "modTimeUnixNano": 1767235636679727400,
-      "version": "2.5.0",
-      "checkedAtUnix": 1796825362
+      "version": "2.6.5",
+      "checkedAtUnix": 1797733313
     },
     "python|C:\\Python315\\python.exe": {
       "path": "C:\\Python315\\python.exe",
       "size": 105696,
       "modTimeUnixNano": 1796754076000000000,
       "version": "3.15.3",
-      "checkedAtUnix": 1796770750
+      "checkedAtUnix": 1797693456
     },
     "smithery|C:\\Users\\hyper\\AppData\\Roaming\\npm\\smithery.cmd": {
       "path": "C:\\Users\\hyper\\AppData\\Roaming\\npm\\smithery.cmd",
       "size": 341,
       "modTimeUnixNano": 1796360638286312700,
       "version": "4.11.1",
-      "checkedAtUnix": 1796825365
+      "checkedAtUnix": 1797729494
     }
   }
 }
