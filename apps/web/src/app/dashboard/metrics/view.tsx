@@ -3,6 +3,8 @@
 import * as React from 'react';
 // REST-only page: see the MetricsPage note on unsupported tRPC metrics.
 import { normalizeKernelObservability, normalizeMetricsData } from './metrics-page-normalizers';
+import SmoothBars from '@/components/charts/SmoothBars';
+import { useInterpolatedValues } from '@/components/charts/use-interpolated-values';
 
 interface RoutingRow {
     timestamp?: number;
@@ -144,6 +146,12 @@ export default function MetricsPage() {
         ? providers
         : ((statsSource as { providerBreakdown?: ProviderRow[] } | null)?.providerBreakdown ?? []);
     const showStats = Boolean(statsSource);
+    // Event Type Breakdown bar widths, interpolated at 60fps between the
+    // 10s polls (Robert's dashboard spec, Dec 21 2026) via the shared hook.
+    const countTargets = normalized.countRows.map(({ count }) =>
+        normalized.totalEvents > 0 ? (count / normalized.totalEvents) * 100 : 0,
+    );
+    const animatedCountPcts = useInterpolatedValues(countTargets);
 
     return (
         <div className="p-6 space-y-6">
@@ -254,24 +262,24 @@ export default function MetricsPage() {
                     {/* Summary Cards */}
                     <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                         <div className="bg-card border rounded-lg p-4">
-                            <div className="text-sm text-muted-foreground">Total Events</div>
-                            <div className="text-2xl font-bold">{normalized.totalEvents.toLocaleString()}</div>
+                            <div className="text-base font-semibold text-foreground">Total Events</div>
+                            <div className="text-4xl font-extrabold">{normalized.totalEvents.toLocaleString()}</div>
                         </div>
                         <div className="bg-card border rounded-lg p-4">
-                            <div className="text-sm text-muted-foreground">Heap Usage</div>
-                            <div className="text-2xl font-bold">
+                            <div className="text-base font-semibold text-foreground">Heap Usage</div>
+                            <div className="text-4xl font-extrabold">
                                 {normalized.averages.memoryHeap !== null ? formatBytes(normalized.averages.memoryHeap) : 'N/A'}
                             </div>
                         </div>
                         <div className="bg-card border rounded-lg p-4">
-                            <div className="text-sm text-muted-foreground">RSS</div>
-                            <div className="text-2xl font-bold">
+                            <div className="text-base font-semibold text-foreground">RSS</div>
+                            <div className="text-4xl font-extrabold">
                                 {normalized.averages.memoryRss !== null ? formatBytes(normalized.averages.memoryRss) : 'N/A'}
                             </div>
                         </div>
                         <div className="bg-card border rounded-lg p-4">
-                            <div className="text-sm text-muted-foreground">System Load</div>
-                            <div className="text-2xl font-bold">
+                            <div className="text-base font-semibold text-foreground">System Load</div>
+                            <div className="text-4xl font-extrabold">
                                 {normalized.averages.systemLoad !== null ? normalized.averages.systemLoad.toFixed(2) : 'N/A'}
                             </div>
                         </div>
@@ -281,18 +289,18 @@ export default function MetricsPage() {
                     <div className="bg-card border rounded-lg p-6">
                         <h2 className="text-lg font-semibold mb-4">Event Type Breakdown</h2>
                         <div className="space-y-2">
-                            {normalized.countRows.map(({ type, count }) => (
+                            {normalized.countRows.map(({ type, count }, rowIdx) => (
                                 <div key={type} className="flex justify-between items-center">
-                                    <span className="font-mono text-sm">{type}</span>
+                                    <span className="font-mono text-base font-semibold">{type}</span>
                                     <div className="flex items-center gap-4">
-                                        <div className="w-32 bg-muted rounded-full h-2">
+                                        <div className="w-32 bg-muted rounded-full h-3.5">
                                             <div
-                                                className="bg-primary rounded-full h-2"
-                                                style={{ width: `${Math.min(100, normalized.totalEvents > 0 ? (count / normalized.totalEvents) * 100 : 0)}%` }}
+                                                className="bg-primary rounded-full h-3.5"
+                                                style={{ width: `${Math.min(100, animatedCountPcts[rowIdx] ?? 0)}%` }}
                                             />
                                         </div>
-                                        <span className="text-sm text-muted-foreground w-16 text-right">
-                                            {count}
+                                        <span className="text-lg font-bold w-20 text-right tabular-nums">
+                                            {count.toLocaleString()}
                                         </span>
                                     </div>
                                 </div>
@@ -300,27 +308,19 @@ export default function MetricsPage() {
                         </div>
                     </div>
 
-                    {/* Sparkline Chart */}
+                    {/* Activity Over Time — realtime bars, 60fps interpolation + large labels (SmoothBars) */}
                     {normalized.series.length > 0 && (
                         <div className="bg-card border rounded-lg p-6">
                             <h2 className="text-lg font-semibold mb-4">Activity Over Time</h2>
-                            <div className="flex items-end h-32 gap-px">
-                                {normalized.series.map((bucket, i: number) => {
-                                    const height = (bucket.count / normalized.maxSeriesCount) * 100;
-                                    return (
-                                        <div
-                                            key={i}
-                                            className="flex-1 bg-primary/60 hover:bg-primary rounded-t transition-colors"
-                                            style={{ height: `${Math.max(2, height)}%` }}
-                                            title={`${new Date(bucket.time).toLocaleTimeString()}: ${bucket.count} events`}
-                                        />
-                                    );
-                                })}
-                            </div>
-                            <div className="flex justify-between text-xs text-muted-foreground mt-1">
-                                <span>{normalized.firstSeriesTime !== null ? new Date(normalized.firstSeriesTime).toLocaleTimeString() : 'N/A'}</span>
-                                <span>{normalized.lastSeriesTime !== null ? new Date(normalized.lastSeriesTime).toLocaleTimeString() : 'N/A'}</span>
-                            </div>
+                            <SmoothBars
+                                data={normalized.series.map((bucket) => ({
+                                    label: new Date(bucket.time).toLocaleTimeString(),
+                                    value: bucket.count,
+                                    title: `${new Date(bucket.time).toLocaleTimeString()}: ${bucket.count} events`,
+                                }))}
+                                heightPx={160}
+                                barClassName="bg-primary/60 hover:bg-primary"
+                            />
                         </div>
                     )}
                 </>

@@ -15,6 +15,7 @@ import {
 	Clock,
 	Flame,
 } from "lucide-react";
+import { useInterpolatedValues } from "@/components/charts/use-interpolated-values";
 
 interface AnalyticsData {
 	vaultCount: number;
@@ -37,8 +38,8 @@ export default function MemoryAnalyticsPage() {
 	const [data, setData] = useState<AnalyticsData | null>(null);
 	const [loading, setLoading] = useState(true);
 
-	const fetchAnalytics = useCallback(async () => {
-		setLoading(true);
+	const fetchAnalytics = useCallback(async (silent = false) => {
+		if (!silent) setLoading(true);
 		try {
 			// Fetch from multiple endpoints in parallel
 			const [ftsRes, coldRes, limboRes] = await Promise.all([
@@ -125,11 +126,28 @@ export default function MemoryAnalyticsPage() {
 
 	useEffect(() => {
 		fetchAnalytics();
+		// Realtime refresh on the same data path as the other telemetry views
+		// (10s silent poll - no spinner flip on background refreshes).
+		const id = setInterval(() => {
+			void fetchAnalytics(true);
+		}, 10000);
+		return () => clearInterval(id);
 	}, [fetchAnalytics]);
 
 	const total = data
 		? data.vaultCount + data.coldArchiveCount + data.limboCount
 		: 0;
+
+	// Breakdown bar widths, interpolated at 60fps between polls
+	// (Robert's dashboard spec, Dec 21 2026) via the shared hook.
+	const heatMax = Math.max(...(data?.heatDistribution ?? []).map((h) => h.count), 1);
+	const animatedHeatPcts = useInterpolatedValues(
+		(data?.heatDistribution ?? []).map((h) => (h.count / heatMax) * 100),
+	);
+	const kindMax = Math.max(...(data?.kindBreakdown ?? []).map((k) => k.count), 1);
+	const animatedKindPcts = useInterpolatedValues(
+		(data?.kindBreakdown ?? []).map((k) => (k.count / kindMax) * 100),
+	);
 
 	return (
 		<div className="space-y-6">
@@ -151,7 +169,7 @@ export default function MemoryAnalyticsPage() {
 					</div>
 				</div>
 				<button
-					onClick={fetchAnalytics}
+					onClick={() => void fetchAnalytics()}
 					disabled={loading}
 					className="px-3 py-1.5 bg-zinc-800 rounded hover:bg-zinc-700 text-xs disabled:opacity-50 flex items-center gap-1.5"
 					title="Refresh memory analytics"
@@ -222,12 +240,7 @@ export default function MemoryAnalyticsPage() {
 						</h2>
 					</div>
 					<div className="space-y-2">
-						{data?.heatDistribution.map((item) => {
-							const maxCount = Math.max(
-								...data.heatDistribution.map((h) => h.count),
-								1,
-							);
-							const pct = (item.count / maxCount) * 100;
+						{data?.heatDistribution.map((item, idx) => {
 							const color = item.range.startsWith("Hot")
 								? "bg-red-500"
 								: item.range.startsWith("Warm")
@@ -237,16 +250,16 @@ export default function MemoryAnalyticsPage() {
 										: "bg-zinc-500";
 							return (
 								<div key={item.range}>
-									<div className="flex justify-between text-xs mb-1">
-										<span className="text-zinc-400">{item.range}</span>
-										<span className="text-zinc-500">
+									<div className="flex justify-between text-base mb-1">
+										<span className="text-zinc-100 font-medium">{item.range}</span>
+										<span className="text-white font-bold tabular-nums">
 											{item.count.toLocaleString()}
 										</span>
 									</div>
-									<div className="h-2 bg-zinc-800 rounded-full overflow-hidden">
+									<div className="h-3.5 bg-zinc-800 rounded-full overflow-hidden">
 										<div
-											className={`h-full rounded-full ${color} transition-all`}
-											style={{ width: `${pct}%` }}
+											className={`h-full rounded-full ${color}`}
+											style={{ width: `${animatedHeatPcts[idx] ?? 0}%` }}
 										/>
 									</div>
 								</div>
@@ -267,26 +280,21 @@ export default function MemoryAnalyticsPage() {
 						</h2>
 					</div>
 					<div className="space-y-2">
-						{data?.kindBreakdown.map((item) => {
-							const maxCount = Math.max(
-								...data.kindBreakdown.map((k) => k.count),
-								1,
-							);
-							const pct = (item.count / maxCount) * 100;
+						{data?.kindBreakdown.map((item, idx) => {
 							return (
 								<div key={item.kind}>
-									<div className="flex justify-between text-xs mb-1">
-										<span className="capitalize text-zinc-400">
+									<div className="flex justify-between text-base mb-1">
+										<span className="capitalize text-zinc-100 font-medium">
 											{item.kind}
 										</span>
-										<span className="text-zinc-500">
+										<span className="text-white font-bold tabular-nums">
 											{item.count.toLocaleString()}
 										</span>
 									</div>
-									<div className="h-2 bg-zinc-800 rounded-full overflow-hidden">
+									<div className="h-3.5 bg-zinc-800 rounded-full overflow-hidden">
 										<div
-											className="h-full bg-cyan-500 rounded-full transition-all"
-											style={{ width: `${pct}%` }}
+											className="h-full bg-cyan-500 rounded-full"
+											style={{ width: `${animatedKindPcts[idx] ?? 0}%` }}
 										/>
 									</div>
 								</div>

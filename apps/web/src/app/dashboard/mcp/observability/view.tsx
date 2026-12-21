@@ -4,6 +4,8 @@ import type { ComponentType } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from "@hypernexus/ui";
 import { trpc } from '@/utils/trpc';
 import { Loader2, Activity, Clock, AlertTriangle, CheckCircle2 } from "lucide-react";
+import SmoothBars from '@/components/charts/SmoothBars';
+import { useInterpolatedValues } from '@/components/charts/use-interpolated-values';
 
 type ToolStat = {
     name: string;
@@ -29,6 +31,12 @@ export default function ObservabilityDashboard() {
     const successRate = totals?.successRate ?? 100;
     const topTools = (summaryQuery.data?.topTools ?? []) as ToolStat[];
     const recentActivity = (summaryQuery.data?.recentActivity ?? []) as ActivityPoint[];
+    // Top Tools bar widths, interpolated at 60fps between the 5s refetches
+    // (Robert's dashboard spec, Dec 21 2026) via the shared hook.
+    const topToolTargets = topTools
+        .slice(0, 5)
+        .map((tool) => (totalCalls > 0 ? (tool.count / totalCalls) * 100 : 0));
+    const animatedTopToolPcts = useInterpolatedValues(topToolTargets);
 
     return (
         <div className="p-8 space-y-8">
@@ -85,19 +93,19 @@ export default function ObservabilityDashboard() {
                             <div className="space-y-4">
                                 {topTools.slice(0, 5).map((tool, idx) => (
                                     <div key={`${tool.name}:${idx}`} className="space-y-1">
-                                        <div className="flex justify-between text-xs text-zinc-400">
-                                            <span>{tool.name}</span>
-                                            <span>{tool.count} calls</span>
+                                        <div className="flex justify-between text-base">
+                                            <span className="text-zinc-100 font-medium">{tool.name}</span>
+                                            <span className="text-white font-bold tabular-nums">{tool.count.toLocaleString()} calls</span>
                                         </div>
-                                        <div className="h-2 bg-zinc-800 rounded-full overflow-hidden">
+                                        <div className="h-3.5 bg-zinc-800 rounded-full overflow-hidden">
                                             <div
-                                                className="h-full bg-blue-600 rounded-full"
-                                                style={{ width: `${totalCalls > 0 ? (tool.count / totalCalls) * 100 : 0}%` }}
+                                                className="h-full bg-blue-500 rounded-full"
+                                                style={{ width: `${animatedTopToolPcts[idx] ?? 0}%` }}
                                             />
                                         </div>
                                     </div>
                                 ))}
-                                {topTools.length === 0 && <div className="text-zinc-500 text-center py-10">No data available</div>}
+                                {topTools.length === 0 && <div className="text-zinc-300 text-base text-center py-10">No data available</div>}
                             </div>
                         )}
                     </CardContent>
@@ -108,21 +116,24 @@ export default function ObservabilityDashboard() {
                         <CardTitle className="text-zinc-200">Recent Activity</CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <div className="h-64 flex items-end gap-2 p-4 border-b border-l border-zinc-800 border-dashed">
-                            {recentActivity.slice(0, 20).reverse().map((log, i) => (
-                                <div key={i} className="flex-1 flex flex-col justify-end group relative">
-                                    <div
-                                        className={`w-full rounded-t ${log.error ? 'bg-red-500/50' : 'bg-blue-500/50'} hover:opacity-80 transition-all`}
-                                        style={{ height: `${Math.min(100, (Number(log.durationMs) || 10) / 10)}%`, minHeight: '4px' }}
-                                    ></div>
-                                    {/* Tooltip */}
-                                    <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 bg-black border border-zinc-800 text-[10px] p-1 rounded hidden group-hover:block whitespace-nowrap z-10">
-                                        {log.toolName} ({log.durationMs}ms)
-                                    </div>
-                                </div>
-                            ))}
-                            {recentActivity.length === 0 && <div className="w-full text-center text-zinc-500 self-center">No recent activity</div>}
-                        </div>
+                        {recentActivity.length === 0 ? (
+                            <div className="h-64 flex items-center justify-center text-base text-zinc-300">No recent activity</div>
+                        ) : (
+                            <SmoothBars
+                                data={recentActivity.slice(0, 20).reverse().map((log) => ({
+                                    label: log.toolName,
+                                    value: Number(log.durationMs) || 0,
+                                    tone: log.error ? ('error' as const) : ('default' as const),
+                                    title: `${log.toolName} (${log.durationMs}ms)`,
+                                }))}
+                                heightPx={208}
+                                formatValue={(v) => `${Math.round(v)}ms`}
+                                barClassName="bg-blue-500/60 hover:bg-blue-400"
+                                errorBarClassName="bg-red-500/60 hover:bg-red-400"
+                                labelClassName="text-white"
+                                mutedLabelClassName="text-zinc-200"
+                            />
+                        )}
                     </CardContent>
                 </Card>
             </div>
@@ -147,11 +158,11 @@ function MetricCard({
         <Card className="bg-zinc-900 border-zinc-800">
             <CardContent className="p-6">
                 <div className="flex items-center justify-between space-y-0 pb-2">
-                    <p className="text-sm font-medium text-zinc-400">{title}</p>
-                    <Icon className={`h-4 w-4 ${color}`} />
+                    <p className="text-base font-semibold text-zinc-100">{title}</p>
+                    <Icon className={`h-5 w-5 ${color}`} />
                 </div>
-                <div className="text-2xl font-bold text-white">{value}</div>
-                {trend && <p className="text-xs text-zinc-500 mt-1">{trend}</p>}
+                <div className="text-4xl font-extrabold text-white">{value}</div>
+                {trend && <p className="text-sm font-medium text-zinc-300 mt-1">{trend}</p>}
             </CardContent>
         </Card>
     );

@@ -332,24 +332,24 @@ export default function ProviderAuthBillingMatrix() {
         if (!costHistory?.history || costHistory.history.length === 0) return <div className="h-48 flex items-center justify-center text-zinc-500">No cost history data.</div>;
 
         return (
-            <div className="h-64 w-full mt-4">
+            <div className="h-64 w-full mt-4" data-testid="cost-history-chart">
                 <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={costHistory.history} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                    <AreaChart data={costHistory.history} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
                         <defs>
                             <linearGradient id="colorCost" x1="0" y1="0" x2="0" y2="1">
                                 <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
                                 <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
                             </linearGradient>
                         </defs>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ffffff10" />
-                        <XAxis dataKey="date" stroke="#ffffff50" fontSize={10} tickMargin={10} />
-                        <YAxis stroke="#ffffff50" fontSize={10} tickFormatter={(val) => `$${val}`} />
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ffffff26" />
+                        <XAxis dataKey="date" stroke="#ffffff" tick={{ fill: '#ffffff', fontSize: 16, fontWeight: 600 }} tickMargin={10} />
+                        <YAxis width={64} stroke="#ffffff" tick={{ fill: '#ffffff', fontSize: 16, fontWeight: 600 }} tickFormatter={(val) => `$${val}`} />
                         <RechartsTooltip
-                            contentStyle={{ backgroundColor: '#18181b', borderColor: '#27272a', borderRadius: '8px', fontSize: '12px' }}
+                            contentStyle={{ backgroundColor: '#18181b', borderColor: '#27272a', borderRadius: '8px', fontSize: '15px' }}
                             itemStyle={{ color: '#10b981' }}
                             formatter={(value: number) => [`$${value.toFixed(4)}`, 'Estimated Cost']}
                         />
-                        <Area type="monotone" dataKey="cost" stroke="#10b981" strokeWidth={2} fillOpacity={1} fill="url(#colorCost)" />
+                        <Area type="monotone" dataKey="cost" stroke="#10b981" strokeWidth={3} fillOpacity={1} fill="url(#colorCost)" isAnimationActive={true} animationDuration={800} animationEasing="ease-out" />
                     </AreaChart>
                 </ResponsiveContainer>
             </div>
